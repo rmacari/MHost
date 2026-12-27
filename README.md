@@ -1,36 +1,30 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MHost
 
-## Getting Started
+Painel open-source, leve e direto ao ponto para gerenciar servidores Linux com **HestiaCP** (Nginx, PHP-FPM multi-versão, MariaDB, E-mail e SSL Let's Encrypt), com **migrador integrado a partir do Plesk**.
 
-First, run the development server:
+## Stack
+
+- **Next.js 16 (App Router)** + **TypeScript** + **Tailwind CSS 4**
+- **SQLite (`@libsql/client`)** + **Drizzle ORM** (banco local em `data/mhost.db`, criado automaticamente na primeira execução)
+- **Adapters via SSH** para inspeção somente leitura do Plesk, gerenciamento de servidores HestiaCP e geração de roteiros de migração
+
+## Como rodar localmente
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Acesse `http://localhost:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Recursos atuais (v0.1)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Telemetria em tempo real via SSH (CPU, RAM, disco, carga, sistema operacional)
+- Inventário completo de servidores **Plesk** (domínios, versões de PHP, WordPress, bancos MariaDB/MySQL e contas de e-mail)
+- Gerenciamento de servidores **HestiaCP** (listagem de usuários, sites, bancos, e-mails e criação rápida de domínios)
+- Comando bootstrap 1-clique para provisionar **Ubuntu 24.04 LTS + HestiaCP** (sem BIND local, focado em DNS via Cloudflare)
+- Planejador e gerador de script de migração seletiva **Plesk → HestiaCP**
 
-## Learn More
+## Licença
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+MIT
