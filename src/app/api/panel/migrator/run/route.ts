@@ -5,6 +5,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import type { DatabaseItem, MailItem, MigratedAccountItem, MigratedPlanItem, SiteItem, SourceKind } from "@/lib/adapters/types";
 import { getSessionContext } from "@/lib/auth";
+import { getDecryptedMigrationSecret } from "@/lib/migrator-profiles";
 import { safeToken } from "@/lib/panel/local-hestia";
 import { ensureMigrationPublicKey } from "@/lib/panel/migrator-key";
 import { savePackage } from "@/lib/panel/server-actions";
@@ -91,6 +92,13 @@ export async function POST(req: Request) {
     const preserve = body.mode !== "single";
     const { privateKeyPath: defaultKeyPath } = await ensureMigrationPublicKey();
     const customKeyPath = path.join(process.cwd(), "data", "mhost_custom_key");
+    if (!fs.existsSync(customKeyPath)) {
+      const saved = await getDecryptedMigrationSecret(ctx.actor);
+      if (saved && saved.authMode === "key" && saved.secret.trim()) {
+        fs.writeFileSync(customKeyPath, saved.secret.replace(/\r/g, "").trim() + "\n", { mode: 0o600 });
+        try { fs.chmodSync(customKeyPath, 0o600); } catch { /* ignore */ }
+      }
+    }
     const privateKeyPath = fs.existsSync(customKeyPath) ? customKeyPath : defaultKeyPath;
 
     const jobId = `mig-${Date.now()}`;

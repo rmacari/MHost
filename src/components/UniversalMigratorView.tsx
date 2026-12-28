@@ -1,10 +1,21 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, KeyRound, Play, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowRight, CheckCircle2, KeyRound, Lock, Play, RefreshCw, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import type { PanelInventory } from "@/lib/adapters/types";
 import type { HostingOverview } from "@/lib/panel/types";
 import { MigrationCutoverCard } from "./MigrationCutoverCard";
+
+interface SavedProfile {
+  host: string;
+  port: number;
+  username: string;
+  authMode: "key" | "password";
+  hasSecret: boolean;
+  updatedAt: string;
+}
+
+const PREFS_KEY = "mhost_migrator_prefs_v1";
 
 interface Props {
   data: HostingOverview;
@@ -13,12 +24,15 @@ interface Props {
 
 export function UniversalMigratorView({ data, onDone }: Props) {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [authMode, setAuthMode] = useState<"password" | "key">("password");
+  const [authMode, setAuthMode] = useState<"password" | "key">("key");
   const [host, setHost] = useState("");
   const [sshUser, setSshUser] = useState("root");
   const [port, setPort] = useState("22");
   const [password, setPassword] = useState("");
   const [privateKey, setPrivateKey] = useState("");
+  const [saveProfile, setSaveProfile] = useState(true);
+  const [savedProfile, setSavedProfile] = useState<SavedProfile | null>(null);
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
 
   const [inventory, setInventory] = useState<PanelInventory | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -36,6 +50,94 @@ export function UniversalMigratorView({ data, onDone }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const loadSavedProfile = useCallback(async () => {
+    try {
+      const res = await fetch("/api/panel/migrator/profile", { cache: "no-store" });
+      if (res.ok) {
+        const j = (await res.json()) as { profile?: SavedProfile | null };
+        if (j.profile) {
+          setSavedProfile(j.profile);
+          setHost((prev) => prev || j.profile!.host);
+          setSshUser((prev) => (prev && prev !== "root" ? prev : j.profile!.username));
+          setPort((prev) => (prev && prev !== "22" ? prev : String(j.profile!.port || 22)));
+          setAuthMode(j.profile.authMode);
+        } else {
+          setSavedProfile(null);
+        }
+      }
+    } catch {
+      // ignore network error
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(PREFS_KEY);
+      if (raw) {
+        const p = JSON.parse(raw) as Record<string, unknown>;
+        if (typeof p.host === "string" && p.host) setHost(p.host);
+        if (typeof p.sshUser === "string" && p.sshUser) setSshUser(p.sshUser);
+        if (typeof p.port === "string" && p.port) setPort(p.port);
+        if (p.authMode === "key" || p.authMode === "password") setAuthMode(p.authMode);
+        if (p.migMode === "preserve" || p.migMode === "single") setMigMode(p.migMode);
+        if (typeof p.targetUser === "string" && p.targetUser) setTargetUser(p.targetUser);
+        if (typeof p.includePlans === "boolean") setIncludePlans(p.includePlans);
+        if (typeof p.includeAccounts === "boolean") setIncludeAccounts(p.includeAccounts);
+        if (typeof p.includeFiles === "boolean") setIncludeFiles(p.includeFiles);
+        if (typeof p.includeDbs === "boolean") setIncludeDbs(p.includeDbs);
+        if (typeof p.includeMails === "boolean") setIncludeMails(p.includeMails);
+        if (typeof p.includeAntiSpam === "boolean") setIncludeAntiSpam(p.includeAntiSpam);
+        if (typeof p.saveProfile === "boolean") setSaveProfile(p.saveProfile);
+      }
+    } catch {
+      // ignore storage errors
+    } finally {
+      setPrefsLoaded(true);
+    }
+    loadSavedProfile();
+  }, [loadSavedProfile]);
+
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    try {
+      window.localStorage.setItem(
+        PREFS_KEY,
+        JSON.stringify({
+          host,
+          sshUser,
+          port,
+          authMode,
+          migMode,
+          targetUser,
+          includePlans,
+          includeAccounts,
+          includeFiles,
+          includeDbs,
+          includeMails,
+          includeAntiSpam,
+          saveProfile,
+        }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [
+    prefsLoaded,
+    host,
+    sshUser,
+    port,
+    authMode,
+    migMode,
+    targetUser,
+    includePlans,
+    includeAccounts,
+    includeFiles,
+    includeDbs,
+    includeMails,
+    includeAntiSpam,
+    saveProfile,
+  ]);
+
   useEffect(() => {
     if (!jobId || jobState?.state === "completed" || jobState?.state === "failed") return;
     const t = setInterval(async () => {
@@ -51,21 +153,28 @@ export function UniversalMigratorView({ data, onDone }: Props) {
     return () => clearInterval(t);
   }, [jobId, jobState?.state, onDone]);
 
-  async function handleConnect(e: React.FormEvent) {
-    e.preventDefault();
-    if (!host.trim()) return;
+  async function connectNow(useSaved = false) {
+    const targetHost = (useSaved && savedProfile ? savedProfile.host : host).trim();
+    const targetSshUser = (useSaved && savedProfile ? savedProfile.username : sshUser).trim() || "root";
+    const targetPort = Number(useSaved && savedProfile ? savedProfile.port : port) || 22;
+    const mode = useSaved && savedProfile ? savedProfile.authMode : authMode;
+    if (!targetHost) return;
     setLoading(true);
     setError(null);
     try {
+      const hasTypedSecret = mode === "password" ? password.length > 0 : privateKey.trim().length > 0;
       const res = await fetch("/api/panel/migrator/discover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          host: host.trim(),
-          user: sshUser.trim(),
-          port: Number(port),
-          password: authMode === "password" ? password : "",
-          privateKey: authMode === "key" ? privateKey : "",
+          host: targetHost,
+          user: targetSshUser,
+          port: targetPort,
+          authMode: mode,
+          password: mode === "password" ? password : "",
+          privateKey: mode === "key" ? privateKey : "",
+          useSavedProfile: useSaved || (!hasTypedSecret && Boolean(savedProfile?.hasSecret)),
+          saveProfile,
         }),
       });
       const j = await res.json();
@@ -74,10 +183,29 @@ export function UniversalMigratorView({ data, onDone }: Props) {
       if (!res.ok || !j.ok) {
         setError(j.error || j.inventory?.notes?.[0] || "Falha ao conectar no servidor de origem.");
       } else {
+        setHost(targetHost);
+        setSshUser(targetSshUser);
+        setPort(String(targetPort));
         setInventory(j.inventory);
         setSelected((j.inventory.sites ?? []).slice(0, 1).map((s: { domain: string }) => s.domain));
         setStep(2);
+        await loadSavedProfile();
       }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleConnect(e: React.FormEvent) {
+    e.preventDefault();
+    await connectNow(false);
+  }
+
+  async function handleDeleteSavedProfile() {
+    setLoading(true);
+    try {
+      await fetch("/api/panel/migrator/profile", { method: "DELETE" });
+      setSavedProfile(null);
     } finally {
       setLoading(false);
     }
@@ -160,6 +288,44 @@ export function UniversalMigratorView({ data, onDone }: Props) {
               ))}
             </div>
           </div>
+          {savedProfile?.hasSecret && (
+            <div className="rounded-xl bg-teal-50/80 border border-teal-300/80 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Lock className="h-4 w-4 text-teal-600 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900 flex flex-wrap items-center gap-2">
+                    <span className="font-mono">{savedProfile.host}:{savedProfile.port}</span>
+                    <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[11px] font-mono">
+                      {savedProfile.username} · {savedProfile.authMode === "key" ? "Chave SSH salva (AES-256)" : "Senha salva (AES-256)"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Credencial criptografada no servidor — não precisa colar novamente para migrar os próximos sites.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => connectNow(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-1.5 font-semibold disabled:opacity-50"
+                >
+                  {loading ? "Conectando..." : "Usar & Mapear agora"}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleDeleteSavedProfile}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-1.5 font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />Apagar chave salva
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex gap-2 text-xs">
             <button type="button" onClick={() => setAuthMode("password")} className={`rounded-xl px-3.5 py-1.5 font-medium ${authMode === "password" ? "bg-teal-50 text-teal-700" : "border border-slate-200 text-slate-500"}`}>Usuário + Senha SSH (Mais fácil)</button>
             <button type="button" onClick={() => setAuthMode("key")} className={`rounded-xl px-3.5 py-1.5 font-medium ${authMode === "key" ? "bg-teal-50 text-teal-700" : "border border-slate-200 text-slate-500"}`}>Chave SSH (Avançado)</button>
@@ -169,7 +335,7 @@ export function UniversalMigratorView({ data, onDone }: Props) {
             <label className="block space-y-1"><span className="text-slate-500 font-medium">Host ou IP do servidor</span><input value={host} onChange={(e) => setHost(e.target.value)} placeholder="servidor.seudominio.com" required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
             <label className="block space-y-1"><span className="text-slate-500 font-medium">Usuário SSH</span><input value={sshUser} onChange={(e) => setSshUser(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
             {authMode === "password" ? (
-              <label className="block space-y-1"><span className="text-slate-500 font-medium">Senha SSH (uso único)</span><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
+              <label className="block space-y-1"><span className="text-slate-500 font-medium">Senha SSH {savedProfile?.hasSecret ? "(deixe vazio para usar salva)" : ""}</span><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={savedProfile?.hasSecret ? "Usando credencial salva..." : "••••••••"} required={!savedProfile?.hasSecret} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
             ) : (
               <label className="block space-y-1"><span className="text-slate-500 font-medium">Porta SSH</span><input value={port} onChange={(e) => setPort(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
             )}
@@ -183,20 +349,31 @@ export function UniversalMigratorView({ data, onDone }: Props) {
               <span className="text-slate-500 font-medium inline-flex items-center gap-1.5">
                 <KeyRound className="h-3.5 w-3.5 text-teal-600" />
                 Cole sua chave privada SSH (.pem / id_ed25519 / id_rsa)
+                {savedProfile?.hasSecret && <span className="text-teal-600 font-normal">(opcional — deixe vazio para reutilizar a chave salva)</span>}
               </span>
               <textarea
-                rows={5}
+                rows={4}
                 value={privateKey}
                 onChange={(e) => setPrivateKey(e.target.value)}
-                required
-                placeholder={"-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----"}
+                required={!savedProfile?.hasSecret}
+                placeholder={savedProfile?.hasSecret ? "Chave SSH criptografada já salva — clique em 'Usar & Mapear agora' ou cole aqui apenas para substituir." : "-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----"}
                 className="w-full rounded-xl border border-slate-200 p-3 font-mono text-xs"
               />
-              <span className="text-[11px] text-slate-400">
-                Salva com permissão restrita (chmod 600) apenas para conectar e migrar deste servidor.
-              </span>
             </label>
           )}
+
+          <label className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-200/90 px-3.5 py-2.5 text-xs cursor-pointer">
+            <span className="inline-flex items-center gap-2 font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={saveProfile}
+                onChange={(e) => setSaveProfile(e.target.checked)}
+                className="h-4 w-4 rounded accent-teal-600 cursor-pointer"
+              />
+              Salvar conexão e chave SSH criptografadas (AES-256-GCM) para próximas migrações
+            </span>
+            <span className="text-[11px] text-slate-400">Você pode apagar em 1 clique ao concluir</span>
+          </label>
         </form>
       )}
 

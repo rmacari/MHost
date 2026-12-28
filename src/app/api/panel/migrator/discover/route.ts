@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 import { inspectUniversalServer } from "@/lib/adapters/universal";
 import { getSessionContext } from "@/lib/auth";
+import { getDecryptedMigrationSecret, saveMigrationProfile } from "@/lib/migrator-profiles";
 import { safeToken } from "@/lib/panel/local-hestia";
 import { ensureMigrationPublicKey } from "@/lib/panel/migrator-key";
 
@@ -25,6 +26,9 @@ export async function POST(req: Request) {
     user?: string;
     password?: string;
     privateKey?: string;
+    authMode?: "key" | "password";
+    useSavedProfile?: boolean;
+    saveProfile?: boolean;
   };
 
   try {
@@ -38,8 +42,21 @@ export async function POST(req: Request) {
     const { privateKeyPath: defaultKeyPath, installCommand } = await ensureMigrationPublicKey();
     let activeKeyPath = defaultKeyPath;
 
-    if (body.privateKey && body.privateKey.trim().length > 0) {
-      const cleaned = body.privateKey.replace(/\r/g, "").trim() + "\n";
+    let effectivePrivateKey = (body.privateKey || "").trim();
+    let effectivePassword = body.password || "";
+    const effectiveAuthMode: "key" | "password" = body.authMode === "password" ? "password" : "key";
+
+    // Se o usuário pediu para usar o perfil salvo e não colou nova credencial, descriptografa do SQLite
+    if (body.useSavedProfile && !effectivePrivateKey && !effectivePassword) {
+      const saved = await getDecryptedMigrationSecret(ctx.actor);
+      if (saved) {
+        if (saved.authMode === "key") effectivePrivateKey = saved.secret;
+        else effectivePassword = saved.secret;
+      }
+    }
+
+    if (effectivePrivateKey.length > 0) {
+      const cleaned = effectivePrivateKey.replace(/\r/g, "").trim() + "\n";
       if (!/BEGIN [A-Z0-9 ]*PRIVATE KEY/.test(cleaned)) {
         return NextResponse.json({ ok: false, error: "Chave privada SSH inválida (esperado cabeçalho BEGIN ... PRIVATE KEY)." }, { status: 400 });
       }
@@ -55,7 +72,7 @@ export async function POST(req: Request) {
         );
       }
       activeKeyPath = customPath;
-    } else if (body.password && body.password.length > 0) {
+    } else if (effectivePassword.length > 0) {
       try {
         await execFileAsync(
           "sshpass",
@@ -73,7 +90,7 @@ export async function POST(req: Request) {
           ],
           {
             timeout: 20000,
-            env: { ...process.env, SSHPASS: body.password },
+            env: { ...process.env, SSHPASS: effectivePassword },
           }
         );
       } catch (err: unknown) {
@@ -97,6 +114,17 @@ export async function POST(req: Request) {
       notes: null,
       createdAt: new Date().toISOString(),
     });
+
+    if (inventory.installed && body.saveProfile !== false) {
+      const secretToSave = effectivePrivateKey || effectivePassword || undefined;
+      await saveMigrationProfile(ctx.actor, {
+        host,
+        port: sshPort,
+        username: sshUser,
+        authMode: effectivePrivateKey ? "key" : effectiveAuthMode,
+        secret: secretToSave,
+      });
+    }
 
     return NextResponse.json({ ok: inventory.installed, inventory });
   } catch (err: unknown) {
