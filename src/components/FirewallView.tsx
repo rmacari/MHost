@@ -3,6 +3,7 @@
 import { Ban, CheckCircle2, Cloud, Plus, Shield, ShieldAlert, ShieldCheck, Trash2, Unlock } from "lucide-react";
 import { useState } from "react";
 import type { HostingOverview } from "@/lib/panel/types";
+import { useDialog } from "./DialogProvider";
 
 interface Props {
   data: HostingOverview;
@@ -18,6 +19,7 @@ const PRESETS = [
 ];
 
 export function FirewallView({ data, onAction, busy }: Props) {
+  const { confirm } = useDialog();
   const [fwAction, setFwAction] = useState("ACCEPT");
   const [protocol, setProtocol] = useState("TCP");
   const [port, setPort] = useState("");
@@ -154,7 +156,12 @@ export function FirewallView({ data, onAction, busy }: Props) {
                     disabled={busy || cfBusy}
                     onClick={async () => {
                       const extra = p.id === "under-attack" && cfUnderAttackSync ? " + Under Attack na Cloudflare" : "";
-                      if (window.confirm(`Aplicar o perfil de firewall "${p.title}"${extra}? (SSH e sua Whitelist permanecem protegidos)`)) {
+                      if (await confirm({
+                        title: `Aplicar perfil "${p.title}"?`,
+                        message: `Será aplicado o perfil ${p.title}${extra}. Sua porta SSH e a Whitelist de Admin permanecem protegidas.`,
+                        confirmLabel: "Aplicar perfil",
+                        tone: p.danger ? "danger" : "dark",
+                      })) {
                         await onAction("fw-preset", { preset: p.id });
                         if (p.id === "under-attack" && cfUnderAttackSync) {
                           await applyCloudflareUnderAttack(true);

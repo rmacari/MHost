@@ -3,6 +3,7 @@
 import { Clock, Database, Download, ExternalLink, HardDrive, KeyRound, Mail, Plus, RotateCcw, Server, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { HostingOverview } from "@/lib/panel/types";
+import { useDialog } from "./DialogProvider";
 
 async function postWebtool(payload: Record<string, string>) {
   const res = await fetch("/api/panel/webtools", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
@@ -18,6 +19,7 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
   onOpenSetup: (address: string) => void;
   onReload?: () => void;
 }) {
+  const { confirm, prompt } = useDialog();
   const [account, setAccount] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,10 +67,10 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
               <div className="flex flex-wrap items-center gap-1.5">
                 <a href={`https://${hostname}/webmail/?_user=${encodeURIComponent(m.address)}`} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50">Webmail</a>
                 <button type="button" onClick={() => onOpenSetup(m.address)} className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-700 px-2.5 py-1 font-medium"><SlidersHorizontal className="h-3 w-3" />Configurar</button>
-                <button type="button" disabled={busy} onClick={() => { const p = window.prompt(`Nova senha para ${m.address}:`); if (p) run({ action: "mail-password", account: local, password: p }); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50"><KeyRound className="h-3 w-3" />Senha</button>
-                <button type="button" disabled={busy} onClick={() => { const f = window.prompt(`Encaminhar e-mails de ${m.address} para:`); if (f) run({ action: "mail-forward", account: local, forwardTo: f.trim() }); }} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Encaminhar</button>
-                <button type="button" disabled={busy} onClick={() => { const q = window.prompt(`Nova cota em MB (ou unlimited) para ${m.address}:`, "1024"); if (q) run({ action: "mail-quota", account: local, quota: q.trim() }); }} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Cota</button>
-                <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Apagar definitivamente a caixa ${m.address}?`)) run({ action: "mail-delete", account: local }); }} className="rounded-lg border border-rose-200 px-2 py-1 text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button>
+                <button type="button" disabled={busy} onClick={async () => { const p = await prompt({ title: `Alterar senha de ${m.address}`, inputType: "password", placeholder: "Nova senha forte", confirmLabel: "Salvar senha" }); if (p) run({ action: "mail-password", account: local, password: p }); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50"><KeyRound className="h-3 w-3" />Senha</button>
+                <button type="button" disabled={busy} onClick={async () => { const f = await prompt({ title: `Encaminhar e-mails de ${m.address}`, placeholder: "destino@seudominio.com", confirmLabel: "Salvar" }); if (f) run({ action: "mail-forward", account: local, forwardTo: f.trim() }); }} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Encaminhar</button>
+                <button type="button" disabled={busy} onClick={async () => { const q = await prompt({ title: `Alterar cota de ${m.address}`, message: "Informe o tamanho em MB ou unlimited.", defaultValue: "1024", confirmLabel: "Salvar cota" }); if (q) run({ action: "mail-quota", account: local, quota: q.trim() }); }} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Cota</button>
+                <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Apagar caixa ${m.address}?`, message: "Todas as mensagens desta caixa de e-mail serão apagadas permanentemente.", confirmLabel: "Apagar caixa", tone: "danger" })) run({ action: "mail-delete", account: local }); }} className="rounded-lg border border-rose-200 px-2 py-1 text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             </div>
           );
@@ -85,6 +87,7 @@ export function DatabasesManagerPanel({ owner, hostname, databases, onCreateDb, 
   onCreateDb: (dbName: string, dbUser: string, dbPass: string) => Promise<void>;
   onReload?: () => void;
 }) {
+  const { confirm, prompt } = useDialog();
   const [dbName, setDbName] = useState("");
   const [dbUser, setDbUser] = useState("");
   const [dbPass, setDbPass] = useState("");
@@ -152,8 +155,8 @@ export function DatabasesManagerPanel({ owner, hostname, databases, onCreateDb, 
                 <Upload className="h-3 w-3" />Importar .sql
                 <input type="file" accept=".sql" onChange={(e) => { importSql(db.name, e.target.files?.[0]); e.target.value = ""; }} className="hidden" />
               </label>
-              <button type="button" disabled={busy} onClick={() => { const p = window.prompt(`Nova senha para o banco ${db.name}:`); if (p) run({ action: "db-password", dbName: db.name, password: p }); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50"><KeyRound className="h-3 w-3" />Senha</button>
-              <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Apagar definitivamente o banco ${db.name}?`)) run({ action: "db-delete", dbName: db.name }); }} className="rounded-lg border border-rose-200 px-2 py-1 text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button>
+              <button type="button" disabled={busy} onClick={async () => { const p = await prompt({ title: `Alterar senha do banco ${db.name}`, inputType: "password", placeholder: "Nova senha forte", confirmLabel: "Salvar senha" }); if (p) run({ action: "db-password", dbName: db.name, password: p }); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50"><KeyRound className="h-3 w-3" />Senha</button>
+              <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Apagar banco ${db.name}?`, message: "Todos os dados deste banco MariaDB serão apagados permanentemente.", confirmLabel: "Apagar banco", tone: "danger" })) run({ action: "db-delete", dbName: db.name }); }} className="rounded-lg border border-rose-200 px-2 py-1 text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button>
             </div>
           </div>
         ))}
@@ -163,6 +166,7 @@ export function DatabasesManagerPanel({ owner, hostname, databases, onCreateDb, 
 }
 
 export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: string; hostname: string }) {
+  const { confirm } = useDialog();
   const [accounts, setAccounts] = useState<Array<{ user: string; path: string }>>([]);
   const [ftpUser, setFtpUser] = useState("");
   const [password, setPassword] = useState("");
@@ -204,7 +208,7 @@ export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: s
           {accounts.length === 0 ? <p className="text-slate-400 font-sans py-3">Nenhuma conta FTP adicional criada.</p> : accounts.map((a) => (
             <div key={a.user} className="py-2 flex items-center justify-between gap-2">
               <span><strong>{a.user}</strong> <span className="text-slate-500">· {a.path}</span></span>
-              <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Remover conta FTP ${a.user}?`)) run({ action: "ftp-delete", ftpUser: a.user }); }} className="text-rose-500 hover:text-rose-700"><Trash2 className="h-3.5 w-3.5" /></button>
+              <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Remover conta FTP ${a.user}?`, message: "O acesso FTP deste usuário será revogado imediatamente.", confirmLabel: "Remover FTP", tone: "danger" })) run({ action: "ftp-delete", ftpUser: a.user }); }} className="text-rose-500 hover:text-rose-700"><Trash2 className="h-3.5 w-3.5" /></button>
             </div>
           ))}
         </div>
@@ -276,6 +280,7 @@ export function CronPanel({ owner }: { owner: string }) {
 }
 
 export function BackupsPanel({ owner }: { owner: string }) {
+  const { confirm } = useDialog();
   const [backups, setBackups] = useState<Array<{ name: string; sizeMb: number; date: string; time: string }>>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -316,8 +321,8 @@ export function BackupsPanel({ owner }: { owner: string }) {
               <div className="text-[11px] text-slate-500 font-sans">{b.date} {b.time} · {b.sizeMb} MB</div>
             </div>
             <div className="flex items-center gap-2 font-sans">
-              <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Restaurar o backup ${b.name}? Isso sobrescreve arquivos/bancos atuais da conta.`)) run({ action: "backup-restore", backup: b.name }); }} className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-700 px-2.5 py-1 font-medium hover:bg-teal-100"><RotateCcw className="h-3 w-3" />Restaurar</button>
-              <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Apagar o backup ${b.name}?`)) run({ action: "backup-delete", backup: b.name }); }} className="rounded-lg border border-rose-200 px-2 py-1 text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button>
+              <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Restaurar backup ${b.name}?`, message: "Isso sobrescreve os arquivos e bancos atuais da conta com o conteúdo deste backup.", confirmLabel: "Restaurar agora", tone: "teal" })) run({ action: "backup-restore", backup: b.name }); }} className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-700 px-2.5 py-1 font-medium hover:bg-teal-100"><RotateCcw className="h-3 w-3" />Restaurar</button>
+              <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Apagar backup ${b.name}?`, message: "Este arquivo de backup será removido permanentemente do servidor.", confirmLabel: "Apagar backup", tone: "danger" })) run({ action: "backup-delete", backup: b.name }); }} className="rounded-lg border border-rose-200 px-2 py-1 text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button>
             </div>
           </div>
         ))}

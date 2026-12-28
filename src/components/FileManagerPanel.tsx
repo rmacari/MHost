@@ -2,6 +2,7 @@
 
 import { ArrowUp, FileCode, FilePlus, Folder, FolderPlus, PackageOpen, Save, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useDialog } from "./DialogProvider";
 
 interface FileEntry {
   name: string;
@@ -18,6 +19,7 @@ function fmtSize(n: number) {
 }
 
 export function FileManagerPanel({ owner, domain }: { owner: string; domain: string }) {
+  const { confirm, prompt } = useDialog();
   const [curPath, setCurPath] = useState("");
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [editingPath, setEditingPath] = useState<string | null>(null);
@@ -111,10 +113,10 @@ export function FileManagerPanel({ owner, domain }: { owner: string; domain: str
               <ArrowUp className="h-3.5 w-3.5" />Voltar
             </button>
           )}
-          <button type="button" disabled={busy} onClick={() => { const n = window.prompt("Nome da nova pasta:"); if (n) callFile({ action: "mkdir", path: curPath, name: n }); }} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 font-medium hover:bg-slate-50">
+          <button type="button" disabled={busy} onClick={async () => { const n = await prompt({ title: "Criar nova pasta", placeholder: "ex: assets", confirmLabel: "Criar pasta" }); if (n) callFile({ action: "mkdir", path: curPath, name: n }); }} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 font-medium hover:bg-slate-50">
             <FolderPlus className="h-3.5 w-3.5" />Nova Pasta
           </button>
-          <button type="button" disabled={busy} onClick={() => { const n = window.prompt("Nome do novo arquivo (ex: .htaccess):"); if (n) callFile({ action: "touch", path: curPath, name: n }); }} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 font-medium hover:bg-slate-50">
+          <button type="button" disabled={busy} onClick={async () => { const n = await prompt({ title: "Criar novo arquivo", placeholder: "ex: .htaccess ou index.php", confirmLabel: "Criar arquivo" }); if (n) callFile({ action: "touch", path: curPath, name: n }); }} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 font-medium hover:bg-slate-50">
             <FilePlus className="h-3.5 w-3.5" />Novo Arquivo
           </button>
           <label className="cursor-pointer inline-flex items-center gap-1 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 font-medium">
@@ -169,7 +171,7 @@ export function FileManagerPanel({ owner, domain }: { owner: string; domain: str
                     {!item.isDir && (
                       <button type="button" onClick={() => openEdit(item.path)} className="text-teal-600 font-medium hover:underline">Editar</button>
                     )}
-                    <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Apagar "${item.name}"?`)) callFile({ action: "delete", path: item.path }); }} className="text-rose-500 hover:text-rose-700"><Trash2 className="h-3.5 w-3.5 inline" /></button>
+                    <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Apagar "${item.name}"?`, message: "Esta ação remove o arquivo ou pasta permanentemente de public_html.", confirmLabel: "Apagar", tone: "danger" })) callFile({ action: "delete", path: item.path }); }} className="text-rose-500 hover:text-rose-700"><Trash2 className="h-3.5 w-3.5 inline" /></button>
                   </td>
                 </tr>
               ))

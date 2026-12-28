@@ -4,6 +4,7 @@ import { CheckCircle2, LayoutGrid, List, Pencil, Plus, RotateCw, Star, Trash2, X
 import { useState } from "react";
 import type { HostingOverview, HostingPackage } from "@/lib/panel/types";
 import { QuickPlanModal } from "./QuickModals";
+import { useDialog } from "./DialogProvider";
 import { UpdatesCard } from "./UpdatesCard";
 
 interface ActionProps {
@@ -24,6 +25,7 @@ function formatDiskQuota(mbRaw: string): string {
 }
 
 export function PlansView({ data, onAction, busy }: ActionProps) {
+  const { confirm } = useDialog();
   const [query, setQuery] = useState("");
   const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "reseller">("all");
   const [viewMode, setViewMode] = useState<"cards" | "list">("cards");
@@ -90,7 +92,7 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
                 <div className="flex gap-1.5 pt-1">
                   <button type="button" onClick={() => { setEditPkg(pkg); setModalOpen(true); }} className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 py-1.5 font-medium text-slate-700 hover:bg-slate-50"><Pencil className="h-3 w-3" />Editar</button>
                   {!isProtected && (
-                    <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Remover o plano "${pkg.name}"?`)) onAction("pkg-delete", { name: pkg.name }); }} className="rounded-lg border border-rose-200 text-rose-600 px-2.5 py-1.5 hover:bg-rose-50 disabled:opacity-50"><Trash2 className="h-3 w-3" /></button>
+                    <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Remover plano "${pkg.name}"?`, message: "Esta ação remove o plano de hospedagem do servidor.", confirmLabel: "Remover plano", tone: "danger" })) onAction("pkg-delete", { name: pkg.name }); }} className="rounded-lg border border-rose-200 text-rose-600 px-2.5 py-1.5 hover:bg-rose-50 disabled:opacity-50"><Trash2 className="h-3 w-3" /></button>
                   )}
                 </div>
               </div>
@@ -121,7 +123,7 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
                     <td className="px-4 py-2.5">{pkg.databases}</td>
                     <td className="px-4 py-2.5 text-right font-sans">
                       <button type="button" onClick={() => { setEditPkg(pkg); setModalOpen(true); }} className="text-teal-600 hover:underline mr-3">Editar</button>
-                      {!isProtected && <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Remover o plano "${pkg.name}"?`)) onAction("pkg-delete", { name: pkg.name }); }} className="text-rose-600 hover:underline">Remover</button>}
+                      {!isProtected && <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Remover plano "${pkg.name}"?`, message: "Esta ação remove o plano de hospedagem do servidor.", confirmLabel: "Remover plano", tone: "danger" })) onAction("pkg-delete", { name: pkg.name }); }} className="text-rose-600 hover:underline">Remover</button>}
                     </td>
                   </tr>
                 );
@@ -147,6 +149,7 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
 const INSTALLABLE_PHP = ["8.0", "8.1", "8.2", "8.3", "8.4", "8.5"];
 
 export function ServerToolsView({ data, onAction, busy }: ActionProps) {
+  const { confirm } = useDialog();
   const [newPhp, setNewPhp] = useState("8.4");
   const usedPhps = new Set(data.sites.map((s) => s.phpVersion));
 
@@ -182,7 +185,7 @@ export function ServerToolsView({ data, onAction, busy }: ActionProps) {
                 {!isDef && (
                   <div className="flex gap-1.5">
                     <button type="button" disabled={busy} onClick={() => onAction("php-default", { version: ver })} className="flex-1 rounded-lg border border-slate-200 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">Padrão</button>
-                    <button type="button" disabled={busy || inUse} onClick={() => { if (window.confirm(`Remover permanentemente o PHP ${ver} do servidor? (leva cerca de 15–25s)`)) onAction("php-delete", { version: ver }); }} title={inUse ? "Em uso por site ativo" : `Remover PHP ${ver}`} className="rounded-lg border border-rose-200 text-rose-600 px-2 py-1 hover:bg-rose-50 disabled:opacity-40"><Trash2 className="h-3 w-3" /></button>
+                    <button type="button" disabled={busy || inUse} onClick={async () => { if (await confirm({ title: `Remover PHP ${ver}?`, message: "Esta versão do PHP-FPM será removida permanentemente do servidor (leva cerca de 15–25s).", confirmLabel: "Remover PHP", tone: "danger" })) onAction("php-delete", { version: ver }); }} title={inUse ? "Em uso por site ativo" : `Remover PHP ${ver}`} className="rounded-lg border border-rose-200 text-rose-600 px-2 py-1 hover:bg-rose-50 disabled:opacity-40"><Trash2 className="h-3 w-3" /></button>
                   </div>
                 )}
               </div>

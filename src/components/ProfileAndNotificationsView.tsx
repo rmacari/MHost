@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { normalizeLocale, SUPPORTED_LOCALES, type LocaleCode } from "@/i18n";
 import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
+import { useDialog } from "./DialogProvider";
 
 interface SubAdmin {
   username: string;
@@ -15,6 +16,7 @@ interface SubAdmin {
 }
 
 export function ProfileAndNotificationsView({ effectiveRole, onProfileChanged }: { effectiveRole: PanelRole; onProfileChanged: () => void }) {
+  const { confirm } = useDialog();
   const { locale, setLocale, t } = useI18n();
   const [selectedLocale, setSelectedLocale] = useState<LocaleCode>(locale);
   const [username, setUsername] = useState("");
@@ -194,7 +196,7 @@ export function ProfileAndNotificationsView({ effectiveRole, onProfileChanged }:
                   <div key={a.username} className="py-2 flex items-center justify-between gap-2">
                     <span className="font-mono text-slate-800">{a.username} <span className="text-slate-400 font-sans">({a.status})</span></span>
                     {a.username !== username && (
-                      <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Remover Sub-Admin ${a.username}?`)) callApi("/api/panel/profile", { action: "delete-subadmin", username: a.username }); }} className="text-rose-500 hover:text-rose-700"><Trash2 className="h-3.5 w-3.5" /></button>
+                      <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Remover Sub-Admin ${a.username}?`, message: "Esta conta perderá imediatamente o acesso administrativo ao MHost.", confirmLabel: "Remover Sub-Admin", tone: "danger" })) callApi("/api/panel/profile", { action: "delete-subadmin", username: a.username }); }} className="text-rose-500 hover:text-rose-700"><Trash2 className="h-3.5 w-3.5" /></button>
                     )}
                   </div>
                 ))}
