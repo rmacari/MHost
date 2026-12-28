@@ -1,16 +1,19 @@
 "use client";
 
-import { Ban, CheckCircle2, RefreshCw, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { Ban, CheckCircle2, FileCode2, Pencil, Plus, RefreshCw, Save, ShieldCheck, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import type { HostingOverview } from "@/lib/panel/types";
+import { useDialog } from "./DialogProvider";
 
 interface Props {
   data: HostingOverview;
   onAction: (action: string, payload: Record<string, string>) => Promise<void>;
+  onReload?: () => Promise<void>;
   busy: boolean;
 }
 
-export function AntiSpamView({ data, onAction, busy }: Props) {
+export function AntiSpamView({ data, onAction, onReload, busy }: Props) {
+  const { confirm, prompt } = useDialog();
   const [addHeader, setAddHeader] = useState(String(data.antispamConfig.addHeader));
   const [greylist, setGreylist] = useState(String(data.antispamConfig.greylist));
   const [reject, setReject] = useState(String(data.antispamConfig.reject));
@@ -18,6 +21,81 @@ export function AntiSpamView({ data, onAction, busy }: Props) {
   const [clamavEnabled, setClamavEnabled] = useState(data.antispamConfig.clamavEnabled);
   const [target, setTarget] = useState("");
   const [ruleType, setRuleType] = useState<"block" | "allow">("block");
+  const [editingFile, setEditingFile] = useState<{ name: string; content: string } | null>(null);
+  const [cfBusy, setCfBusy] = useState(false);
+  const [cfMsg, setCfMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function openEditor(name: string) {
+    setCfBusy(true);
+    setCfMsg(null);
+    try {
+      const res = await fetch(`/api/panel/antispam/files?name=${encodeURIComponent(name)}`, { cache: "no-store" });
+      const j = await res.json();
+      if (!res.ok || !j.ok) {
+        setCfMsg({ ok: false, text: j.error || "Erro ao abrir arquivo." });
+      } else {
+        setEditingFile({ name: j.name, content: j.content || "" });
+      }
+    } finally {
+      setCfBusy(false);
+    }
+  }
+
+  async function saveCfFile() {
+    if (!editingFile) return;
+    setCfBusy(true);
+    setCfMsg(null);
+    try {
+      const res = await fetch("/api/panel/antispam/files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save", name: editingFile.name, content: editingFile.content }),
+      });
+      const j = await res.json();
+      setCfMsg({ ok: Boolean(j.ok), text: j.message || j.error || "Concluído." });
+      if (j.ok) {
+        setEditingFile(null);
+        await onReload?.();
+      }
+    } finally {
+      setCfBusy(false);
+    }
+  }
+
+  async function deleteCfFile(name: string) {
+    if (!(await confirm({ title: `Remover arquivo ${name}?`, message: "As regras deste arquivo serão desativadas imediatamente no Rspamd.", confirmLabel: "Remover arquivo", tone: "danger" }))) {
+      return;
+    }
+    setCfBusy(true);
+    setCfMsg(null);
+    try {
+      const res = await fetch("/api/panel/antispam/files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", name }),
+      });
+      const j = await res.json();
+      setCfMsg({ ok: Boolean(j.ok), text: j.message || j.error || "Removido." });
+      if (j.ok) await onReload?.();
+    } finally {
+      setCfBusy(false);
+    }
+  }
+
+  async function createNewCf() {
+    const raw = await prompt({
+      title: "Novo arquivo de regras (.cf)",
+      message: "Informe o nome do arquivo (ex: 99-bloqueios-personalizados.cf).",
+      placeholder: "99-minhas-regras.cf",
+      confirmLabel: "Criar e editar",
+    });
+    if (!raw) return;
+    const fname = raw.trim().endsWith(".cf") ? raw.trim() : `${raw.trim()}.cf`;
+    setEditingFile({
+      name: fname,
+      content: `# Regras customizadas MHost (${fname})\n# Exemplo:\n# header CUSTOM_RULE From:addr =~ /@spam\\.exemplo\\.com$/i\n# describe CUSTOM_RULE Remetente bloqueado\n# score CUSTOM_RULE 10.0\n`,
+    });
+  }
 
   const rspamdActive = data.services.find((s) => s.id === "rspamd")?.active;
   const clamavActive = data.services.find((s) => s.id === "clamav-daemon")?.active;
@@ -144,12 +222,29 @@ export function AntiSpamView({ data, onAction, busy }: Props) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-slate-900">Regras Customizadas Ativas (SpamAssassin .cf no Rspamd)</h2>
-            <p className="text-xs text-slate-500">Arquivos de regras importados de outros servidores e carregados pelo módulo nativo SpamAssassin do Rspamd.</p>
+            <p className="text-xs text-slate-500">Arquivos de regras importados ou criados manualmente e validados com <code className="font-mono">rspamadm configtest</code>.</p>
           </div>
-          <span className="rounded-full bg-emerald-50 text-emerald-700 px-3 py-1 text-xs font-semibold">
-            {(data.antispamCustomFiles ?? []).length} arquivo(s) · {(data.antispamCustomFiles ?? []).reduce((a, f) => a + f.rulesCount, 0)} regra(s)
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-emerald-50 text-emerald-700 px-3 py-1 text-xs font-semibold">
+              {(data.antispamCustomFiles ?? []).length} arquivo(s) · {(data.antispamCustomFiles ?? []).reduce((a, f) => a + f.rulesCount, 0)} regra(s)
+            </span>
+            <button
+              type="button"
+              disabled={cfBusy}
+              onClick={createNewCf}
+              className="inline-flex items-center gap-1 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />Novo arquivo .cf
+            </button>
+          </div>
         </div>
+
+        {cfMsg && (
+          <div className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${cfMsg.ok ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-rose-50 border-rose-200 text-rose-800"}`}>
+            {cfMsg.text}
+          </div>
+        )}
+
         {(data.antispamCustomFiles ?? []).length === 0 ? (
           <p className="text-xs text-slate-500">Nenhum arquivo customizado .cf importado em <code className="font-mono">/etc/rspamd/local.d/sa-migrated/</code> ainda.</p>
         ) : (
@@ -160,12 +255,83 @@ export function AntiSpamView({ data, onAction, busy }: Props) {
                   <div className="font-mono font-semibold text-slate-900 truncate">{f.name}</div>
                   <div className="text-[11px] text-slate-500">{f.sizeKb} KB · {f.rulesCount} regra(s)</div>
                 </div>
-                <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-semibold shrink-0">Ativo</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={cfBusy}
+                    onClick={() => openEditor(f.name)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    <Pencil className="h-3 w-3" />Editar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cfBusy}
+                    onClick={() => deleteCfFile(f.name)}
+                    title={`Remover ${f.name}`}
+                    className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {editingFile && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4"
+          onClick={() => !cfBusy && setEditingFile(null)}
+        >
+          <div
+            className="w-full max-w-4xl rounded-2xl bg-white border border-slate-200 shadow-2xl p-6 flex flex-col gap-4 max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileCode2 className="h-5 w-5 text-teal-600 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-slate-900 font-mono truncate">{editingFile.name}</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {editingFile.content.split("\n").length} linha(s) · Validado automaticamente com <code className="font-mono">rspamadm configtest</code> (rollback automático em caso de erro).
+                  </p>
+                </div>
+              </div>
+              <button type="button" disabled={cfBusy} onClick={() => setEditingFile(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <textarea
+              value={editingFile.content}
+              onChange={(e) => setEditingFile({ ...editingFile, content: e.target.value })}
+              spellCheck={false}
+              className="flex-1 min-h-[380px] w-full rounded-xl bg-slate-950 text-slate-100 border border-slate-800 p-4 font-mono text-xs leading-relaxed outline-none focus:border-teal-500"
+            />
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={cfBusy}
+                onClick={() => setEditingFile(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={cfBusy}
+                onClick={saveCfFile}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-semibold disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />{cfBusy ? "Validando no Rspamd..." : "Salvar e validar no Rspamd"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -455,7 +455,7 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
           </div>
         )}
         {overview && view === "firewall" && <FirewallView data={overview} onAction={runAction} busy={busy} />}
-        {overview && view === "antispam" && <AntiSpamView data={overview} onAction={runAction} busy={busy} />}
+        {overview && view === "antispam" && <AntiSpamView data={overview} onAction={runAction} onReload={reload} busy={busy} />}
         {overview && view === "server" && <ServerToolsView data={overview} onAction={runAction} busy={busy} />}
         {overview && view === "logs" && <LogsView effectiveRole={effectiveRole} />}
         {overview && view === "profile" && <ProfileAndNotificationsView effectiveRole={effectiveRole} onProfileChanged={reload} />}
