@@ -1,67 +1,35 @@
 import { runSshCommand } from "../ssh";
+import type {
+  ClientAccount,
+  DomainItem,
+  Fail2banEntry,
+  FirewallRule,
+  HostingOverview,
+  HostingPackage,
+} from "./types";
 
-export interface ServiceStatus {
-  id: string;
-  label: string;
-  description: string;
-  unit: string;
-  active: boolean;
-}
-
-export interface HostingOverview {
-  online: boolean;
-  hostingUser: string;
-  system: {
-    hostname: string;
-    osName: string;
-    uptime: string;
-    cpuCores: number;
-    loadAvg: string;
-    ramTotalGb: number;
-    ramUsedGb: number;
-    ramPct: number;
-    diskTotalGb: number;
-    diskUsedGb: number;
-    diskPct: number;
-  };
-  services: ServiceStatus[];
-  sites: Array<{
-    domain: string;
-    owner: string;
-    phpVersion: string;
-    ssl: boolean;
-    suspended: boolean;
-  }>;
-  databases: Array<{
-    name: string;
-    dbUser: string;
-    owner: string;
-    engine: string;
-  }>;
-  mails: Array<{
-    address: string;
-    domain: string;
-    owner: string;
-  }>;
-  antispamRules: Array<{
-    type: "block" | "allow";
-    target: string;
-    createdAt: string;
-  }>;
-}
+export type {
+  ClientAccount,
+  DomainItem,
+  Fail2banEntry,
+  FirewallRule,
+  HostingOverview,
+  HostingPackage,
+  ServiceStatus,
+} from "./types";
 
 function getTargetServer() {
   return {
-    sshAlias: null,
-    sshHost: process.env.MHOST_LOCAL_HOST || "168.227.239.160",
-    sshPort: 22,
-    sshUser: "root",
-    sshIdentityFile: "~/.ssh/macari_root",
+    sshAlias: process.env.MHOST_TARGET_ALIAS || null,
+    sshHost: process.env.MHOST_LOCAL_HOST || process.env.MHOST_TARGET_HOST || "local",
+    sshPort: Number(process.env.MHOST_TARGET_PORT || 22),
+    sshUser: process.env.MHOST_TARGET_USER || "root",
+    sshIdentityFile: process.env.MHOST_TARGET_KEY || null,
   };
 }
 
 export function safeToken(value: string, label: string): string {
-  if (!/^[a-zA-Z0-9._@:-]+$/.test(value)) {
+  if (!/^[a-zA-Z0-9._@:/,-]+$/.test(value)) {
     throw new Error(`${label} contém caracteres inválidos.`);
   }
   return value;
@@ -72,40 +40,22 @@ export async function runOnHost(command: string, timeoutMs = 25000) {
 }
 
 const SERVICE_DEFS = [
-  { id: "web", label: "Servidor Web", description: "Nginx + Apache + PHP-FPM", unit: "nginx" },
-  { id: "db", label: "Banco de Dados", description: "MariaDB", unit: "mariadb" },
-  { id: "mail", label: "E-mail", description: "Exim4 + Dovecot", unit: "exim4" },
-  { id: "rspamd", label: "Anti-Spam", description: "Rspamd + Redis Bayes", unit: "rspamd" },
-  { id: "clamav", label: "Antivírus", description: "ClamAV Scanner", unit: "clamav-daemon" },
-  { id: "firewall", label: "Firewall", description: "Fail2ban + iptables", unit: "fail2ban" },
+  { id: "nginx", label: "Nginx", description: "Proxy reverso e SSL", unit: "nginx" },
+  { id: "apache2", label: "Apache2", description: "Backend .htaccess", unit: "apache2" },
+  { id: "mariadb", label: "MariaDB", description: "Banco de dados SQL", unit: "mariadb" },
+  { id: "exim4", label: "Exim4", description: "Envio/Recebimento SMTP", unit: "exim4" },
+  { id: "dovecot", label: "Dovecot", description: "IMAP / POP3 / Sieve", unit: "dovecot" },
+  { id: "rspamd", label: "Rspamd", description: "Anti-Spam + Redis Bayes", unit: "rspamd" },
+  { id: "clamav-daemon", label: "ClamAV", description: "Antivírus de e-mail", unit: "clamav-daemon" },
+  { id: "fail2ban", label: "Fail2ban", description: "Proteção brute-force", unit: "fail2ban" },
 ];
 
-export async function fetchHostingOverview(): Promise<HostingOverview> {
-  const unitList = SERVICE_DEFS.map((s) => s.unit).join(" ");
-  const cmd = [
-    'export PATH="$PATH:/usr/local/hestia/bin"',
-    'echo "===SYS==="',
-    'echo "HOST=$(hostname -f 2>/dev/null || hostname)"',
-    'echo "OS=$(grep -E "^PRETTY_NAME=" /etc/os-release | cut -d= -f2 | tr -d \'"\')"',
-    'echo "UPTIME=$(uptime -p 2>/dev/null || uptime)"',
-    'echo "CORES=$(nproc)"',
-    'echo "LOAD=$(cut -d" " -f1-3 /proc/loadavg)"',
-    'free -m | awk \'/^Mem:/ {print "RAM="$2","$3}\'',
-    'df -BG / | awk \'NR==2 {gsub("G","",$2); gsub("G","",$3); gsub("%","",$5); print "DISK="$2","$3","$5}\'',
-    'echo "===SVC==="',
-    `for u in ${unitList}; do echo "$u=$(systemctl is-active $u 2>/dev/null || echo inactive)"; done`,
-    'echo "===USERS==="',
-    'v-list-users plain 2>/dev/null | awk \'{print $1}\' || true',
-    'echo "===RULES==="',
-    'cat /etc/rspamd/local.d/mhost-rules.json 2>/dev/null || echo "[]"',
-  ].join(" ; ");
-
-  const res = await runOnHost(cmd, 15000);
+function parseSections(stdout: string): Record<string, string[]> {
   const sections: Record<string, string[]> = {};
   let sec = "";
-  for (const raw of res.stdout.split("\n")) {
+  for (const raw of stdout.split("\n")) {
     const line = raw.trim();
-    const m = line.match(/^===([A-Z]+)===$/);
+    const m = line.match(/^===([A-Z0-9]+)===$/);
     if (m) {
       sec = m[1];
       sections[sec] = [];
@@ -113,6 +63,52 @@ export async function fetchHostingOverview(): Promise<HostingOverview> {
       sections[sec].push(line);
     }
   }
+  return sections;
+}
+
+function safeJson<T>(lines: string[] | undefined, fallback: T): T {
+  try {
+    return JSON.parse((lines ?? []).join("")) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function fetchHostingOverview(clientIp = ""): Promise<HostingOverview> {
+  const unitList = SERVICE_DEFS.map((s) => s.unit).join(" ");
+  const cmd = [
+    'export PATH="$PATH:/usr/local/hestia/bin"',
+    'echo "===SYS==="',
+    'echo "HOST=$(hostname -f 2>/dev/null || hostname)"',
+    'echo "OS=$(grep -E "^PRETTY_NAME=" /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d \'"\')"',
+    'echo "KERNEL=$(uname -r)"',
+    'echo "UPTIME=$(uptime -p 2>/dev/null || uptime)"',
+    'echo "CORES=$(nproc)"',
+    'echo "LOAD=$(cut -d" " -f1-3 /proc/loadavg 2>/dev/null || echo 0)"',
+    'free -m | awk \'/^Mem:/ {print "RAM="$2","$3} /^Swap:/ {print "SWAP="$3}\'',
+    'df -BG / | awk \'NR==2 {gsub("G","",$2); gsub("G","",$3); gsub("%","",$5); print "DISK="$2","$3","$5}\'',
+    'echo "===PHP==="; v-list-sys-php plain 2>/dev/null || true',
+    'echo "===DEFPHP==="; php -r \'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION.PHP_EOL;\' 2>/dev/null || echo "8.3"',
+    'echo "===SVC==="',
+    `for u in ${unitList}; do echo "$u=$(systemctl is-active $u 2>/dev/null || echo inactive)"; done`,
+    'echo "===USERS==="; v-list-users json 2>/dev/null || echo "{}"',
+    'echo "===PKGS==="; v-list-user-packages json 2>/dev/null || echo "{}"',
+    'echo "===FW==="; v-list-firewall json 2>/dev/null || echo "{}"',
+    'echo "===BAN==="; v-list-firewall-ban json 2>/dev/null || echo "{}"',
+    'echo "===FWPRESET==="; cat /etc/mhost-firewall-preset.txt 2>/dev/null || echo "custom"',
+    'echo "===WL==="; cat /etc/mhost-whitelist.txt 2>/dev/null || true',
+    'echo "===RSPAMD==="',
+    'cat /etc/rspamd/local.d/actions.conf 2>/dev/null || true',
+    'grep -E "autolearn" /etc/rspamd/local.d/classifier-bayes.conf 2>/dev/null || true',
+    'test -f /etc/rspamd/local.d/antivirus.conf && echo "clamav_conf=true" || echo "clamav_conf=false"',
+    'test -f /etc/rspamd/local.d/multimap.conf && echo "multimap_conf=true" || echo "multimap_conf=false"',
+    'echo "clamav_auto=$(systemctl is-active clamav-freshclam 2>/dev/null || echo inactive)"',
+    'CLAM_FILE=$(ls -t /var/lib/clamav/daily.cld /var/lib/clamav/daily.cvd 2>/dev/null | head -n 1); if [ -n "$CLAM_FILE" ]; then echo "clamav_ts=$(date -r "$CLAM_FILE" "+%d/%m/%Y %H:%M")"; else echo "clamav_ts=Nunca"; fi',
+    'echo "===RULES==="; cat /etc/rspamd/local.d/mhost-rules.json 2>/dev/null || echo "[]"',
+  ].join(" ; ");
+
+  const res = await runOnHost(cmd, 15000);
+  const sections = parseSections(res.stdout);
 
   const kv: Record<string, string> = {};
   for (const l of sections.SYS ?? []) {
@@ -125,87 +121,151 @@ export async function fetchHostingOverview(): Promise<HostingOverview> {
     if (u) svcMap[u] = st === "active";
   }
 
-  const [ramTotalMb, ramUsedMb] = (kv.RAM ?? "0,0").split(",").map(Number);
-  const [diskTotalGb, diskUsedGb, diskPct] = (kv.DISK ?? "0,0,0").split(",").map(Number);
-  const users = (sections.USERS ?? []).filter(Boolean);
-  const hostingUser = users.includes("ricardo") ? "ricardo" : users[0] || "mhostadmin";
+  const usersJson = safeJson<Record<string, Record<string, string>>>(sections.USERS, {});
+  const pkgsJson = safeJson<Record<string, Record<string, string>>>(sections.PKGS, {});
+  const fwJson = safeJson<Record<string, Record<string, string>>>(sections.FW, {});
+  const banJson = safeJson<Record<string, Record<string, string>>>(sections.BAN, {});
+  const antispamRules = safeJson<HostingOverview["antispamRules"]>(sections.RULES, []);
 
-  const sites: HostingOverview["sites"] = [];
+  const clients: ClientAccount[] = Object.entries(usersJson).map(([u, info]) => ({
+    username: u,
+    email: info.CONTACT || "",
+    packageName: info.PACKAGE || "default",
+    suspended: info.SUSPENDED === "yes",
+    diskUsedMb: Number(info.U_DISK || 0),
+    webDomains: Number(info.U_WEB_DOMAINS || 0),
+    mailDomains: Number(info.U_MAIL_DOMAINS || 0),
+    databases: Number(info.U_DATABASES || 0),
+  }));
+
+  const packages: HostingPackage[] = Object.entries(pkgsJson).map(([name, p]) => ({
+    name,
+    webDomains: p.WEB_DOMAINS || "unlimited",
+    mailDomains: p.MAIL_DOMAINS || "unlimited",
+    databases: p.DATABASES || "unlimited",
+    diskQuotaMb: p.DISK_QUOTA || "unlimited",
+    bandwidthMb: p.BANDWIDTH || "unlimited",
+  }));
+
+  const firewallRules: FirewallRule[] = Object.entries(fwJson).map(([id, r]) => ({
+    id,
+    action: r.ACTION || "ACCEPT",
+    protocol: r.PROTOCOL || "TCP",
+    port: r.PORT || "",
+    ip: r.IP || "0.0.0.0/0",
+    comment: (r.COMMENT || "").replace(/^HESTIA$/i, "PAINEL"),
+    suspended: r.SUSPENDED === "yes",
+  }));
+
+  const fail2banBans: Fail2banEntry[] = Object.entries(banJson).map(([ip, b]) => ({
+    ip,
+    chain: b.CHAIN || "SSH",
+    date: b.DATE || "",
+    time: b.TIME || "",
+  }));
+
+  const sites: DomainItem[] = [];
   const databases: HostingOverview["databases"] = [];
   const mails: HostingOverview["mails"] = [];
 
-  for (const u of users) {
-    const safeU = safeToken(u, "Usuário");
+  for (const c of clients) {
+    const safeU = safeToken(c.username, "Usuário");
     const uRes = await runOnHost(
       [
         'export PATH="$PATH:/usr/local/hestia/bin"',
-        `echo "===W==="; v-list-web-domains ${safeU} plain 2>/dev/null || true`,
+        `echo "===W==="; v-list-web-domains ${safeU} json 2>/dev/null || echo "{}"`,
         `echo "===D==="; v-list-databases ${safeU} plain 2>/dev/null || true`,
         `echo "===M==="; for d in $(v-list-mail-domains ${safeU} plain 2>/dev/null | awk '{print $1}'); do v-list-mail-accounts ${safeU} "$d" plain 2>/dev/null | awk -v dom="$d" '{print $1"@"dom}'; done`,
       ].join(" ; "),
       15000
     );
-    let sub = "";
-    for (const raw of uRes.stdout.split("\n")) {
-      const l = raw.trim();
-      if (l === "===W===" || l === "===D===" || l === "===M===") {
-        sub = l;
-        continue;
-      }
-      if (!l) continue;
+    const uSec = parseSections(uRes.stdout);
+    const userDbs: HostingOverview["databases"] = [];
+    for (const l of uSec.D ?? []) {
       const cols = l.split(/\s+/);
-      if (sub === "===W===" && cols[0]) {
-        sites.push({
-          domain: cols[0],
-          owner: safeU,
-          phpVersion: (cols[4] || "PHP-8_3").replace("PHP-", "").replace("_", "."),
-          ssl: cols[5] === "yes",
-          suspended: cols[9] === "yes",
-        });
-      } else if (sub === "===D===" && cols[0]) {
-        databases.push({
-          name: cols[0],
-          dbUser: cols[1] || cols[0],
-          owner: safeU,
-          engine: cols[3] || "MariaDB",
-        });
-      } else if (sub === "===M===" && l.includes("@")) {
-        mails.push({
-          address: l,
-          domain: l.split("@")[1] || "",
-          owner: safeU,
-        });
-      }
+      if (cols[0]) userDbs.push({ name: cols[0], dbUser: cols[1] || cols[0], owner: safeU, engine: cols[3] || "MariaDB" });
+    }
+    databases.push(...userDbs);
+
+    const userMails: HostingOverview["mails"] = [];
+    for (const l of uSec.M ?? []) {
+      if (l.includes("@")) userMails.push({ address: l, domain: l.split("@")[1] || "", owner: safeU });
+    }
+    mails.push(...userMails);
+
+    const webJson = safeJson<Record<string, Record<string, string>>>(uSec.W, {});
+    for (const [dom, info] of Object.entries(webJson)) {
+      const backend = info.BACKEND || "default";
+      const phpVer =
+        backend === "default"
+          ? (sections.DEFPHP ?? ["8.3"])[0] || "8.3"
+          : backend.replace(/^PHP-/i, "").replace(/_/g, ".");
+      sites.push({
+        domain: dom,
+        owner: safeU,
+        phpVersion: phpVer,
+        docroot: info.CUSTOM_DOCROOT || `/home/${safeU}/web/${dom}/public_html`,
+        ssl: info.SSL === "yes",
+        suspended: info.SUSPENDED === "yes",
+        mailCount: userMails.filter((m) => m.domain === dom).length,
+        dbCount: userDbs.length,
+      });
     }
   }
 
-  let antispamRules: HostingOverview["antispamRules"] = [];
-  try {
-    antispamRules = JSON.parse((sections.RULES ?? ["[]"]).join(""));
-  } catch {
-    antispamRules = [];
-  }
+  const [ramTotalMb, ramUsedMb] = (kv.RAM ?? "0,0").split(",").map(Number);
+  const [diskTotalGb, diskUsedGb, diskPct] = (kv.DISK ?? "0,0,0").split(",").map(Number);
+  const hostingUser = clients.find((c) => c.username !== "mhostadmin")?.username || clients[0]?.username || "mhostadmin";
+
+  const rspamdText = (sections.RSPAMD ?? []).join("\n");
+  const parseNum = (k: string, def: number) => {
+    const m = rspamdText.match(new RegExp(`${k}\\s*=\\s*([0-9.]+)`));
+    return m ? Number(m[1]) : def;
+  };
+  const clamTsMatch = rspamdText.match(/clamav_ts=(.+)/);
+  const antispamConfig = {
+    addHeader: parseNum("add_header", 6),
+    greylist: parseNum("greylist", 10),
+    reject: parseNum("reject", 15),
+    autolearn: !/autolearn\s*=\s*false/.test(rspamdText),
+    clamavEnabled: /clamav_conf=true/.test(rspamdText),
+    clamavAutoUpdate: /clamav_auto=active/.test(rspamdText),
+    clamavLastUpdate: clamTsMatch?.[1]?.trim() || "Desconhecida",
+    multimapActive: /multimap_conf=true/.test(rspamdText),
+  };
 
   return {
     online: res.exitCode === 0,
     hostingUser,
     system: {
-      hostname: kv.HOST || "mhost.nautilus.host",
-      osName: kv.OS || "Ubuntu 24.04 LTS",
+      hostname: kv.HOST || "localhost",
+      osName: kv.OS || "Linux",
+      kernel: kv.KERNEL || "-",
       uptime: kv.UPTIME || "-",
       cpuCores: Number(kv.CORES || 0),
       loadAvg: kv.LOAD || "-",
       ramTotalGb: Number((ramTotalMb / 1024).toFixed(1)),
       ramUsedGb: Number((ramUsedMb / 1024).toFixed(1)),
       ramPct: ramTotalMb > 0 ? Math.round((ramUsedMb / ramTotalMb) * 100) : 0,
+      swapUsedMb: Number(kv.SWAP || 0),
       diskTotalGb: diskTotalGb || 0,
       diskUsedGb: diskUsedGb || 0,
       diskPct: diskPct || 0,
+      phpVersions: (sections.PHP ?? []).filter(Boolean),
+      defaultPhp: (sections.DEFPHP ?? ["8.3"])[0] || "8.3",
     },
     services: SERVICE_DEFS.map((s) => ({ ...s, active: Boolean(svcMap[s.unit]) })),
+    clients,
+    packages,
     sites,
     databases,
     mails,
+    firewallRules,
+    firewallPreset: (sections.FWPRESET ?? ["custom"])[0] || "custom",
+    fail2banBans,
+    clientIp,
+    whitelistIps: (sections.WL ?? []).filter(Boolean),
+    antispamConfig,
     antispamRules,
   };
 }

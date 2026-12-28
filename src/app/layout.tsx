@@ -15,16 +15,31 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "MHost — Painel de Infraestrutura & Hosting",
   description:
-    "Painel próprio e open-source para gerenciar servidores Linux/HestiaCP, sites, bancos, e-mails e migração do Plesk.",
+    "Painel próprio e open-source para gerenciar revendas, clientes, domínios, Cloudflare, Laravel, Node.js, Docker, Firewall e Anti-Spam.",
 };
+
+const themeInitScript = `
+(function(){
+  try {
+    var t = localStorage.getItem('mhost-theme');
+    if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+    }
+  } catch (e) {}
+})();
+`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="pt-BR"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-[#F6F8F7] text-[#111715] font-sans">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
+      <body className="min-h-full bg-[#F4F6F9] text-slate-900 font-sans">
         {children}
       </body>
     </html>

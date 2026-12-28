@@ -1,13 +1,20 @@
+import { headers } from "next/headers";
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionContext } from "@/lib/auth";
 import { fetchHostingOverview } from "@/lib/panel/local-hestia";
+import { filterOverviewForContext } from "@/lib/rbac";
 
 export async function GET() {
-  const user = await getSessionUser();
-  if (!user) {
+  const session = await getSessionContext();
+  if (!session) {
     return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   }
 
-  const overview = await fetchHostingOverview();
-  return NextResponse.json({ user, overview });
+  const h = await headers();
+  const forwarded = h.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
+  const clientIp = h.get("x-real-ip")?.trim() || forwarded || "";
+
+  const rawOverview = await fetchHostingOverview(clientIp);
+  const overview = await filterOverviewForContext(rawOverview, session);
+  return NextResponse.json({ user: session.effective, session, overview });
 }

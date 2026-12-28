@@ -1,0 +1,252 @@
+import crypto from "node:crypto";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { NextResponse } from "next/server";
+import type { DatabaseItem, MailItem, MigratedAccountItem, MigratedPlanItem, SiteItem, SourceKind } from "@/lib/adapters/types";
+import { getSessionContext } from "@/lib/auth";
+import { safeToken } from "@/lib/panel/local-hestia";
+import { ensureMigrationPublicKey } from "@/lib/panel/migrator-key";
+import { savePackage } from "@/lib/panel/server-actions";
+import { registerPanelAccount } from "@/lib/rbac";
+
+function jobDir() {
+  const dir = path.join(process.cwd(), "data", "migrations");
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function isSafeDocroot(p: string): boolean {
+  if (!p || p.includes("..") || !/^[a-zA-Z0-9/._-]+$/.test(p)) return false;
+  return ["/var/www/", "/home/", "/www/wwwroot/", "/srv/", "/opt/"].some((pref) => p.startsWith(pref));
+}
+
+function resolveMaildirSource(sourceType: SourceKind | undefined, owner: string, domain: string, local: string): string {
+  if (sourceType === "plesk") return `/var/qmail/mailnames/${domain}/${local}/Maildir/`;
+  if (sourceType === "cpanel") return `/home/${owner}/mail/${domain}/${local}/`;
+  if (sourceType === "directadmin") return `/home/${owner}/imap/${domain}/${local}/Maildir/`;
+  if (sourceType === "cyberpanel") return `/home/vmail/${domain}/${local}/Maildir/`;
+  if (sourceType === "linux_panel") return `/home/${owner}/mail/${domain}/${local}/`;
+  return `/var/vmail/${domain}/${local}/`;
+}
+
+export async function GET(req: Request) {
+  const ctx = await getSessionContext();
+  if (!ctx) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  if (ctx.effectiveRole !== "admin") return NextResponse.json({ error: "Acesso restrito ao administrador." }, { status: 403 });
+
+  const jobId = safeToken(new URL(req.url).searchParams.get("jobId") || "", "Job ID");
+  const statusFile = path.join(jobDir(), `${jobId}.json`);
+  const logFile = path.join(jobDir(), `${jobId}.log`);
+
+  if (!fs.existsSync(statusFile)) {
+    return NextResponse.json({ error: "Migração não encontrada." }, { status: 404 });
+  }
+
+  const status = JSON.parse(fs.readFileSync(statusFile, "utf8"));
+  const log = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8").slice(-8000) : "";
+  return NextResponse.json({ ...status, log });
+}
+
+export async function POST(req: Request) {
+  const ctx = await getSessionContext();
+  if (!ctx) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  if (ctx.effectiveRole !== "admin") return NextResponse.json({ error: "Acesso restrito ao administrador." }, { status: 403 });
+
+  const body = (await req.json()) as {
+    host: string;
+    port?: number;
+    sshUser?: string;
+    sourceType?: SourceKind;
+    mode?: "preserve" | "single";
+    targetUser: string;
+    includePlans?: boolean;
+    includeAccounts?: boolean;
+    includeFiles?: boolean;
+    includeDbs?: boolean;
+    includeMails?: boolean;
+    includeAntiSpam?: boolean;
+    plans?: MigratedPlanItem[];
+    accounts?: MigratedAccountItem[];
+    domains: SiteItem[];
+    databases: DatabaseItem[];
+    mails: MailItem[];
+  };
+
+  try {
+    const host = safeToken(body.host, "Host");
+    const sshUser = safeToken(body.sshUser || "root", "Usuário SSH");
+    const sshPort = Number(body.port || 22);
+    const defaultTargetUser = safeToken(body.targetUser, "Cliente destino");
+    const preserve = body.mode !== "single";
+    const { privateKeyPath: defaultKeyPath } = await ensureMigrationPublicKey();
+    const customKeyPath = path.join(process.cwd(), "data", "mhost_custom_key");
+    const privateKeyPath = fs.existsSync(customKeyPath) ? customKeyPath : defaultKeyPath;
+
+    const jobId = `mig-${Date.now()}`;
+    const dir = jobDir();
+    const statusFile = path.join(dir, `${jobId}.json`);
+    const logFile = path.join(dir, `${jobId}.log`);
+    const scriptFile = path.join(dir, `${jobId}.sh`);
+
+    const sshOpt = `-i '${privateKeyPath}' -p ${sshPort} -o BatchMode=yes -o StrictHostKeyChecking=accept-new`;
+    const lines: string[] = [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      'export PATH="$PATH:/usr/local/hestia/bin"',
+      `update_status() { printf '{"jobId":"%s","state":"%s","percent":%s,"step":"%s"}\n' "${jobId}" "$1" "$2" "$3" > "${statusFile}"; }`,
+      'trap \'update_status "failed" 100 "Erro durante a migração (veja o log)"\' ERR',
+      'update_status "running" 8 "Preparando planos, revendas e clientes..."',
+    ];
+
+    if (preserve && body.includePlans !== false && (body.plans ?? []).length > 0) {
+      for (const pl of body.plans ?? []) {
+        const pName = safeToken(pl.safeName || pl.name, "Plano");
+        if (pName === "default" || pName === "system") continue;
+        await savePackage({
+          name: pName,
+          webDomains: pl.webDomains || "unlimited",
+          mailDomains: pl.mailDomains || "unlimited",
+          databases: pl.databases || "unlimited",
+          diskQuotaMb: pl.diskQuotaMb || "unlimited",
+          bandwidthMb: pl.bandwidthMb || "unlimited",
+        });
+        lines.push(`echo ">>> Plano recriado/verificado: ${pName} (Disco: ${pl.diskQuotaMb} MB)"`);
+      }
+    }
+
+    const accountPasswords = new Map<string, string>();
+    if (preserve && body.includeAccounts !== false && (body.accounts ?? []).length > 0) {
+      const sorted = [...(body.accounts ?? [])].sort((a, b) => (a.role === "reseller" ? -1 : b.role === "reseller" ? 1 : 0));
+      for (const acc of sorted) {
+        const u = safeToken(acc.username, "Conta");
+        if (u === "mhostadmin" || u === "admin" || u === "root") continue;
+        const plan = safeToken(acc.planName || "default", "Plano");
+        const email = safeToken(acc.email || `${u}@localhost`, "E-mail");
+        const pwd = crypto.randomBytes(12).toString("base64url").slice(0, 14);
+        accountPasswords.set(u, pwd);
+        await registerPanelAccount({
+          username: u,
+          password: pwd,
+          role: acc.role === "reseller" ? "reseller" : "client",
+          resellerOwner: acc.resellerOwner ? safeToken(acc.resellerOwner, "Revenda") : null,
+        });
+        lines.push(
+          `echo ">>> Criando/verificando ${acc.role === "reseller" ? "Revenda" : "Cliente"}: ${u} (Plano: ${plan})"`,
+          `v-add-user '${u}' '${pwd}' '${email}' '${plan}' 2>/dev/null || v-change-user-package '${u}' '${plan}' 2>/dev/null || true`,
+        );
+      }
+    }
+
+    const ownerForDomain = (dom: string): string => {
+      if (!preserve) return defaultTargetUser;
+      const found = (body.domains ?? []).find((s) => s.domain === dom);
+      if (found?.accountUser && found.accountUser !== "admin" && found.accountUser !== "root") {
+        return safeToken(found.accountUser, "Cliente");
+      }
+      return defaultTargetUser;
+    };
+
+    const ensuredUsers = new Set<string>();
+    for (const s of body.domains ?? []) {
+      const dom = safeToken(s.domain, "Domínio");
+      const targetUser = ownerForDomain(dom);
+      const php = safeToken(s.phpVersion || "8.3", "PHP").replace(".", "_");
+      if (!ensuredUsers.has(targetUser)) {
+        ensuredUsers.add(targetUser);
+        const autoPlan = safeToken(s.planName || "default", "Plano");
+        if (!accountPasswords.has(targetUser) && targetUser !== "mhostadmin") {
+          const pwd = crypto.randomBytes(12).toString("base64url").slice(0, 14);
+          await registerPanelAccount({ username: targetUser, password: pwd, role: "client", resellerOwner: null });
+          lines.push(
+            `v-list-user '${targetUser}' >/dev/null 2>&1 || v-add-user '${targetUser}' '${pwd}' '${targetUser}@localhost' '${autoPlan}' || true`,
+          );
+        }
+      }
+      lines.push(
+        `echo ">>> Criando/verificando domínio ${dom} em ${targetUser} (PHP ${s.phpVersion})"`,
+        `v-add-web-domain '${targetUser}' '${dom}' 2>/dev/null || true`,
+        `v-change-web-domain-backend-tpl '${targetUser}' '${dom}' 'PHP-${php}' 2>/dev/null || true`
+      );
+      if (body.includeFiles !== false && s.docroot && isSafeDocroot(s.docroot)) {
+        lines.push(
+          `update_status "running" 35 "Sincronizando arquivos de ${dom}..."`,
+          `rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:${s.docroot}/' '/home/${targetUser}/web/${dom}/public_html/'`,
+          `chown -R '${targetUser}:${targetUser}' '/home/${targetUser}/web/${dom}/public_html'`
+        );
+      }
+    }
+
+    if (body.includeDbs !== false && (body.databases ?? []).length > 0) {
+      lines.push('update_status "running" 65 "Migrando bancos MariaDB..."');
+      for (const d of body.databases) {
+        const targetUser = ownerForDomain(d.domain);
+        const dbName = safeToken(d.name, "Banco");
+        const shortName = dbName.replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 24);
+        const fullDb = `${targetUser}_${shortName}`;
+        lines.push(
+          `echo ">>> Importando banco ${dbName} -> ${fullDb}"`,
+          `v-add-database '${targetUser}' '${shortName}' '${shortName}' "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" 2>/dev/null || true`,
+          `ssh ${sshOpt} '${sshUser}@${host}' "mysqldump --single-transaction --routines --triggers '${dbName}'" | mysql '${fullDb}'`
+        );
+      }
+    }
+
+    if (body.includeMails !== false && (body.mails ?? []).length > 0) {
+      lines.push('update_status "running" 85 "Migrando contas de e-mail..."');
+      const mailDoms = [...new Set(body.mails.map((m) => safeToken(m.domain, "Domínio mail")))];
+      for (const md of mailDoms) {
+        const targetUser = ownerForDomain(md);
+        lines.push(`v-add-mail-domain '${targetUser}' '${md}' 2>/dev/null || true`);
+      }
+      for (const m of body.mails.filter((x) => x.type === "mailbox")) {
+        const [localPart, md] = m.address.split("@");
+        if (!localPart || !md) continue;
+        const safeLocal = safeToken(localPart, "Conta");
+        const safeMd = safeToken(md, "Domínio");
+        const targetUser = ownerForDomain(safeMd);
+        const srcOwner = safeToken(body.domains?.find((d) => d.domain === md)?.owner || "root", "Owner");
+        const mailSrc = resolveMaildirSource(body.sourceType, srcOwner, safeMd, safeLocal);
+        lines.push(
+          `v-add-mail-account '${targetUser}' '${safeMd}' '${safeLocal}' "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" 2>/dev/null || true`,
+          `rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:${mailSrc}' '/home/${targetUser}/mail/${safeMd}/${safeLocal}/' 2>/dev/null || true`
+        );
+      }
+    }
+
+    if (body.includeAntiSpam) {
+      lines.push(
+        'update_status "running" 92 "Migrando regras globais Anti-Spam / Anti-Scam (Rspamd)..."',
+        `BK="/etc/rspamd/backup-${jobId}"`,
+        'mkdir -p "$BK/local.d" "$BK/override.d"',
+        'cp -a /etc/rspamd/local.d/. "$BK/local.d/" 2>/dev/null || true',
+        'cp -a /etc/rspamd/override.d/. "$BK/override.d/" 2>/dev/null || true',
+        `rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:/etc/rspamd/local.d/' '/etc/rspamd/local.d/' 2>/dev/null || true`,
+        `rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:/etc/rspamd/override.d/' '/etc/rspamd/override.d/' 2>/dev/null || true`,
+        'if rspamadm configtest >/dev/null 2>&1; then',
+        '  systemctl reload rspamd 2>/dev/null || systemctl restart rspamd 2>/dev/null || true',
+        '  echo ">>> Regras Rspamd migradas e validadas com sucesso!"',
+        'else',
+        '  echo ">>> Aviso: incompatibilidade detectada no configtest — restaurando backup do Rspamd..."',
+        '  rm -rf /etc/rspamd/local.d/* /etc/rspamd/override.d/* 2>/dev/null || true',
+        '  cp -a "$BK/local.d/." /etc/rspamd/local.d/ 2>/dev/null || true',
+        '  cp -a "$BK/override.d/." /etc/rspamd/override.d/ 2>/dev/null || true',
+        '  systemctl reload rspamd 2>/dev/null || true',
+        'fi',
+      );
+    }
+
+    lines.push('update_status "completed" 100 "Migração concluída com sucesso!"', 'echo "=== FIM DA MIGRAÇÃO ==="');
+
+    fs.writeFileSync(scriptFile, lines.join("\n"), { mode: 0o700 });
+    fs.writeFileSync(statusFile, JSON.stringify({ jobId, state: "running", percent: 5, step: "Iniciando migração..." }));
+
+    const outFd = fs.openSync(logFile, "a");
+    const child = spawn("bash", [scriptFile], { detached: true, stdio: ["ignore", outFd, outFd] });
+    child.unref();
+
+    return NextResponse.json({ ok: true, jobId });
+  } catch (err: unknown) {
+    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Erro ao iniciar migração" }, { status: 400 });
+  }
+}

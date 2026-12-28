@@ -1,3 +1,11 @@
+# Regras obrigatórias do projeto MHost (Ricardo)
+
+1. **Autorização prévia obrigatória:** Toda criação, alteração ou pedido (código, servidor, VPS, arquivos, Git/GitHub ou configurações) precisa ser explicitamente autorizado pelo usuário antes de ser executado.
+2. **Preview em HTML obrigatório para mudanças visuais:** Todo pedido visual (telas, componentes, layouts, cores, cards ou ajustes de interface) precisa apresentar um preview em HTML para ser aprovado pelo usuário antes da implementação.
+3. **Zero decisões unilaterais:** Nenhuma decisão técnica, arquitetural, visual ou de infraestrutura pode ser tomada sem autorização prévia do usuário.
+4. **Plano detalhado com revisão e checks antes da execução:** Todo pedido, antes de ser executado, precisa apresentar um plano detalhado contendo revisão prévia e checks anti-erros e anti-bugs.
+5. **Controle de GitHub e Actions:** Não criar workflows de GitHub Actions nem fazer `git push` para o GitHub sem autorização explícita do usuário.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

@@ -1,0 +1,144 @@
+"use client";
+
+import { Ban, CheckCircle2, RefreshCw, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { useState } from "react";
+import type { HostingOverview } from "@/lib/panel/types";
+
+interface Props {
+  data: HostingOverview;
+  onAction: (action: string, payload: Record<string, string>) => Promise<void>;
+  busy: boolean;
+}
+
+export function AntiSpamView({ data, onAction, busy }: Props) {
+  const [addHeader, setAddHeader] = useState(String(data.antispamConfig.addHeader));
+  const [greylist, setGreylist] = useState(String(data.antispamConfig.greylist));
+  const [reject, setReject] = useState(String(data.antispamConfig.reject));
+  const [autolearn, setAutolearn] = useState(data.antispamConfig.autolearn);
+  const [clamavEnabled, setClamavEnabled] = useState(data.antispamConfig.clamavEnabled);
+  const [target, setTarget] = useState("");
+  const [ruleType, setRuleType] = useState<"block" | "allow">("block");
+
+  const rspamdActive = data.services.find((s) => s.id === "rspamd")?.active;
+  const clamavActive = data.services.find((s) => s.id === "clamav-daemon")?.active;
+  const f2bActive = data.services.find((s) => s.id === "fail2ban")?.active;
+
+  async function saveConfig(e: React.FormEvent) {
+    e.preventDefault();
+    await onAction("antispam-config", {
+      addHeader,
+      greylist,
+      reject,
+      autolearn: String(autolearn),
+      clamavEnabled: String(clamavEnabled),
+    });
+  }
+
+  async function addRule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!target.trim()) return;
+    await onAction("antispam-rule", { ruleType, target: target.trim().toLowerCase() });
+    setTarget("");
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-sm text-slate-900">Rspamd + Redis Bayes</span>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${rspamdActive ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{rspamdActive ? "Ativo" : "Parado"}</span>
+          </div>
+          <label className="flex items-center justify-between text-xs text-slate-600">
+            <span>Aprendizado automático (Autolearn)</span>
+            <input type="checkbox" checked={autolearn} onChange={(e) => setAutolearn(e.target.checked)} className="accent-teal-600 h-4 w-4" />
+          </label>
+          <button type="button" disabled={busy} onClick={() => onAction("restart-service", { unit: "rspamd" })} className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+            <RefreshCw className="h-3.5 w-3.5" />Reiniciar Rspamd
+          </button>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-sm text-slate-900">ClamAV Antivírus</span>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${clamavActive ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{clamavActive ? "Ativo" : "Pendente"}</span>
+          </div>
+          <label className="flex items-center justify-between text-xs text-slate-600">
+            <span>Rejeitar anexos com vírus</span>
+            <input type="checkbox" checked={clamavEnabled} onChange={(e) => setClamavEnabled(e.target.checked)} className="accent-teal-600 h-4 w-4" />
+          </label>
+          <label className="flex items-center justify-between text-xs text-slate-600">
+            <span>Auto-atualização diária (freshclam)</span>
+            <input type="checkbox" disabled={busy} checked={data.antispamConfig.clamavAutoUpdate} onChange={(e) => onAction("clamav-autoupdate", { enabled: String(e.target.checked) })} className="accent-teal-600 h-4 w-4" />
+          </label>
+          <div className="text-[11px] font-mono text-slate-500">
+            Última atualização: {data.antispamConfig.clamavLastUpdate}
+          </div>
+          <button type="button" disabled={busy} onClick={() => onAction("clamav-update", {})} className="w-full rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-1.5 text-xs font-medium disabled:opacity-50">
+            Atualizar assinaturas agora
+          </button>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-sm text-slate-900">Firewall Fail2ban</span>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${f2bActive ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{f2bActive ? "Protegido" : "Parado"}</span>
+          </div>
+          <p className="text-xs text-slate-500">Multimap: {data.antispamConfig.multimapActive ? "Ativo" : "Clique em Salvar sensibilidade para ativar"}</p>
+          <button type="button" disabled={busy} onClick={() => onAction("restart-service", { unit: "fail2ban" })} className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+            <ShieldCheck className="h-3.5 w-3.5" />Reiniciar Fail2ban
+          </button>
+        </div>
+      </div>
+
+      <form onSubmit={saveConfig} className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Sensibilidade do Filtro (actions.conf + multimap.conf)</h2>
+            <p className="text-xs text-slate-500">Salva diretamente no Rspamd e aplica sem derrubar o servidor de e-mail.</p>
+          </div>
+          <button type="submit" disabled={busy} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-medium disabled:opacity-50">
+            <Save className="h-3.5 w-3.5" />Salvar configurações
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <label className="space-y-1.5 block"><span className="text-slate-600">Marcar como Spam (add_header)</span><input type="number" step="0.5" value={addHeader} onChange={(e) => setAddHeader(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
+          <label className="space-y-1.5 block"><span className="text-slate-600">Greylist (atrasar suspeitos)</span><input type="number" step="0.5" value={greylist} onChange={(e) => setGreylist(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
+          <label className="space-y-1.5 block"><span className="text-slate-600">Rejeitar na entrada (reject)</span><input type="number" step="0.5" value={reject} onChange={(e) => setReject(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
+        </div>
+      </form>
+
+      <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-4">
+        <h2 className="text-base font-semibold text-slate-900">Lista Negra & Lista Branca (Multimap real)</h2>
+        <form onSubmit={addRule} className="flex flex-wrap gap-3">
+          <select value={ruleType} onChange={(e) => setRuleType(e.target.value as "block" | "allow")} className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm bg-white">
+            <option value="block">Bloquear (Lista negra)</option>
+            <option value="allow">Liberar (Lista branca)</option>
+          </select>
+          <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="golpe@dominio.xyz, dominio.xyz ou 185.10.20.30" required className="flex-1 min-w-64 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono" />
+          <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 text-sm font-medium disabled:opacity-50">
+            {ruleType === "block" ? <Ban className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}Aplicar regra
+          </button>
+        </form>
+
+        {data.antispamRules.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {data.antispamRules.map((r, i) => (
+              <div key={`${r.target}-${i}`} className="rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                <span className="font-mono truncate">{r.target}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${r.type === "block" ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
+                    {r.type === "block" ? "Bloqueado" : "Liberado"}
+                  </span>
+                  <button type="button" disabled={busy} onClick={() => onAction("antispam-remove", { target: r.target, ruleType: r.type })} className="text-rose-500 hover:text-rose-700">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

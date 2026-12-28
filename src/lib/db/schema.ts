@@ -25,6 +25,81 @@ export const migrationJobs = sqliteTable("migration_jobs", {
   createdAt: text("created_at").notNull(),
 });
 
+export const cloudflareZones = sqliteTable("cloudflare_zones", {
+  domain: text("domain").primaryKey(),
+  owner: text("owner").notNull(),
+  zoneId: text("zone_id").notNull(),
+  zoneName: text("zone_name").notNull(),
+  apiTokenEnc: text("api_token_enc").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const cloudflareAccounts = sqliteTable("cloudflare_accounts", {
+  owner: text("owner").primaryKey(),
+  label: text("label").notNull(),
+  apiTokenEnc: text("api_token_enc").notNull(),
+  zonesCount: integer("zones_count").notNull().default(0),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const panelAccounts = sqliteTable("panel_accounts", {
+  username: text("username").primaryKey(),
+  role: text("role", { enum: ["admin", "reseller", "client"] }).notNull().default("client"),
+  resellerOwner: text("reseller_owner"),
+  email: text("email").notNull().default(""),
+  whatsapp: text("whatsapp").notNull().default(""),
+  passwordHash: text("password_hash").notNull(),
+  maxClients: integer("max_clients").notNull().default(0),
+  maxDiskMb: integer("max_disk_mb").notNull().default(0),
+  status: text("status").notNull().default("active"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const notificationSettings = sqliteTable("notification_settings", {
+  owner: text("owner").primaryKey(),
+  browserEnabled: integer("browser_enabled").notNull().default(1),
+  emailEnabled: integer("email_enabled").notNull().default(0),
+  smtpHost: text("smtp_host").notNull().default(""),
+  smtpPort: integer("smtp_port").notNull().default(465),
+  smtpSecure: integer("smtp_secure").notNull().default(1),
+  smtpUser: text("smtp_user").notNull().default(""),
+  smtpPassEnc: text("smtp_pass_enc").notNull().default(""),
+  smtpFrom: text("smtp_from").notNull().default(""),
+  emailTo: text("email_to").notNull().default(""),
+  whatsappEnabled: integer("whatsapp_enabled").notNull().default(0),
+  whatsappProvider: text("whatsapp_provider").notNull().default("evolution"),
+  whatsappUrl: text("whatsapp_url").notNull().default(""),
+  whatsappTokenEnc: text("whatsapp_token_enc").notNull().default(""),
+  whatsappPhone: text("whatsapp_phone").notNull().default(""),
+  eventsJson: text("events_json").notNull().default('{"loginFail":true,"security":true,"migration":true,"updates":true}'),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const notifications = sqliteTable("notifications", {
+  id: text("id").primaryKey(),
+  owner: text("owner").notNull(),
+  level: text("level").notNull().default("info"),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  read: integer("read").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+});
+
+export const auditLogs = sqliteTable("audit_logs", {
+  id: text("id").primaryKey(),
+  actor: text("actor").notNull(),
+  effectiveUser: text("effective_user").notNull(),
+  role: text("role").notNull(),
+  action: text("action").notNull(),
+  target: text("target").notNull(),
+  detail: text("detail").notNull(),
+  ip: text("ip").notNull(),
+  ok: integer("ok").notNull().default(1),
+  createdAt: text("created_at").notNull(),
+});
+
 export type ServerRecord = typeof servers.$inferSelect;
 export type NewServerRecord = typeof servers.$inferInsert;
 export type MigrationJobRecord = typeof migrationJobs.$inferSelect;
+export type CloudflareZoneRecord = typeof cloudflareZones.$inferSelect;
+export type PanelAccountRecord = typeof panelAccounts.$inferSelect;

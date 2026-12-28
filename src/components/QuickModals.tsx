@@ -1,0 +1,129 @@
+"use client";
+
+import { X } from "lucide-react";
+import { useState } from "react";
+import type { HostingPackage } from "@/lib/panel/types";
+
+interface PlanModalProps {
+  open: boolean;
+  initial?: HostingPackage | null;
+  busy: boolean;
+  onClose: () => void;
+  onSave: (payload: Record<string, string>) => Promise<void>;
+  onCreated?: (name: string) => void;
+}
+
+export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated }: PlanModalProps) {
+  const isEdit = Boolean(initial);
+  const [name, setName] = useState(initial?.name ?? "");
+  const [webDomains, setWebDomains] = useState(initial?.webDomains ?? "5");
+  const [mailDomains, setMailDomains] = useState(initial?.mailDomains ?? "5");
+  const [databases, setDatabases] = useState(initial?.databases ?? "10");
+  const initMb = initial?.diskQuotaMb ?? "10240";
+  const initNum = Number(initMb);
+  const initIsGb = initMb !== "unlimited" && !Number.isNaN(initNum) && initNum >= 1024 && initNum % 1024 === 0;
+  const [diskVal, setDiskVal] = useState(initMb === "unlimited" ? "unlimited" : initIsGb ? String(initNum / 1024) : initMb);
+  const [diskUnit, setDiskUnit] = useState<"GB" | "MB">(initMb === "unlimited" || initIsGb ? "GB" : "MB");
+
+  if (!open) return null;
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    let diskQuotaMb = diskVal.trim().toLowerCase();
+    if (diskQuotaMb !== "unlimited") {
+      const n = Number(diskQuotaMb.replace(",", "."));
+      if (Number.isNaN(n) || n < 0) return;
+      diskQuotaMb = String(diskUnit === "GB" ? Math.round(n * 1024) : Math.round(n));
+    }
+    const cleanName = name.trim();
+    await onSave({ name: cleanName, webDomains, mailDomains, databases, diskQuotaMb });
+    onCreated?.(cleanName);
+    onClose();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <form onSubmit={handleSubmit} className="w-full max-w-lg rounded-2xl bg-white border border-slate-200/80 shadow-xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">{isEdit ? `Editar plano: ${initial?.name}` : "Criar novo plano de hospedagem"}</h3>
+            <p className="text-xs text-slate-500">Os campos já digitados na tela atrás permanecem intactos.</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+        </div>
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <label className="col-span-2 block space-y-1"><span className="text-slate-500 font-medium">Nome do plano</span><input value={name} onChange={(e) => setName(e.target.value)} readOnly={isEdit} placeholder="ex: pro-20gb" required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono read-only:bg-slate-50" /></label>
+          <label className="block space-y-1"><span className="text-slate-500 font-medium">Máx. Domínios Web</span><input value={webDomains} onChange={(e) => setWebDomains(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
+          <label className="block space-y-1"><span className="text-slate-500 font-medium">Domínios de E-mail</span><input value={mailDomains} onChange={(e) => setMailDomains(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
+          <label className="block space-y-1"><span className="text-slate-500 font-medium">Bancos MariaDB</span><input value={databases} onChange={(e) => setDatabases(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
+          <label className="block space-y-1">
+            <span className="text-slate-500 font-medium">Cota de Disco</span>
+            <div className="flex gap-1">
+              <input value={diskVal} onChange={(e) => setDiskVal(e.target.value)} required className="w-full min-w-0 rounded-xl border border-slate-200 px-3 py-2 font-mono" />
+              <select value={diskUnit} onChange={(e) => setDiskUnit(e.target.value as "GB" | "MB")} className="rounded-xl border border-slate-200 px-2 py-2 font-mono font-semibold text-teal-600 bg-white"><option value="GB">GB</option><option value="MB">MB</option></select>
+            </div>
+          </label>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600">Cancelar</button>
+          <button type="submit" disabled={busy} className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-medium disabled:opacity-50">{isEdit ? "Salvar alterações" : "Salvar e selecionar plano"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+interface ClientModalProps {
+  open: boolean;
+  packages: HostingPackage[];
+  busy: boolean;
+  onClose: () => void;
+  onSave: (payload: Record<string, string>) => Promise<void>;
+  onCreated?: (username: string) => void;
+}
+
+export function QuickClientModal({ open, packages, busy, onClose, onSave, onCreated }: ClientModalProps) {
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [packageName, setPackageName] = useState(packages[0]?.name || "default");
+
+  if (!open) return null;
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!username.trim() || !email.trim() || !password) return;
+    const clean = username.trim().toLowerCase();
+    await onSave({ username: clean, email: email.trim().toLowerCase(), password, packageName });
+    onCreated?.(clean);
+    setUsername("");
+    setEmail("");
+    setPassword("");
+    onClose();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <form onSubmit={handleSubmit} className="w-full max-w-md rounded-2xl bg-white border border-slate-200/80 shadow-xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">Criar novo cliente</h3>
+            <p className="text-xs text-slate-500">Os dados já digitados na assinatura continuam intactos.</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+        </div>
+        <div className="space-y-3 text-xs">
+          <label className="block space-y-1"><span className="text-slate-500 font-medium">Usuário da conta</span><input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="ex: empresa1" required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
+          <label className="block space-y-1"><span className="text-slate-500 font-medium">E-mail de contato</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="contato@cliente.com.br" required className="w-full rounded-xl border border-slate-200 px-3 py-2" /></label>
+          <label className="block space-y-1"><span className="text-slate-500 font-medium">Senha da conta</span><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Senha forte" required className="w-full rounded-xl border border-slate-200 px-3 py-2" /></label>
+          <label className="block space-y-1"><span className="text-slate-500 font-medium">Plano inicial</span><select value={packageName} onChange={(e) => setPackageName(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white">{packages.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}</select></label>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600">Cancelar</button>
+          <button type="submit" disabled={busy} className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-medium disabled:opacity-50">Salvar e selecionar cliente</button>
+        </div>
+      </form>
+    </div>
+  );
+}

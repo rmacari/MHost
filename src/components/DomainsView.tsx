@@ -1,0 +1,181 @@
+"use client";
+
+import { ArrowRight, Globe, Lock, Plus, ShieldAlert } from "lucide-react";
+import { useState } from "react";
+import type { DomainItem, HostingOverview } from "@/lib/panel/types";
+import { QuickClientModal, QuickPlanModal } from "./QuickModals";
+
+interface Props {
+  data: HostingOverview;
+  clientFilter: string;
+  searchQuery: string;
+  onClearFilter: () => void;
+  onOpenDomain: (item: DomainItem) => void;
+  onAction: (action: string, payload: Record<string, string>) => Promise<void>;
+  busy: boolean;
+}
+
+export function DomainsView({
+  data,
+  clientFilter,
+  searchQuery,
+  onClearFilter,
+  onOpenDomain,
+  onAction,
+  busy,
+}: Props) {
+  const [domain, setDomain] = useState("");
+  const [owner, setOwner] = useState(clientFilter || data.hostingUser || "mhostadmin");
+  const [packageName, setPackageName] = useState(
+    data.packages.find((p) => p.name !== "system")?.name || data.packages[0]?.name || ""
+  );
+  const [clientModalOpen, setClientModalOpen] = useState(false);
+  const [planModalOpen, setPlanModalOpen] = useState(false);
+
+  const filtered = data.sites.filter((s) => {
+    const matchClient = !clientFilter || s.owner === clientFilter;
+    const q = searchQuery.toLowerCase().trim();
+    const matchQuery = !q || s.domain.toLowerCase().includes(q) || s.owner.toLowerCase().includes(q);
+    return matchClient && matchQuery;
+  });
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!domain.trim() || !packageName) return;
+    await onAction("create-site", {
+      owner,
+      packageName,
+      domain: domain.trim().toLowerCase(),
+      phpVersion: data.system.defaultPhp || "8.3",
+    });
+    setDomain("");
+  }
+
+  return (
+    <div className="space-y-6">
+      <form onSubmit={handleCreate} className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6">
+        <h2 className="text-base font-semibold text-slate-900">Nova assinatura / domínio</h2>
+        <p className="text-sm text-slate-500 mt-0.5">
+          Vincule o domínio a um cliente e plano (usa automaticamente o PHP padrão do servidor: PHP {data.system.defaultPhp}).
+        </p>
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs items-end">
+          <label className="block space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500 font-medium">Cliente dono</span>
+              <button type="button" onClick={() => setClientModalOpen(true)} className="text-[11px] font-semibold text-teal-600 hover:underline">+ Novo</button>
+            </div>
+            <select
+              value={owner}
+              onChange={(e) => {
+                if (e.target.value === "__new_client__") { setClientModalOpen(true); return; }
+                setOwner(e.target.value);
+              }}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm bg-white"
+            >
+              {data.clients.map((c) => <option key={c.username} value={c.username}>{c.username}</option>)}
+              <option value="__new_client__">+ Criar novo cliente...</option>
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500 font-medium">Plano de hospedagem *</span>
+              <button type="button" onClick={() => setPlanModalOpen(true)} className="text-[11px] font-semibold text-teal-600 hover:underline">+ Novo</button>
+            </div>
+            <select
+              required
+              value={packageName}
+              onChange={(e) => {
+                if (e.target.value === "__new_plan__") { setPlanModalOpen(true); return; }
+                setPackageName(e.target.value);
+              }}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm bg-white"
+            >
+              <option value="">Selecione um plano...</option>
+              {data.packages.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name} ({p.diskQuotaMb === "unlimited" ? "Ilimitado" : `${Math.round(Number(p.diskQuotaMb) / 1024) || p.diskQuotaMb} GB`})
+                </option>
+              ))}
+              <option value="__new_plan__">+ Criar novo plano...</option>
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-slate-500 font-medium">Domínio *</span>
+            <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="cliente.com.br" required className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-teal-600" />
+          </label>
+
+          <button type="submit" disabled={busy || !packageName} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-5 py-2 text-sm font-medium h-[38px] disabled:opacity-50">
+            <Plus className="h-4 w-4" />Criar assinatura
+          </button>
+        </div>
+      </form>
+
+      {clientFilter && (
+        <div className="flex items-center justify-between rounded-xl bg-teal-50 border border-teal-200/80 px-4 py-2.5 text-sm text-teal-800">
+          <span>Filtrando assinaturas do cliente <strong>{clientFilter}</strong></span>
+          <button type="button" onClick={onClearFilter} className="text-xs font-medium underline">Mostrar todos</button>
+        </div>
+      )}
+
+      {filtered.length === 0 && (
+        <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-8 text-center space-y-2">
+          <p className="text-sm font-medium text-slate-700">Nenhum domínio encontrado{searchQuery ? ` para "${searchQuery}"` : ""}.</p>
+          {(searchQuery || clientFilter) && <button type="button" onClick={onClearFilter} className="text-xs font-medium text-teal-600 hover:underline">Limpar filtros</button>}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {filtered.map((site) => (
+          <div key={`${site.owner}-${site.domain}`} onClick={() => onOpenDomain(site)} className="cursor-pointer rounded-2xl bg-white border border-slate-200/80 hover:border-teal-500 shadow-sm p-5 space-y-4 transition-colors">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="h-10 w-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0"><Globe className="h-5 w-5" /></span>
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-slate-900 truncate">{site.domain}</h3>
+                  <p className="text-xs text-slate-500">Cliente: {site.owner}</p>
+                </div>
+              </div>
+              {site.ssl ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 shrink-0"><Lock className="h-3 w-3" />SSL</span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 shrink-0"><ShieldAlert className="h-3 w-3" />Sem SSL</span>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">PHP</div><div className="font-semibold text-slate-900 mt-0.5">{site.phpVersion}</div></div>
+              <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">E-mails</div><div className="font-semibold text-slate-900 mt-0.5">{site.mailCount}</div></div>
+              <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">Bancos</div><div className="font-semibold text-slate-900 mt-0.5">{site.dbCount}</div></div>
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-medium text-teal-600">
+              <span>{site.suspended ? "Suspenso" : "Ativo"}</span>
+              <span className="inline-flex items-center gap-1">Gerenciar domínio<ArrowRight className="h-3.5 w-3.5" /></span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {clientModalOpen && (
+        <QuickClientModal
+          open={clientModalOpen}
+          packages={data.packages}
+          busy={busy}
+          onClose={() => setClientModalOpen(false)}
+          onSave={(payload) => onAction("create-client", payload)}
+          onCreated={(u) => setOwner(u)}
+        />
+      )}
+
+      {planModalOpen && (
+        <QuickPlanModal
+          open={planModalOpen}
+          busy={busy}
+          onClose={() => setPlanModalOpen(false)}
+          onSave={(payload) => onAction("pkg-save", payload)}
+          onCreated={(p) => setPackageName(p)}
+        />
+      )}
+    </div>
+  );
+}

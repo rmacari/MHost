@@ -1,0 +1,38 @@
+"use client";
+
+import pkg from "../../package.json";
+
+export function MHostFooter() {
+  return (
+    <footer className="mt-8 pt-4 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="rounded-full bg-teal-50 border border-teal-200/80 text-teal-700 px-2.5 py-0.5 font-mono text-[11px] font-semibold">
+          MHost v{pkg.version}
+        </span>
+        <span>
+          Desenvolvido por{" "}
+          <a
+            href="https://macari.com.br"
+            target="_blank"
+            rel="noreferrer"
+            className="font-semibold text-teal-600 hover:underline"
+          >
+            Ricardo Macari
+          </a>
+        </span>
+      </div>
+      <div>
+        Baseado no fork open-source{" "}
+        <a
+          href="https://github.com/hestiacp/hestiacp"
+          target="_blank"
+          rel="noreferrer"
+          className="font-semibold text-teal-600 hover:underline"
+        >
+          HestiaCP (GitHub)
+        </a>{" "}
+        · GPLv3
+      </div>
+    </footer>
+  );
+}

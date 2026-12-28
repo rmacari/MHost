@@ -2,13 +2,15 @@
 
 import { Lock, Server } from "lucide-react";
 import { useState } from "react";
+import { MHostFooter } from "./MHostFooter";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface Props {
   onSuccess: () => void;
 }
 
 export function LoginView({ onSuccess }: Props) {
-  const [username, setUsername] = useState("ricardo");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -35,7 +37,10 @@ export function LoginView({ onSuccess }: Props) {
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center p-4">
+    <div className="min-h-screen bg-[#F4F6F9] flex flex-col items-center justify-center p-4 relative gap-6">
+      <div className="absolute top-4 right-4">
+        <ThemeToggle />
+      </div>
       <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200/80 shadow-sm p-8">
         <div className="flex items-center gap-3 mb-6">
           <div className="h-11 w-11 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
@@ -58,6 +63,7 @@ export function LoginView({ onSuccess }: Props) {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
+              placeholder="Seu usuário"
               required
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
             />
@@ -93,6 +99,9 @@ export function LoginView({ onSuccess }: Props) {
             {loading ? "Entrando..." : "Entrar no painel"}
           </button>
         </form>
+      </div>
+      <div className="w-full max-w-md">
+        <MHostFooter />
       </div>
     </div>
   );

@@ -1,10 +1,56 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import { recordAudit } from "@/lib/audit";
+import { getSessionContext, type PanelRole } from "@/lib/auth";
 import { runOnHost, safeToken } from "@/lib/panel/local-hestia";
+import {
+  addWhitelistIp,
+  applyFirewallPreset,
+  deletePackage,
+  managePhpVersion,
+  removeWhitelistIp,
+  saveAntiSpamConfig,
+  savePackage,
+} from "@/lib/panel/server-actions";
+import { canAccessOwner, registerPanelAccount } from "@/lib/rbac";
+
+const ADMIN_ONLY_ACTIONS = new Set([
+  "fw-add",
+  "fw-delete",
+  "fw-preset",
+  "fw-whitelist-add",
+  "fw-whitelist-remove",
+  "fail2ban-ban",
+  "fail2ban-unban",
+  "service-restart",
+  "php-default",
+  "php-install",
+  "php-delete",
+  "antispam-config",
+  "antispam-rule",
+  "antispam-remove",
+  "clamav-update",
+  "clamav-autoupdate",
+]);
+
+const RESTARTABLE_SERVICES = new Set([
+  "nginx",
+  "apache2",
+  "mariadb",
+  "exim4",
+  "dovecot",
+  "fail2ban",
+  "rspamd",
+  "redis-server",
+  "clamav-daemon",
+]);
+
+function isPrivateIp(ip: string): boolean {
+  return /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[0-1])\.)/.test(ip);
+}
 
 export async function POST(req: Request) {
-  const sessionUser = await getSessionUser();
-  if (!sessionUser) {
+  const ctx = await getSessionContext();
+  if (!ctx) {
     return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   }
 
@@ -13,67 +59,174 @@ export async function POST(req: Request) {
     payload: Record<string, string>;
   };
 
+  if (ADMIN_ONLY_ACTIONS.has(body.action) && ctx.effectiveRole !== "admin") {
+    return NextResponse.json({ ok: false, error: "Ação restrita ao administrador do servidor." }, { status: 403 });
+  }
+
   try {
     const p = body.payload ?? {};
-    const owner = safeToken(p.owner || "mhostadmin", "Usuário");
     let cmd = 'export PATH="$PATH:/usr/local/hestia/bin" && ';
 
-    if (body.action === "create-site") {
+    if (body.action === "create-client") {
+      if (ctx.effectiveRole === "client") {
+        return NextResponse.json({ ok: false, error: "Clientes não podem criar novas contas." }, { status: 403 });
+      }
+      const newUser = safeToken(p.username, "Usuário");
+      const newPass = safeToken(p.password, "Senha");
+      const newRole: PanelRole = ctx.effectiveRole === "admin" && p.role === "reseller" ? "reseller" : "client";
+      const resellerOwner = ctx.effectiveRole === "reseller" ? ctx.effective : (p.resellerOwner?.trim() || null);
+      const createCmd = `${cmd}v-add-user ${newUser} ${newPass} ${safeToken(p.email, "E-mail")} ${safeToken(p.packageName || "default", "Plano")}`;
+      const res = await runOnHost(createCmd, 30000);
+      if (res.exitCode === 0) {
+        await registerPanelAccount({ username: newUser, password: newPass, role: newRole, resellerOwner });
+      }
+      return NextResponse.json({
+        ok: res.exitCode === 0,
+        message: res.exitCode === 0 ? `${newRole === "reseller" ? "Revenda" : "Cliente"} ${newUser} criado com acesso ao painel.` : res.stderr.trim() || res.stdout.trim() || "Erro ao criar conta.",
+      });
+    } else if (body.action === "suspend-client") {
+      const u = safeToken(p.username, "Usuário");
+      if (ctx.effectiveRole === "client" || !(await canAccessOwner(ctx, u))) {
+        return NextResponse.json({ ok: false, error: "Sem permissão para suspender esta conta." }, { status: 403 });
+      }
+      if (u === "mhostadmin" || u === "admin") {
+        return NextResponse.json({ ok: false, error: "A conta administrativa principal não pode ser suspensa." }, { status: 400 });
+      }
+      cmd += `v-suspend-user ${u}`;
+    } else if (body.action === "unsuspend-client") {
+      const u = safeToken(p.username, "Usuário");
+      if (ctx.effectiveRole === "client" || !(await canAccessOwner(ctx, u))) {
+        return NextResponse.json({ ok: false, error: "Sem permissão para reativar esta conta." }, { status: 403 });
+      }
+      cmd += `v-unsuspend-user ${u}`;
+    } else if (body.action === "backup-client") {
+      const u = safeToken(p.username, "Usuário");
+      if (!(await canAccessOwner(ctx, u))) {
+        return NextResponse.json({ ok: false, error: "Sem permissão para backup desta conta." }, { status: 403 });
+      }
+      cmd += `v-backup-user ${u} no`;
+    } else if (body.action === "create-site") {
+      const owner = safeToken(p.owner || ctx.effective, "Cliente");
+      if (!(await canAccessOwner(ctx, owner))) {
+        return NextResponse.json({ ok: false, error: "Sem permissão para criar site nesta conta." }, { status: 403 });
+      }
       const domain = safeToken(p.domain, "Domínio");
-      const php = safeToken(p.phpVersion || "8.3", "Versão PHP").replace(".", "_");
-      cmd += `v-add-web-domain ${owner} ${domain} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
+      const pkg = safeToken((p.packageName || "").trim(), "Plano de hospedagem");
+      const php = safeToken(p.phpVersion || "8.3", "PHP").replace(".", "_");
+      if (!pkg) {
+        return NextResponse.json({ ok: false, error: "Selecione um plano de hospedagem obrigatório." }, { status: 400 });
+      }
+      const pkgCheck = `test -f /usr/local/hestia/data/packages/${pkg}.pkg`;
+      const applyPkg = owner === "mhostadmin" && pkg === "system" ? "true" : `v-change-user-package ${owner} ${pkg}`;
+      cmd += `${pkgCheck} && ${applyPkg} && v-add-web-domain ${owner} ${domain} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
     } else if (body.action === "enable-ssl") {
-      const domain = safeToken(p.domain, "Domínio");
-      cmd += `v-add-letsencrypt-domain ${owner} ${domain}`;
+      const owner = safeToken(p.owner, "Cliente");
+      if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });
+      cmd += `v-add-letsencrypt-domain ${owner} ${safeToken(p.domain, "Domínio")}`;
     } else if (body.action === "change-php") {
-      const domain = safeToken(p.domain, "Domínio");
-      const php = safeToken(p.phpVersion, "Versão PHP").replace(".", "_");
-      cmd += `v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
+      const owner = safeToken(p.owner, "Cliente");
+      if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });
+      const php = safeToken(p.phpVersion, "PHP").replace(".", "_");
+      cmd += `v-change-web-domain-backend-tpl ${owner} ${safeToken(p.domain, "Domínio")} PHP-${php}`;
     } else if (body.action === "create-database") {
-      const dbName = safeToken(p.dbName, "Nome do banco");
-      const dbUser = safeToken(p.dbUser, "Usuário do banco");
-      const dbPass = safeToken(p.dbPass, "Senha");
-      cmd += `v-add-database ${owner} ${dbName} ${dbUser} ${dbPass}`;
+      const owner = safeToken(p.owner, "Cliente");
+      if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });
+      cmd += `v-add-database ${owner} ${safeToken(p.dbName, "Banco")} ${safeToken(p.dbUser, "Usuário")} ${safeToken(p.dbPass, "Senha")}`;
     } else if (body.action === "create-mail") {
+      const owner = safeToken(p.owner, "Cliente");
+      if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });
       const domain = safeToken(p.domain, "Domínio");
-      const account = safeToken(p.account, "Conta");
-      const password = safeToken(p.password, "Senha");
-      cmd += `(v-add-mail-domain ${owner} ${domain} || true) && v-add-mail-account ${owner} ${domain} ${account} ${password}`;
+      cmd += `(v-add-mail-domain ${owner} ${domain} || true) && v-add-mail-account ${owner} ${domain} ${safeToken(p.account, "Conta")} ${safeToken(p.password, "Senha")}`;
+    } else if (body.action === "fw-add") {
+      const fwAction = p.fwAction === "DROP" ? "DROP" : "ACCEPT";
+      const protocol = p.protocol === "UDP" ? "UDP" : "TCP";
+      const ip = safeToken(p.ip || "0.0.0.0/0", "IP/CIDR");
+      const port = safeToken(p.port, "Porta");
+      const comment = safeToken(p.comment || "MHOST", "Comentário");
+      cmd += `v-add-firewall-rule ${fwAction} ${ip} ${port} ${protocol} ${comment} && echo "custom" > /etc/mhost-firewall-preset.txt`;
+    } else if (body.action === "fw-delete") {
+      const ruleId = safeToken(p.id, "ID da regra");
+      const port = p.port || "";
+      if (/\b(22|80|443|8083)\b/.test(port)) {
+        return NextResponse.json({ ok: false, error: "Portas críticas (22, 80, 443, 8083) são protegidas contra remoção acidental." }, { status: 400 });
+      }
+      cmd += `v-delete-firewall-rule ${ruleId} && echo "custom" > /etc/mhost-firewall-preset.txt`;
+    } else if (body.action === "fw-whitelist-add") {
+      const res = await addWhitelistIp(p.ip);
+      return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? `IP ${p.ip} protegido na Whitelist (Firewall + Fail2ban).` : res.stderr.trim() || "Erro ao adicionar IP na Whitelist." });
+    } else if (body.action === "fw-whitelist-remove") {
+      const res = await removeWhitelistIp(p.ip);
+      return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? `IP ${p.ip} removido da Whitelist.` : res.stderr.trim() || "Erro ao remover IP da Whitelist." });
+    } else if (body.action === "f2b-ban") {
+      const ip = safeToken(p.ip, "IP");
+      const chain = safeToken(p.chain || "SSH", "Chain");
+      if (isPrivateIp(ip)) {
+        return NextResponse.json({ ok: false, error: "IPs privados ou locais não podem ser banidos." }, { status: 400 });
+      }
+      cmd += `if grep -qxF '${ip}' /etc/mhost-whitelist.txt 2>/dev/null; then echo "IP está na Whitelist e não pode ser banido." >&2; exit 1; fi && v-add-firewall-ban ${ip} ${chain}`;
+    } else if (body.action === "f2b-unban") {
+      cmd += `v-delete-firewall-ban ${safeToken(p.ip, "IP")} ${safeToken(p.chain || "SSH", "Chain")}`;
+    } else if (body.action === "restart-service") {
+      const unit = safeToken(p.unit, "Serviço");
+      if (!RESTARTABLE_SERVICES.has(unit)) {
+        return NextResponse.json({ ok: false, error: "Serviço não permitido." }, { status: 400 });
+      }
+      cmd = `systemctl restart ${unit}`;
+    } else if (body.action === "php-default" || body.action === "php-install" || body.action === "php-delete") {
+      const mode = body.action === "php-default" ? "default" : body.action === "php-install" ? "install" : "delete";
+      const res = await managePhpVersion(mode, p.version);
+      return NextResponse.json({
+        ok: res.exitCode === 0,
+        message: res.exitCode === 0 ? `PHP ${p.version}: ação "${mode}" concluída.` : res.stderr.trim() || res.stdout.trim() || "Erro ao gerenciar PHP.",
+      });
+    } else if (body.action === "pkg-save") {
+      const res = await savePackage(p);
+      return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? "Plano salvo com sucesso." : res.stderr.trim() || "Erro ao salvar plano." });
+    } else if (body.action === "pkg-delete") {
+      const res = await deletePackage(p.name);
+      return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? "Plano removido." : res.stderr.includes("IN_USE") ? "Este plano está em uso por um cliente e não pode ser removido." : res.stderr.trim() || "Erro ao remover plano." });
+    } else if (body.action === "fw-preset") {
+      const res = await applyFirewallPreset(p.preset);
+      return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? `Perfil de firewall "${p.preset}" aplicado!` : res.stderr.trim() || "Erro ao aplicar perfil." });
+    } else if (body.action === "antispam-config") {
+      const res = await saveAntiSpamConfig(p);
+      return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? "Configurações do Rspamd salvas e aplicadas." : res.stderr.trim() || "Erro ao salvar configurações." });
+    } else if (body.action === "clamav-update") {
+      const res = await runOnHost("systemctl stop clamav-freshclam 2>/dev/null || true; freshclam --stdout 2>&1; CODE=$?; systemctl enable --now clamav-freshclam clamav-daemon >/dev/null 2>&1 || true; exit $CODE", 120000);
+      return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? "Assinaturas ClamAV atualizadas e serviço ativo!" : (res.stdout || res.stderr).trim().slice(-240) || "Erro ao atualizar ClamAV." });
+    } else if (body.action === "clamav-autoupdate") {
+      const enabled = p.enabled === "true";
+      const res = await runOnHost(enabled ? "systemctl enable --now clamav-freshclam" : "systemctl disable --now clamav-freshclam", 15000);
+      return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? (enabled ? "Auto-atualização do ClamAV ativada." : "Auto-atualização do ClamAV desativada.") : res.stderr.trim() || "Erro ao alterar auto-atualização." });
+    } else if (body.action === "antispam-remove") {
+      const target = safeToken(p.target, "Alvo");
+      const ruleType = p.ruleType === "allow" ? "allow" : "block";
+      const listFile = ruleType === "allow" ? "/etc/rspamd/local.d/mhost_whitelist.map" : "/etc/rspamd/local.d/mhost_blacklist.map";
+      cmd = `grep -vxF '${target}' ${listFile} > ${listFile}.tmp 2>/dev/null && mv ${listFile}.tmp ${listFile} || true; node -e 'const fs=require("fs"),p="/etc/rspamd/local.d/mhost-rules.json";if(fs.existsSync(p)){const a=JSON.parse(fs.readFileSync(p,"utf8")).filter(x=>!(x.target==="${target}"&&x.type==="${ruleType}"));fs.writeFileSync(p,JSON.stringify(a,null,2));}' && systemctl reload rspamd || true`;
     } else if (body.action === "antispam-rule") {
       const ruleType = p.ruleType === "allow" ? "allow" : "block";
       const target = safeToken(p.target, "Alvo");
-      const listFile =
-        ruleType === "allow"
-          ? "/etc/rspamd/local.d/mhost_whitelist.map"
-          : "/etc/rspamd/local.d/mhost_blacklist.map";
-      const entry = JSON.stringify({
-        type: ruleType,
-        target,
-        createdAt: new Date().toISOString(),
-      });
-      cmd = `touch ${listFile} && (grep -qxF '${target}' ${listFile} || echo '${target}' >> ${listFile}) && node -e '
-        const fs = require("fs");
-        const p = "/etc/rspamd/local.d/mhost-rules.json";
-        const arr = fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, "utf8")) : [];
-        arr.unshift(${entry});
-        fs.writeFileSync(p, JSON.stringify(arr.slice(0, 100), null, 2));
-      ' && systemctl reload rspamd || true`;
+      const listFile = ruleType === "allow" ? "/etc/rspamd/local.d/mhost_whitelist.map" : "/etc/rspamd/local.d/mhost_blacklist.map";
+      const entry = JSON.stringify({ type: ruleType, target, createdAt: new Date().toISOString() });
+      cmd = `touch ${listFile} && (grep -qxF '${target}' ${listFile} || echo '${target}' >> ${listFile}) && node -e 'const fs=require("fs"),p="/etc/rspamd/local.d/mhost-rules.json";const a=fs.existsSync(p)?JSON.parse(fs.readFileSync(p,"utf8")):[];a.unshift(${entry});fs.writeFileSync(p,JSON.stringify(a.slice(0,100),null,2));' && systemctl reload rspamd || true`;
     } else {
       return NextResponse.json({ ok: false, error: "Ação desconhecida" }, { status: 400 });
     }
 
     const res = await runOnHost(cmd, 30000);
+    const target = p.domain || p.username || p.owner || p.name || p.preset || p.ip || p.service || "-";
+    await recordAudit({
+      ctx,
+      action: body.action,
+      target,
+      detail: res.exitCode === 0 ? "Executado com sucesso" : (res.stderr || res.stdout).trim().slice(0, 140),
+      ok: res.exitCode === 0,
+    });
     return NextResponse.json({
       ok: res.exitCode === 0,
-      message:
-        res.exitCode === 0
-          ? "Ação concluída com sucesso."
-          : res.stderr.trim() || res.stdout.trim() || "Erro ao executar ação.",
+      message: res.exitCode === 0 ? "Ação executada com sucesso." : res.stderr.trim() || res.stdout.trim() || "Erro ao executar ação.",
     });
   } catch (err: unknown) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Erro" },
-      { status: 400 }
-    );
+    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Erro" }, { status: 400 });
   }
 }

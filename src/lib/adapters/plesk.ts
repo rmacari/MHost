@@ -1,6 +1,23 @@
 import type { ServerRecord } from "../db/schema";
 import { runSshCommand } from "../ssh";
-import type { DatabaseItem, MailItem, PanelInventory, SiteItem } from "./types";
+import type { DatabaseItem, MailItem, MigratedAccountItem, MigratedPlanItem, PanelInventory, SiteItem } from "./types";
+
+function sanitizeSlug(raw: string, fallback = "default"): string {
+  const s = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 28);
+  return s || fallback;
+}
+
+function normQuotaBytesToMb(val: string): string {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return "unlimited";
+  return String(Math.max(100, Math.round(n / 1024 / 1024)));
+}
+
+function normLimitCount(val: string): string {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return "unlimited";
+  return String(Math.floor(n));
+}
 
 function parsePhpVersion(handler: string): string {
   const m = handler.match(/php(\d)(\d)/i);
@@ -12,9 +29,12 @@ export async function inspectPleskServer(
 ): Promise<PanelInventory> {
   const cmd = [
     'echo "===VER==="; plesk version 2>/dev/null | head -n 1',
-    'echo "===SITES==="; plesk db -Ne "SELECT d.name, COALESCE(h.php_handler_id,\'\'), COALESCE(h.www_root,\'\'), d.status FROM domains d LEFT JOIN hosting h ON d.id=h.dom_id ORDER BY d.name;" 2>/dev/null',
+    'echo "===ACCOUNTS==="; plesk db -Ne "SELECT c.id, COALESCE(p.login,\'\'), c.type, c.login, COALESCE(c.email,\'\'), c.status FROM clients c LEFT JOIN clients p ON c.parent_id=p.id WHERE c.type IN (\'reseller\',\'client\') ORDER BY c.type DESC, c.login;" 2>/dev/null',
+    'echo "===PLANS==="; plesk db -Ne "SELECT t.id, t.name, COALESCE(o.login,\'\'), COALESCE(l.limit_name,\'\'), COALESCE(l.value,\'-1\') FROM Templates t LEFT JOIN clients o ON t.owner_id=o.id AND o.type=\'reseller\' LEFT JOIN TmplData td ON td.tmpl_id=t.id AND td.element=\'limits_id\' LEFT JOIN Limits l ON l.id=td.value WHERE t.type=\'domain\' ORDER BY t.id;" 2>/dev/null',
+    'echo "===SITES==="; plesk db -Ne "SELECT d.name, COALESCE(h.php_handler_id,\'\'), COALESCE(h.www_root,\'\'), d.status, COALESCE(c.login,\'\'), COALESCE(p.login,\'\'), COALESCE(t.name,\'\') FROM domains d LEFT JOIN hosting h ON d.id=h.dom_id LEFT JOIN clients c ON d.cl_id=c.id LEFT JOIN clients p ON c.parent_id=p.id AND p.type=\'reseller\' LEFT JOIN Subscriptions s ON s.object_id=d.id AND s.object_type=\'domain\' LEFT JOIN PlansSubscriptions ps ON ps.subscription_id=s.id LEFT JOIN Templates t ON t.id=ps.plan_id ORDER BY d.name;" 2>/dev/null',
     'echo "===DBS==="; plesk db -Ne "SELECT COALESCE(d.name,\'\'), db.name, db.type FROM data_bases db LEFT JOIN domains d ON db.dom_id=d.id ORDER BY d.name, db.name;" 2>/dev/null',
     'echo "===MAIL==="; plesk bin mail --list 2>/dev/null',
+    'echo "===RSPAMD==="; find /etc/rspamd/local.d /etc/rspamd/override.d -maxdepth 2 -type f 2>/dev/null | wc -l || echo 0',
     'echo "===WP==="; plesk ext wp-toolkit --list 2>/dev/null | grep -c "https://" || true',
   ].join(" ; ");
 
@@ -45,17 +65,75 @@ export async function inspectPleskServer(
     }
   }
 
+  const planMap = new Map<string, MigratedPlanItem>();
+  for (const line of sections.PLANS ?? []) {
+    const [tid, name = "", ownerRes = "", limName = "", limVal = "-1"] = line.split("\t");
+    if (!tid || !name) continue;
+    const ownerReseller = ownerRes.trim() || null;
+    const baseSlug = sanitizeSlug(name);
+    const safeName = ownerReseller ? sanitizeSlug(`${ownerReseller}_${baseSlug}`) : baseSlug;
+    const cur = planMap.get(tid) ?? {
+      name,
+      safeName,
+      ownerReseller,
+      diskQuotaMb: "unlimited",
+      bandwidthMb: "unlimited",
+      webDomains: "unlimited",
+      mailDomains: "unlimited",
+      databases: "unlimited",
+    };
+    if (limName === "disk_space") cur.diskQuotaMb = normQuotaBytesToMb(limVal);
+    if (limName === "max_traffic") cur.bandwidthMb = normQuotaBytesToMb(limVal);
+    if (limName === "max_dom") cur.webDomains = normLimitCount(limVal);
+    if (limName === "max_box") cur.mailDomains = normLimitCount(limVal);
+    if (limName === "max_db") cur.databases = normLimitCount(limVal);
+    planMap.set(tid, cur);
+  }
+  const plans = [...planMap.values()];
+  const planByName = new Map(plans.map((p) => [`${p.ownerReseller || ""}:${p.name}`, p.safeName]));
+
   const sites: SiteItem[] = (sections.SITES ?? []).map((line) => {
-    const [domain, phpHandler = "", docroot = "", status = "0"] = line.split("\t");
+    const [domain, phpHandler = "", docroot = "", status = "0", clLogin = "", resLogin = "", tplName = ""] = line.split("\t");
+    const accountUser = clLogin.trim() ? sanitizeSlug(clLogin.trim()) : "";
+    const resellerOwner = resLogin.trim() ? sanitizeSlug(resLogin.trim()) : null;
+    const planName = tplName.trim()
+      ? planByName.get(`${resLogin.trim()}:${tplName.trim()}`) || planByName.get(`:${tplName.trim()}`) || sanitizeSlug(tplName.trim())
+      : "default";
     return {
       domain,
       phpVersion: parsePhpVersion(phpHandler),
       docroot,
       sslEnabled: true,
-      owner: domain.split(".").slice(-2).join("."),
+      owner: accountUser || domain.split(".").slice(-2).join("."),
+      accountUser: accountUser || undefined,
+      resellerOwner,
+      planName,
       status: status === "0" ? "ativo" : "suspenso",
     };
   });
+
+  const sitePlanByAccount = new Map<string, string>();
+  for (const s of sites) {
+    if (s.accountUser && s.planName && !sitePlanByAccount.has(s.accountUser)) {
+      sitePlanByAccount.set(s.accountUser, s.planName);
+    }
+  }
+
+  const accounts: MigratedAccountItem[] = (sections.ACCOUNTS ?? [])
+    .map((line) => {
+      const [, parentLogin = "", type = "client", login = "", email = "", status = "0"] = line.split("\t");
+      const username = sanitizeSlug(login);
+      if (!username || username === "admin") return null;
+      return {
+        username,
+        email: email.trim() || `${username}@localhost`,
+        role: (type === "reseller" ? "reseller" : "client") as "reseller" | "client",
+        resellerOwner: parentLogin.trim() && parentLogin.trim() !== "admin" ? sanitizeSlug(parentLogin.trim()) : null,
+        planName: sitePlanByAccount.get(username) || "default",
+        suspended: status !== "0",
+      };
+    })
+    .filter((x): x is MigratedAccountItem => x !== null);
 
   const databases: DatabaseItem[] = (sections.DBS ?? []).map((line) => {
     const [domain, name, engine = "mysql"] = line.split("\t");
@@ -76,6 +154,7 @@ export async function inspectPleskServer(
     .filter((m) => m.address.includes("@"));
 
   const wpCount = Number((sections.WP ?? ["0"])[0] || 0);
+  const rspamdRulesCount = Number((sections.RSPAMD ?? ["0"])[0] || 0);
 
   return {
     panelType: "plesk",
@@ -87,6 +166,9 @@ export async function inspectPleskServer(
     sites,
     databases,
     mails,
+    plans,
+    accounts,
+    rspamdRulesCount: Number.isNaN(rspamdRulesCount) ? 0 : rspamdRulesCount,
     wordpressCount: Number.isNaN(wpCount) ? 0 : wpCount,
     notes: [
       "Leitura 100% somente leitura via Plesk CLI + SSH.",
