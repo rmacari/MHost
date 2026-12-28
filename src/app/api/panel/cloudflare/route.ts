@@ -6,7 +6,7 @@ import { getSessionContext } from "@/lib/auth";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { db, ensureDatabase } from "@/lib/db";
 import { cloudflareAccounts, cloudflareZones } from "@/lib/db/schema";
-import { canAccessOwner } from "@/lib/rbac";
+import { canAccessDomain, canAccessOwner } from "@/lib/rbac";
 
 async function resolveZoneAuth(domain: string, owner: string, effectiveUser: string) {
   const rows = await db.select().from(cloudflareZones).where(eq(cloudflareZones.domain, domain));
@@ -53,6 +53,9 @@ export async function GET(req: Request) {
 
   const domain = new URL(req.url).searchParams.get("domain")?.trim().toLowerCase() || "";
   if (!domain) return NextResponse.json({ error: "Domínio obrigatório" }, { status: 400 });
+  if (!(await canAccessDomain(ctx, domain))) {
+    return NextResponse.json({ error: "Sem permissão para acessar Cloudflare deste domínio." }, { status: 403 });
+  }
 
   const resolved = await resolveZoneAuth(domain, ctx.effective, ctx.effective);
   if (!resolved) return NextResponse.json({ connected: false, records: [] });
@@ -91,8 +94,8 @@ export async function POST(req: Request) {
   const owner = String(body.owner || ctx.effective);
 
   if (!domain) return NextResponse.json({ ok: false, error: "Domínio obrigatório" }, { status: 400 });
-  if (!(await canAccessOwner(ctx, owner))) {
-    return NextResponse.json({ ok: false, error: "Sem permissão para alterar Cloudflare desta conta." }, { status: 403 });
+  if (!(await canAccessOwner(ctx, owner)) || !(await canAccessDomain(ctx, domain))) {
+    return NextResponse.json({ ok: false, error: "Sem permissão para alterar Cloudflare deste domínio." }, { status: 403 });
   }
 
   if (action === "connect") {

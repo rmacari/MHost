@@ -11,7 +11,8 @@ import {
   saveAntiSpamConfig,
   savePackage,
 } from "@/lib/panel/server-actions";
-import { canAccessOwner, countResellerClients, deletePanelAccount, registerPanelAccount, setPanelAccountRole } from "@/lib/rbac";
+import { verifyDomainOwnership } from "@/lib/domain-verify";
+import { canAccessOwner, countResellerClients, deletePackageOwner, deletePanelAccount, getPackageOwner, registerPanelAccount, setPackageOwner, setPanelAccountRole } from "@/lib/rbac";
 
 const ADMIN_ONLY_ACTIONS = new Set([
   "fw-add",
@@ -30,7 +31,6 @@ const ADMIN_ONLY_ACTIONS = new Set([
   "antispam-remove",
   "clamav-update",
   "clamav-autoupdate",
-  "pkg-delete",
   "set-account-role",
 ]);
 
@@ -67,8 +67,19 @@ function isReservedOrInvalidDomain(domain: string): string | null {
   if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(d)) {
     return "Domínio inválido. Informe um FQDN válido (ex: empresa.com.br).";
   }
-  if (d.endsWith(".local") || d.endsWith(".internal") || d.endsWith(".localhost") || d.endsWith(".arpa")) {
-    return `O domínio reservado "${d}" não pode ser cadastrado.`;
+  if (
+    d.endsWith(".local") ||
+    d.endsWith(".internal") ||
+    d.endsWith(".localhost") ||
+    d.endsWith(".arpa") ||
+    d.endsWith(".gov.br") ||
+    d.endsWith(".mil.br") ||
+    d.endsWith(".jus.br") ||
+    d.endsWith(".leg.br") ||
+    d.endsWith(".gov") ||
+    d.endsWith(".mil")
+  ) {
+    return `O domínio reservado/institucional "${d}" não pode ser cadastrado.`;
   }
   for (const res of RESERVED_DOMAINS) {
     if (d === res || d.endsWith(`.${res}`)) {
@@ -121,7 +132,14 @@ export async function POST(req: Request) {
       const newPass = safeToken(p.password, "Senha");
       const newRole: PanelRole = ctx.effectiveRole === "admin" && p.role === "reseller" ? "reseller" : "client";
       const resellerOwner = ctx.effectiveRole === "reseller" ? ctx.effective : (p.resellerOwner?.trim() || null);
-      const createCmd = `${cmd}v-add-user ${newUser} ${newPass} ${safeToken(p.email, "E-mail")} ${safeToken(p.packageName || "default", "Plano")}`;
+      const chosenPkg = safeToken(p.packageName || (ctx.effectiveRole === "reseller" ? "" : "default"), "Plano");
+      if (ctx.effectiveRole === "reseller") {
+        const pkgOwner = await getPackageOwner(chosenPkg);
+        if (pkgOwner !== ctx.effective) {
+          return NextResponse.json({ ok: false, error: "Revendas só podem atribuir os seus próprios planos. Crie um plano próprio primeiro." }, { status: 403 });
+        }
+      }
+      const createCmd = `${cmd}v-add-user ${newUser} ${newPass} ${safeToken(p.email, "E-mail")} ${chosenPkg}`;
       const res = await runOnHost(createCmd, 30000);
       if (res.exitCode === 0) {
         await registerPanelAccount({ username: newUser, password: newPass, role: newRole, resellerOwner });
@@ -211,6 +229,22 @@ export async function POST(req: Request) {
       if (domErr) {
         return NextResponse.json({ ok: false, error: domErr }, { status: 400 });
       }
+      if (ctx.effectiveRole !== "admin") {
+        const check = await verifyDomainOwnership({ owner, effectiveUser: ctx.effective, domain });
+        if (!check.verified) {
+          return NextResponse.json(
+            {
+              ok: false,
+              verificationRequired: true,
+              verifyHost: check.verifyHost,
+              verifyValue: check.verifyValue,
+              serverIp: check.serverIp,
+              error: check.reason,
+            },
+            { status: 403 },
+          );
+        }
+      }
       const php = safeToken(p.phpVersion || "8.3", "PHP").replace(".", "_");
       if (ctx.effectiveRole === "client") {
         // Cliente nunca pode alterar o próprio plano (evita escalada de cota)
@@ -219,6 +253,12 @@ export async function POST(req: Request) {
         const pkg = safeToken((p.packageName || "").trim(), "Plano de hospedagem");
         if (!pkg) {
           return NextResponse.json({ ok: false, error: "Selecione um plano de hospedagem obrigatório." }, { status: 400 });
+        }
+        if (ctx.effectiveRole === "reseller") {
+          const pkgOwner = await getPackageOwner(pkg);
+          if (pkgOwner !== ctx.effective) {
+            return NextResponse.json({ ok: false, error: "Revendas só podem usar seus próprios planos (não é permitido usar planos globais ou de outras revendas)." }, { status: 403 });
+          }
         }
         const pkgCheck = `test -f /usr/local/hestia/data/packages/${pkg}.pkg`;
         const applyPkg =
@@ -291,10 +331,39 @@ export async function POST(req: Request) {
       if (ctx.effectiveRole === "client") {
         return NextResponse.json({ ok: false, error: "Clientes não podem criar ou editar planos de hospedagem." }, { status: 403 });
       }
-      const res = await savePackage(p);
-      return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? "Plano salvo com sucesso." : res.stderr.trim() || "Erro ao salvar plano." });
+      let finalPayload = { ...p };
+      if (ctx.effectiveRole === "reseller") {
+        const rawName = safeToken(p.name, "Nome do plano");
+        const prefix = `${ctx.effective}_`;
+        const scopedName = rawName.startsWith(prefix) ? rawName : `${prefix}${rawName}`.slice(0, 32);
+        const curOwner = await getPackageOwner(scopedName);
+        if (curOwner !== "admin" && curOwner !== ctx.effective) {
+          return NextResponse.json({ ok: false, error: "Sem permissão para alterar este plano." }, { status: 403 });
+        }
+        finalPayload = { ...p, name: scopedName };
+      }
+      const res = await savePackage(finalPayload);
+      if (res.exitCode === 0) {
+        await setPackageOwner(safeToken(finalPayload.name, "Plano"), ctx.effectiveRole === "reseller" ? ctx.effective : "admin");
+      }
+      return NextResponse.json({
+        ok: res.exitCode === 0,
+        packageName: finalPayload.name,
+        message: res.exitCode === 0 ? `Plano ${finalPayload.name} salvo com sucesso.` : res.stderr.trim() || "Erro ao salvar plano.",
+      });
     } else if (body.action === "pkg-delete") {
-      const res = await deletePackage(p.name);
+      if (ctx.effectiveRole === "client") {
+        return NextResponse.json({ ok: false, error: "Sem permissão para remover planos." }, { status: 403 });
+      }
+      const pkgName = safeToken(p.name, "Nome do plano");
+      if (ctx.effectiveRole === "reseller") {
+        const pkgOwner = await getPackageOwner(pkgName);
+        if (pkgOwner !== ctx.effective) {
+          return NextResponse.json({ ok: false, error: "Revendas só podem remover os seus próprios planos." }, { status: 403 });
+        }
+      }
+      const res = await deletePackage(pkgName);
+      if (res.exitCode === 0) await deletePackageOwner(pkgName);
       return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? "Plano removido." : res.stderr.includes("IN_USE") ? "Este plano está em uso por um cliente e não pode ser removido." : res.stderr.trim() || "Erro ao remover plano." });
     } else if (body.action === "fw-preset") {
       const res = await applyFirewallPreset(p.preset);

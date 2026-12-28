@@ -15,6 +15,7 @@ interface Props {
   onClearFilter: () => void;
   onOpenDomain: (item: DomainItem) => void;
   onAction: (action: string, payload: Record<string, string>) => Promise<void>;
+  onActionResult?: (action: string, payload: Record<string, string>) => Promise<Record<string, unknown>>;
   busy: boolean;
 }
 
@@ -26,6 +27,7 @@ export function DomainsView({
   onClearFilter,
   onOpenDomain,
   onAction,
+  onActionResult,
   busy,
 }: Props) {
   const { t } = useI18n();
@@ -39,6 +41,7 @@ export function DomainsView({
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [deleteSite, setDeleteSite] = useState<DomainItem | null>(null);
   const [confirmDomain, setConfirmDomain] = useState("");
+  const [verifyInfo, setVerifyInfo] = useState<{ domain: string; verifyHost: string; verifyValue: string; serverIp: string } | null>(null);
   const panelHost = (data.system.hostname || "").trim().toLowerCase();
 
   const filtered = data.sites.filter((s) => {
@@ -52,13 +55,31 @@ export function DomainsView({
     e.preventDefault();
     if (!domain.trim()) return;
     if (!isClient && !packageName) return;
-    await onAction("create-site", {
-      owner: isClient ? (data.hostingUser || owner) : owner,
-      packageName: isClient ? "" : packageName,
-      domain: domain.trim().toLowerCase(),
-      phpVersion: data.system.defaultPhp || "8.3",
-    });
-    setDomain("");
+    setVerifyInfo(null);
+    const cleanDom = domain.trim().toLowerCase();
+    const res = onActionResult
+      ? await onActionResult("create-site", {
+          owner: isClient ? (data.hostingUser || owner) : owner,
+          packageName: isClient ? "" : packageName,
+          domain: cleanDom,
+          phpVersion: data.system.defaultPhp || "8.3",
+        })
+      : (await onAction("create-site", {
+          owner: isClient ? (data.hostingUser || owner) : owner,
+          packageName: isClient ? "" : packageName,
+          domain: cleanDom,
+          phpVersion: data.system.defaultPhp || "8.3",
+        }), undefined);
+    if (res && res.verificationRequired) {
+      setVerifyInfo({
+        domain: cleanDom,
+        verifyHost: String(res.verifyHost || `_mhost-verify.${cleanDom}`),
+        verifyValue: String(res.verifyValue || ""),
+        serverIp: String(res.serverIp || ""),
+      });
+      return;
+    }
+    if (!res || res.ok) setDomain("");
   }
 
   return (
@@ -95,26 +116,24 @@ export function DomainsView({
             <label className="block space-y-1">
               <div className="flex items-center justify-between">
                 <span className="text-slate-500 font-medium">Plano de hospedagem *</span>
-                {effectiveRole === "admin" && (
-                  <button type="button" onClick={() => setPlanModalOpen(true)} className="text-[11px] font-semibold text-teal-600 hover:underline">+ Novo</button>
-                )}
+                <button type="button" onClick={() => setPlanModalOpen(true)} className="text-[11px] font-semibold text-teal-600 hover:underline">+ Novo</button>
               </div>
               <select
                 required
                 value={packageName}
                 onChange={(e) => {
-                  if (e.target.value === "__new_plan__" && effectiveRole === "admin") { setPlanModalOpen(true); return; }
+                  if (e.target.value === "__new_plan__") { setPlanModalOpen(true); return; }
                   setPackageName(e.target.value);
                 }}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm bg-white"
               >
-                <option value="">Selecione um plano...</option>
+                <option value="">{data.packages.length === 0 ? "Crie seu primeiro plano (+ Novo)" : "Selecione um plano..."}</option>
                 {data.packages.map((p) => (
                   <option key={p.name} value={p.name}>
                     {p.name} ({p.diskQuotaMb === "unlimited" ? "Ilimitado" : `${Math.round(Number(p.diskQuotaMb) / 1024) || p.diskQuotaMb} GB`})
                   </option>
                 ))}
-                {effectiveRole === "admin" && <option value="__new_plan__">+ Criar novo plano...</option>}
+                <option value="__new_plan__">+ Criar novo plano...</option>
               </select>
             </label>
           )}
@@ -129,6 +148,24 @@ export function DomainsView({
           </button>
         </div>
       </form>
+
+      {verifyInfo && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-300 p-5 space-y-3 text-xs text-amber-950">
+          <div className="flex items-center justify-between gap-2">
+            <strong className="text-sm">Verificação de posse obrigatória para {verifyInfo.domain}</strong>
+            <button type="button" onClick={() => setVerifyInfo(null)} className="text-[11px] underline text-amber-800">Fechar</button>
+          </div>
+          <p>Para impedir o cadastro de domínios de terceiros, comprove que você controla <strong>{verifyInfo.domain}</strong> usando uma das 3 opções abaixo e clique em adicionar novamente:</p>
+          <div className="rounded-xl bg-slate-900 text-slate-100 p-3 font-mono text-[11px] space-y-1">
+            <div><span className="text-slate-400">Tipo:</span> TXT</div>
+            <div><span className="text-slate-400">Nome:</span> {verifyInfo.verifyHost}</div>
+            <div><span className="text-slate-400">Valor:</span> {verifyInfo.verifyValue}</div>
+          </div>
+          <p className="text-[11px] text-amber-900">
+            Alternativas automáticas: aponte o registro <strong>A</strong> para <code className="font-mono font-semibold">{verifyInfo.serverIp || "o IP deste servidor"}</code> ou conecte sua conta <strong>Cloudflare</strong> na aba DNS & Zonas.
+          </p>
+        </div>
+      )}
 
       {clientFilter && (
         <div className="flex items-center justify-between rounded-xl bg-teal-50 border border-teal-200/80 px-4 py-2.5 text-sm text-teal-800">

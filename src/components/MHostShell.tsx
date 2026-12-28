@@ -105,6 +105,17 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
   }, [user, setLocale]);
 
   useEffect(() => {
+    const sites = overview?.sites ?? [];
+    if (sites.length === 0) {
+      setCfDomain("");
+      return;
+    }
+    if (!sites.some((s) => s.domain === cfDomain)) {
+      setCfDomain(sites[0].domain);
+    }
+  }, [overview?.sites, cfDomain]);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 10000);
     return () => clearTimeout(t);
@@ -156,7 +167,7 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
     }
   }
 
-  async function runAction(action: string, payload: Record<string, string>) {
+  async function runActionResult(action: string, payload: Record<string, string>): Promise<Record<string, unknown>> {
     setBusy(true);
     setBusyLabel(action === "php-delete" ? `Removendo PHP ${payload.version}...` : action === "php-install" ? `Instalando PHP ${payload.version}...` : action === "clamav-update" ? "Atualizando assinaturas ClamAV..." : action === "fw-preset" ? `Aplicando perfil de firewall...` : "Executando ação no servidor...");
     setToast(null);
@@ -166,13 +177,18 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, payload }),
       });
-      const json = await res.json();
-      setToast({ ok: Boolean(json.ok), text: json.message || json.error || "Concluído." });
+      const json = (await res.json()) as Record<string, unknown>;
+      setToast({ ok: Boolean(json.ok), text: String(json.message || json.error || "Concluído.") });
       if (json.ok) await reload();
+      return json;
     } finally {
       setBusy(false);
       setBusyLabel("");
     }
+  }
+
+  async function runAction(action: string, payload: Record<string, string>): Promise<void> {
+    await runActionResult(action, payload);
   }
 
   async function handleLogout() {
@@ -401,7 +417,7 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
             busy={busy}
           />
         )}
-        {overview && view === "domains" && <DomainsView data={overview} effectiveRole={effectiveRole} clientFilter={clientFilter} searchQuery={searchQuery} onClearFilter={() => { setClientFilter(""); setSearchQuery(""); }} onOpenDomain={openDomain} onAction={runAction} busy={busy} />}
+        {overview && view === "domains" && <DomainsView data={overview} effectiveRole={effectiveRole} clientFilter={clientFilter} searchQuery={searchQuery} onClearFilter={() => { setClientFilter(""); setSearchQuery(""); }} onOpenDomain={openDomain} onAction={runAction} onActionResult={runActionResult} busy={busy} />}
         {overview && view === "workspace" && selectedDomain && <DomainWorkspace domain={selectedDomain} data={overview} effectiveRole={effectiveRole} onBack={() => setView("domains")} onAction={runAction} onReload={reload} busy={busy} />}
         {overview && view === "plans" && <PlansView data={overview} onAction={runAction} busy={busy} />}
         {overview && view === "cloudflare" && (
@@ -409,14 +425,27 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
             <CloudflareAccountCard />
             <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 flex flex-wrap items-end gap-3 text-xs">
               <label className="flex-1 min-w-56 block space-y-1">
-                <span className="text-slate-500 font-medium">Selecione ou digite o domínio para gerenciar DNS (Cloudflare ou BIND9 local)</span>
-                <input value={cfDomain} onChange={(e) => setCfDomain(e.target.value)} list="mhost-cf-domains" placeholder="seudominio.com.br" className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-mono" />
-                <datalist id="mhost-cf-domains">
-                  {overview.sites.map((s) => <option key={s.domain} value={s.domain} />)}
-                </datalist>
+                <span className="text-slate-500 font-medium">Domínio para gerenciar DNS (Cloudflare ou BIND9 local)</span>
+                {overview.sites.length === 0 ? (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-500">
+                    Nenhum domínio cadastrado nesta conta ainda. Adicione um domínio primeiro em Assinaturas & Domínios.
+                  </div>
+                ) : (
+                  <select
+                    value={cfDomain}
+                    onChange={(e) => setCfDomain(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-mono"
+                  >
+                    {overview.sites.map((s) => (
+                      <option key={s.domain} value={s.domain}>
+                        {s.domain} ({s.owner})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </label>
             </div>
-            {cfDomain.trim() && (
+            {cfDomain.trim() && overview.sites.some((s) => s.domain === cfDomain.trim()) && (
               <DnsHubPanel
                 domain={cfDomain.trim()}
                 owner={overview.sites.find((s) => s.domain === cfDomain.trim())?.owner || overview.hostingUser}

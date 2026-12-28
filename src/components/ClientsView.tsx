@@ -129,21 +129,6 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                       <p className="text-xs text-slate-500 truncate">
                         Plano: {client.packageName}{client.resellerOwner ? ` · Revenda: ${client.resellerOwner}` : ""}
                       </p>
-                      {effectiveRole === "admin" && !isAdmin && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            onAction("set-account-role", {
-                              username: client.username,
-                              role: client.role === "reseller" ? "client" : "reseller",
-                            })
-                          }
-                          className="mt-1 inline-flex items-center text-[11px] font-semibold text-indigo-600 hover:underline disabled:opacity-50"
-                        >
-                          {client.role === "reseller" ? t("clients.demoteClient") : t("clients.promoteReseller")}
-                        </button>
-                      )}
                     </div>
                   </div>
                   <span
@@ -156,6 +141,34 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                     {client.suspended ? t("common.suspended") : t("common.active")}
                   </span>
                 </div>
+
+                {effectiveRole === "admin" && !isAdmin && (
+                  <div className="mt-3 flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-1.5 text-[11px]">
+                    <span className="text-slate-500 font-medium">Perfil da conta</span>
+                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 gap-0.5">
+                      <button
+                        type="button"
+                        disabled={busy || client.role !== "reseller"}
+                        onClick={() => onAction("set-account-role", { username: client.username, role: "client" })}
+                        className={`rounded-md px-2.5 py-0.5 font-semibold transition-colors ${
+                          client.role !== "reseller" ? "bg-white text-teal-700 shadow-xs" : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        {t("roles.client")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || client.role === "reseller"}
+                        onClick={() => onAction("set-account-role", { username: client.username, role: "reseller" })}
+                        className={`rounded-md px-2.5 py-0.5 font-semibold transition-colors ${
+                          client.role === "reseller" ? "bg-white text-teal-700 shadow-xs" : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        {t("roles.reseller")}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
                   <div className="rounded-xl bg-slate-50 p-2.5">
@@ -182,7 +195,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                 >
                   <LogIn className="h-3.5 w-3.5" />{t("clients.accessAccount")}
                 </button>
-                <div className={`grid gap-1.5 ${isAdmin ? "grid-cols-2" : "grid-cols-4"}`}>
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => onSelectClient(client.username)}

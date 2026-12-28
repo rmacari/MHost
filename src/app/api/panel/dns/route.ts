@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
-import { canAccessOwner } from "@/lib/rbac";
+import { canAccessDomain, canAccessOwner } from "@/lib/rbac";
 
 const execFileAsync = promisify(execFile);
 const ALLOWED_TYPES = new Set(["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV"]);
@@ -51,6 +51,9 @@ export async function GET(req: Request) {
   if (owner && !(await canAccessOwner(ctx, owner))) {
     return NextResponse.json({ error: "Sem permissão para este domínio." }, { status: 403 });
   }
+  if (domain && !(await canAccessDomain(ctx, domain))) {
+    return NextResponse.json({ error: "Sem permissão para acessar DNS deste domínio." }, { status: 403 });
+  }
   const [st, serverIp] = await Promise.all([bindStatus(), detectPublicIp()]);
 
   if (!st.installed || !owner || !domain || !SAFE_USER.test(owner) || !SAFE_DOMAIN.test(domain)) {
@@ -87,6 +90,8 @@ export async function POST(req: Request) {
     if (ctx.effectiveRole !== "admin") {
       return NextResponse.json({ ok: false, error: "Ação restrita ao administrador do servidor." }, { status: 403 });
     }
+  } else if (domain && !(await canAccessDomain(ctx, domain))) {
+    return NextResponse.json({ ok: false, error: "Sem permissão para alterar DNS deste domínio." }, { status: 403 });
   }
   if (action === "install") {
     const r = await runBin(

@@ -2,7 +2,70 @@ import { eq } from "drizzle-orm";
 import { hashPassword, type PanelRole, type SessionContext } from "@/lib/auth";
 import { db, ensureDatabase } from "@/lib/db";
 import { panelAccounts } from "@/lib/db/schema";
+import { runOnHost } from "@/lib/panel/local-hestia";
 import type { HostingOverview } from "@/lib/panel/types";
+
+let pkgOwnersReady = false;
+
+async function ensurePackageOwnersTable() {
+  if (pkgOwnersReady) return;
+  await ensureDatabase();
+  await db.$client.execute(`
+    CREATE TABLE IF NOT EXISTS package_owners (
+      package_name TEXT PRIMARY KEY,
+      owner TEXT NOT NULL
+    )
+  `);
+  pkgOwnersReady = true;
+}
+
+export async function setPackageOwner(packageName: string, owner: string): Promise<void> {
+  await ensurePackageOwnersTable();
+  await db.$client.execute({
+    sql: `INSERT INTO package_owners (package_name, owner) VALUES (?, ?)
+          ON CONFLICT(package_name) DO UPDATE SET owner = excluded.owner`,
+    args: [packageName, owner],
+  });
+}
+
+export async function getPackageOwner(packageName: string): Promise<string> {
+  await ensurePackageOwnersTable();
+  const res = await db.$client.execute({
+    sql: "SELECT owner FROM package_owners WHERE package_name = ? LIMIT 1",
+    args: [packageName],
+  });
+  return res.rows[0]?.owner ? String(res.rows[0].owner) : "admin";
+}
+
+export async function deletePackageOwner(packageName: string): Promise<void> {
+  await ensurePackageOwnersTable();
+  await db.$client.execute({
+    sql: "DELETE FROM package_owners WHERE package_name = ?",
+    args: [packageName],
+  });
+}
+
+export async function getPackageOwnersMap(): Promise<Map<string, string>> {
+  await ensurePackageOwnersTable();
+  const res = await db.$client.execute("SELECT package_name, owner FROM package_owners");
+  const map = new Map<string, string>();
+  for (const row of res.rows) {
+    if (row.package_name && row.owner) map.set(String(row.package_name), String(row.owner));
+  }
+  return map;
+}
+
+export async function canAccessDomain(ctx: SessionContext, domainRaw: string): Promise<boolean> {
+  if (ctx.effectiveRole === "admin") return true;
+  const domain = domainRaw.trim().toLowerCase();
+  if (!/^[a-z0-9.-]{3,120}$/.test(domain)) return false;
+  const allowed = await getAllowedOwners(ctx);
+  if (!allowed || allowed.size === 0) return false;
+  const checks = [...allowed].map((u) => `/usr/local/hestia/bin/v-list-web-domains '${u}' plain 2>/dev/null | awk '{print tolower($1)}'`).join(" ; ");
+  const res = await runOnHost(checks, 8000);
+  const owned = new Set(res.stdout.split("\n").map((s) => s.trim().toLowerCase()).filter(Boolean));
+  return owned.has(domain);
+}
 
 export async function getAllowedOwners(ctx: SessionContext): Promise<Set<string> | null> {
   if (ctx.effectiveRole === "admin") return null;
@@ -124,11 +187,17 @@ export async function filterOverviewForContext(
 
   const allowed = await getAllowedOwners(ctx);
   const has = (owner: string) => (allowed ? allowed.has(owner) : true);
+  const pkgOwners = await getPackageOwnersMap();
+  const visiblePackages =
+    ctx.effectiveRole === "reseller"
+      ? overview.packages.filter((p) => pkgOwners.get(p.name) === ctx.effective)
+      : [];
 
   return {
     ...overview,
     hostingUser: ctx.effective,
     clients: enrichedClients.filter((c) => has(c.username)),
+    packages: visiblePackages,
     sites: overview.sites.filter((s) => has(s.owner)),
     mails: overview.mails.filter((m) => has(m.owner)),
     databases: overview.databases.filter((d) => has(d.owner)),
