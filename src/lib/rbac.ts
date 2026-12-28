@@ -16,7 +16,31 @@ async function ensurePackageOwnersTable() {
       owner TEXT NOT NULL
     )
   `);
+  await db.$client.execute(`
+    CREATE TABLE IF NOT EXISTS default_packages (
+      owner TEXT PRIMARY KEY,
+      package_name TEXT NOT NULL
+    )
+  `);
   pkgOwnersReady = true;
+}
+
+export async function getDefaultPackage(owner: string): Promise<string | null> {
+  await ensurePackageOwnersTable();
+  const res = await db.$client.execute({
+    sql: "SELECT package_name FROM default_packages WHERE owner = ? LIMIT 1",
+    args: [owner],
+  });
+  return res.rows[0]?.package_name ? String(res.rows[0].package_name) : null;
+}
+
+export async function setDefaultPackage(owner: string, packageName: string): Promise<void> {
+  await ensurePackageOwnersTable();
+  await db.$client.execute({
+    sql: `INSERT INTO default_packages (owner, package_name) VALUES (?, ?)
+          ON CONFLICT(owner) DO UPDATE SET package_name = excluded.package_name`,
+    args: [owner, packageName],
+  });
 }
 
 export async function setPackageOwner(packageName: string, owner: string): Promise<void> {
@@ -191,9 +215,12 @@ export async function filterOverviewForContext(
   });
 
   const pkgOwners = await getPackageOwnersMap();
+  const scopeOwner = ctx.effectiveRole === "reseller" ? ctx.effective : "admin";
+  const defaultPkg = await getDefaultPackage(scopeOwner);
   const enrichedPackages = overview.packages.map((p) => ({
     ...p,
     owner: pkgOwners.get(p.name) || "admin",
+    isDefault: defaultPkg ? p.name === defaultPkg : p.name === "default",
   }));
 
   if (ctx.effectiveRole === "admin") {

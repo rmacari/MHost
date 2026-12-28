@@ -55,7 +55,7 @@ function parseSections(stdout: string): Record<string, string[]> {
   let sec = "";
   for (const raw of stdout.split("\n")) {
     const line = raw.trim();
-    const m = line.match(/^===([A-Z0-9]+)===$/);
+    const m = line.match(/^===([A-Z0-9_]+)===$/);
     if (m) {
       sec = m[1];
       sections[sec] = [];
@@ -105,7 +105,7 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
     'echo "clamav_auto=$(systemctl is-active clamav-freshclam 2>/dev/null || echo inactive)"',
     'CLAM_FILE=$(ls -t /var/lib/clamav/daily.cld /var/lib/clamav/daily.cvd 2>/dev/null | head -n 1); if [ -n "$CLAM_FILE" ]; then echo "clamav_ts=$(date -r "$CLAM_FILE" "+%d/%m/%Y %H:%M")"; else echo "clamav_ts=Nunca"; fi',
     'echo "===RULES==="; cat /etc/rspamd/local.d/mhost-rules.json 2>/dev/null || echo "[]"',
-    'echo "===SA_CUSTOM==="; for f in /etc/rspamd/local.d/sa-migrated/*.cf; do [ -f "$f" ] || continue; b=$(basename "$f"); sz=$(stat -c%s "$f" 2>/dev/null || echo 0); rc=$(grep -cE "^(header|body|uri|meta|rawbody|full)[[:space:]]+" "$f" 2>/dev/null || echo 0); echo "$b|$sz|$rc"; done',
+    'echo "===SA_CUSTOM==="; for f in /etc/rspamd/local.d/sa-migrated/*.cf; do [ -f "$f" ] || continue; b=$(basename "$f"); sz=$(stat -c%s "$f" 2>/dev/null || echo 0); rc=$(grep -cE "^(header|body|uri|meta|rawbody|full)[[:space:]]+" "$f" 2>/dev/null || true); rc=${rc:-0}; echo "$b|$sz|$rc"; done',
   ].join(" ; ");
 
   const res = await runOnHost(cmd, 15000);

@@ -80,9 +80,16 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <span className="font-semibold text-sm text-slate-900 truncate block">{pkg.name}</span>
-                    <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${isGlobal ? "bg-slate-100 text-slate-600" : "bg-indigo-50 text-indigo-700"}`}>
-                      {isProtected ? "Sistema (Global)" : isGlobal ? "Global (Servidor)" : `Revenda: ${pkg.owner}`}
-                    </span>
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${isGlobal ? "bg-slate-100 text-slate-600" : "bg-indigo-50 text-indigo-700"}`}>
+                        {isProtected ? "Sistema (Global)" : isGlobal ? "Global (Servidor)" : `Revenda: ${pkg.owner}`}
+                      </span>
+                      {pkg.isDefault && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-teal-600 text-white px-2 py-0.5 text-[10px] font-semibold">
+                          <Star className="h-2.5 w-2.5" />Padrão
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <span className="font-mono font-semibold text-teal-600 shrink-0">{formatDiskQuota(pkg.diskQuotaMb)}</span>
                 </div>
@@ -91,6 +98,9 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
                 </div>
                 <div className="flex gap-1.5 pt-1">
                   <button type="button" onClick={() => { setEditPkg(pkg); setModalOpen(true); }} className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 py-1.5 font-medium text-slate-700 hover:bg-slate-50"><Pencil className="h-3 w-3" />Editar</button>
+                  {!pkg.isDefault && (
+                    <button type="button" disabled={busy} onClick={() => onAction("pkg-set-default", { name: pkg.name })} title="Definir como plano padrão" className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 text-teal-700 px-2.5 py-1.5 font-medium hover:bg-teal-100 disabled:opacity-50"><Star className="h-3 w-3" />Padrão</button>
+                  )}
                   {!isProtected && (
                     <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Remover plano "${pkg.name}"?`, message: "Esta ação remove o plano de hospedagem do servidor.", confirmLabel: "Remover plano", tone: "danger" })) onAction("pkg-delete", { name: pkg.name }); }} className="rounded-lg border border-rose-200 text-rose-600 px-2.5 py-1.5 hover:bg-rose-50 disabled:opacity-50"><Trash2 className="h-3 w-3" /></button>
                   )}
@@ -123,6 +133,7 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
                     <td className="px-4 py-2.5">{pkg.databases}</td>
                     <td className="px-4 py-2.5 text-right font-sans">
                       <button type="button" onClick={() => { setEditPkg(pkg); setModalOpen(true); }} className="text-teal-600 hover:underline mr-3">Editar</button>
+                      {!pkg.isDefault && <button type="button" disabled={busy} onClick={() => onAction("pkg-set-default", { name: pkg.name })} className="text-indigo-600 hover:underline mr-3">Tornar padrão</button>}
                       {!isProtected && <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Remover plano "${pkg.name}"?`, message: "Esta ação remove o plano de hospedagem do servidor.", confirmLabel: "Remover plano", tone: "danger" })) onAction("pkg-delete", { name: pkg.name }); }} className="text-rose-600 hover:underline">Remover</button>}
                     </td>
                   </tr>

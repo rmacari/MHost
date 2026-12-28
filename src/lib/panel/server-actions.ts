@@ -6,10 +6,26 @@ function safeQuota(val: string, label: string): string {
   throw new Error(`${label} deve ser "unlimited" ou um número inteiro.`);
 }
 
+export function sanitizePackageName(raw: string): string {
+  const ascii = (raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .replace(/\s+/g, "_")
+    .replace(/[^a-zA-Z0-9_-]/g, "")
+    .slice(0, 32);
+  if (!/^[a-zA-Z0-9_-]{2,32}$/.test(ascii)) {
+    throw new Error("Nome do plano deve ter 2–32 caracteres (letras, números, espaços, - ou _).");
+  }
+  return ascii;
+}
+
 export async function savePackage(p: Record<string, string>) {
-  const name = safeToken(p.name, "Nome do plano");
-  if (!/^[a-zA-Z0-9_-]{2,32}$/.test(name)) {
-    throw new Error("Nome do plano deve ter 2–32 caracteres (letras, números, - ou _).");
+  const name = sanitizePackageName(p.name);
+  const originalName = p.originalName ? sanitizePackageName(p.originalName) : "";
+  const isRename = Boolean(originalName && originalName !== name);
+  if (isRename && (originalName === "default" || originalName === "system")) {
+    throw new Error("Os planos padrão do sistema (default/system) não podem ser renomeados.");
   }
   const web = safeQuota(p.webDomains, "Domínios");
   const mail = safeQuota(p.mailDomains, "Domínios de e-mail");
@@ -17,9 +33,19 @@ export async function savePackage(p: Record<string, string>) {
   const disk = safeQuota(p.diskQuotaMb, "Disco (MB)");
   const bw = safeQuota(p.bandwidthMb || "unlimited", "Tráfego");
 
+  const renameStep = isRename
+    ? [
+        `OLD_PKG="/usr/local/hestia/data/packages/${originalName}.pkg"`,
+        `if [ -f "$PKG" ]; then echo "Já existe um plano com o nome ${name}." >&2; exit 1; fi`,
+        `if [ -f "$OLD_PKG" ]; then mv "$OLD_PKG" "$PKG"; fi`,
+        `for u in $(v-list-users plain | awk -v p="${originalName}" '$2==p {print $1}'); do v-change-user-package "$u" "${name}" || true; done`,
+      ]
+    : [];
+
   const cmd = [
     'export PATH="$PATH:/usr/local/hestia/bin"',
     `PKG="/usr/local/hestia/data/packages/${name}.pkg"`,
+    ...renameStep,
     'if [ ! -f "$PKG" ]; then cp /usr/local/hestia/data/packages/default.pkg "$PKG"; fi',
     `sed -i "s/^WEB_DOMAINS=.*/WEB_DOMAINS='${web}'/" "$PKG"`,
     `sed -i "s/^MAIL_DOMAINS=.*/MAIL_DOMAINS='${mail}'/" "$PKG"`,
@@ -29,7 +55,7 @@ export async function savePackage(p: Record<string, string>) {
     "v-rebuild-user-packages 2>/dev/null || true",
   ].join(" && ");
 
-  return runOnHost(cmd, 20000);
+  return runOnHost(cmd, 25000);
 }
 
 export async function deletePackage(nameRaw: string) {

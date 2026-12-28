@@ -15,7 +15,9 @@ interface PlanModalProps {
 
 export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated }: PlanModalProps) {
   const isEdit = Boolean(initial);
+  const isProtected = initial?.name === "default" || initial?.name === "system";
   const [name, setName] = useState(initial?.name ?? "");
+  const [setAsDefault, setSetAsDefault] = useState(Boolean(initial?.isDefault));
   const [webDomains, setWebDomains] = useState(initial?.webDomains ?? "5");
   const [mailDomains, setMailDomains] = useState(initial?.mailDomains ?? "5");
   const [databases, setDatabases] = useState(initial?.databases ?? "10");
@@ -37,7 +39,15 @@ export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated
       diskQuotaMb = String(diskUnit === "GB" ? Math.round(n * 1024) : Math.round(n));
     }
     const cleanName = name.trim();
-    await onSave({ name: cleanName, webDomains, mailDomains, databases, diskQuotaMb });
+    await onSave({
+      name: cleanName,
+      originalName: initial?.name ?? "",
+      setAsDefault: setAsDefault ? "true" : "false",
+      webDomains,
+      mailDomains,
+      databases,
+      diskQuotaMb,
+    });
     onCreated?.(cleanName);
     onClose();
   }
@@ -53,7 +63,11 @@ export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
         </div>
         <div className="grid grid-cols-2 gap-3 text-xs">
-          <label className="col-span-2 block space-y-1"><span className="text-slate-500 font-medium">Nome do plano</span><input value={name} onChange={(e) => setName(e.target.value)} readOnly={isEdit} placeholder="ex: pro-20gb" required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono read-only:bg-slate-50" /></label>
+          <label className="col-span-2 block space-y-1">
+            <span className="text-slate-500 font-medium">Nome do plano</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} readOnly={isProtected} placeholder="ex: Padrao Macari ou pro-20gb" required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono read-only:bg-slate-50 read-only:text-slate-500" />
+            {isProtected && <span className="text-[11px] text-slate-400">Nome reservado pelo sistema — você pode editar todas as cotas abaixo.</span>}
+          </label>
           <label className="block space-y-1"><span className="text-slate-500 font-medium">Máx. Domínios Web</span><input value={webDomains} onChange={(e) => setWebDomains(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
           <label className="block space-y-1"><span className="text-slate-500 font-medium">Domínios de E-mail</span><input value={mailDomains} onChange={(e) => setMailDomains(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
           <label className="block space-y-1"><span className="text-slate-500 font-medium">Bancos MariaDB</span><input value={databases} onChange={(e) => setDatabases(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
@@ -63,6 +77,10 @@ export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated
               <input value={diskVal} onChange={(e) => setDiskVal(e.target.value)} required className="w-full min-w-0 rounded-xl border border-slate-200 px-3 py-2 font-mono" />
               <select value={diskUnit} onChange={(e) => setDiskUnit(e.target.value as "GB" | "MB")} className="rounded-xl border border-slate-200 px-2 py-2 font-mono font-semibold text-teal-600 bg-white"><option value="GB">GB</option><option value="MB">MB</option></select>
             </div>
+          </label>
+          <label className="col-span-2 flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={setAsDefault} onChange={(e) => setSetAsDefault(e.target.checked)} className="h-4 w-4 accent-teal-600 cursor-pointer" />
+            Definir como meu plano padrão (pré-selecionado ao criar novos clientes e domínios)
           </label>
         </div>
         <div className="flex justify-end gap-2 pt-2">
@@ -88,8 +106,9 @@ export function QuickClientModal({ open, packages, busy, onClose, onSave, onOpen
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [packageName, setPackageName] = useState(packages[0]?.name || "");
-  const effectivePkg = packageName && packages.some((p) => p.name === packageName) ? packageName : (packages[0]?.name || "");
+  const defaultPkgName = packages.find((p) => p.isDefault)?.name || packages[0]?.name || "";
+  const [packageName, setPackageName] = useState(defaultPkgName);
+  const effectivePkg = packageName && packages.some((p) => p.name === packageName) ? packageName : defaultPkgName;
 
   if (!open) return null;
 

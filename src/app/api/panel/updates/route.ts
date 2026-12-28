@@ -12,6 +12,18 @@ const SELF_STATUS_FILE = "/tmp/mhost-self-update.status";
 const SELF_LOG_FILE = "/tmp/mhost-self-update.log";
 const AUTO_STATE_FILE = "/opt/mhost/data/auto-update-state.json";
 const AUTO_CRON_FILE = "/etc/cron.d/mhost-auto-update";
+const APT_AUTO_STATE_FILE = "/opt/mhost/data/apt-auto-update.json";
+const APT_AUTO_CRON_FILE = "/etc/cron.d/mhost-apt-auto-update";
+
+function parseAptAutoState(raw: string): { enabled: boolean; hour: number } {
+  try {
+    const p = JSON.parse(raw) as { enabled?: boolean; hour?: number };
+    const hour = typeof p.hour === "number" && Number.isInteger(p.hour) && p.hour >= 0 && p.hour <= 23 ? p.hour : 3;
+    return { enabled: Boolean(p.enabled), hour };
+  } catch {
+    return { enabled: false, hour: 3 };
+  }
+}
 
 interface AutoUpdateState {
   enabled: boolean;
@@ -69,6 +81,7 @@ export async function GET() {
     `echo "===SELF_STATUS==="; cat ${SELF_STATUS_FILE} 2>/dev/null || echo "idle"`,
     `echo "===SELF_LOG==="; tail -n 25 ${SELF_LOG_FILE} 2>/dev/null || true`,
     `echo "===AUTO_STATE==="; cat ${AUTO_STATE_FILE} 2>/dev/null || echo "{}"`,
+    `echo "===APT_AUTO==="; cat ${APT_AUTO_STATE_FILE} 2>/dev/null || echo "{}"`,
   ].join(" ; ");
 
   const res = await runOnHost(cmd, 20000);
@@ -84,7 +97,8 @@ export async function GET() {
   const upgradeLog = (out.split("===UPG_LOG===")[1]?.split("===SELF_STATUS===")[0] || "").trim();
   const selfStatus = (out.split("===SELF_STATUS===")[1]?.split("===SELF_LOG===")[0] || "idle").trim();
   const selfLog = (out.split("===SELF_LOG===")[1]?.split("===AUTO_STATE===")[0] || "").trim();
-  const autoState = parseAutoState((out.split("===AUTO_STATE===")[1] || "{}").trim());
+  const autoState = parseAutoState((out.split("===AUTO_STATE===")[1]?.split("===APT_AUTO===")[0] || "{}").trim());
+  const aptAuto = parseAptAutoState((out.split("===APT_AUTO===")[1] || "{}").trim());
 
   return NextResponse.json(
     {
@@ -105,6 +119,8 @@ export async function GET() {
       lastCheckAt: autoState.lastCheckAt,
       updateAvailable: autoState.updateAvailable,
       remoteCommit: autoState.remoteCommit || null,
+      aptAutoUpdateEnabled: aptAuto.enabled,
+      aptAutoUpdateHour: aptAuto.hour,
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -118,6 +134,32 @@ export async function POST(req: Request) {
   }
 
   const body = (await req.json()) as { action?: string; enabled?: boolean; hour?: number };
+
+  if (body.action === "set-apt-auto-update") {
+    const enabled = Boolean(body.enabled);
+    const hour = typeof body.hour === "number" && Number.isInteger(body.hour) && body.hour >= 0 && body.hour <= 23 ? body.hour : 3;
+    const b64 = Buffer.from(JSON.stringify({ enabled, hour }, null, 2), "utf8").toString("base64");
+    const aptCmd = `flock -n /tmp/mhost-apt-auto.lock bash -c 'DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs -o APT::Get::Always-Include-Phased-Updates=true -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"' > ${LOG_FILE} 2>&1`;
+    const cronContent = `SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n0 ${hour} * * * root ${aptCmd}\n`;
+    const cronB64 = Buffer.from(cronContent, "utf8").toString("base64");
+    const saveCmd = enabled
+      ? `mkdir -p /opt/mhost/data && echo '${b64}' | base64 -d > ${APT_AUTO_STATE_FILE} && chmod 600 ${APT_AUTO_STATE_FILE} && echo '${cronB64}' | base64 -d > ${APT_AUTO_CRON_FILE} && chmod 644 ${APT_AUTO_CRON_FILE}`
+      : `mkdir -p /opt/mhost/data && echo '${b64}' | base64 -d > ${APT_AUTO_STATE_FILE} && chmod 600 ${APT_AUTO_STATE_FILE} && rm -f ${APT_AUTO_CRON_FILE}`;
+    const res = await runOnHost(saveCmd, 10000);
+    await recordAudit({
+      ctx,
+      action: "apt-auto-update-config",
+      target: "sistema",
+      detail: `Auto-Update APT ${enabled ? "ativado" : "desativado"} (diário às ${String(hour).padStart(2, "0")}:00)`,
+      ok: res.exitCode === 0,
+    });
+    return NextResponse.json({
+      ok: res.exitCode === 0,
+      message: res.exitCode === 0
+        ? `Auto-Update do Sistema (APT) ${enabled ? `ativado · diário às ${String(hour).padStart(2, "0")}:00` : "desativado"}.`
+        : res.stderr.trim() || "Erro ao salvar configuração de Auto-Update do sistema.",
+    });
+  }
 
   if (body.action === "set-auto-update") {
     const enabled = Boolean(body.enabled);

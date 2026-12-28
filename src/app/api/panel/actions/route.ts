@@ -8,11 +8,12 @@ import {
   deletePackage,
   managePhpVersion,
   removeWhitelistIp,
+  sanitizePackageName,
   saveAntiSpamConfig,
   savePackage,
 } from "@/lib/panel/server-actions";
 import { verifyDomainOwnership } from "@/lib/domain-verify";
-import { canAccessOwner, countResellerClients, deletePackageOwner, deletePanelAccount, getPackageOwner, getPackagesByOwner, registerPanelAccount, setPackageOwner, setPanelAccountRole } from "@/lib/rbac";
+import { canAccessOwner, countResellerClients, deletePackageOwner, deletePanelAccount, getDefaultPackage, getPackageOwner, getPackagesByOwner, registerPanelAccount, setDefaultPackage, setPackageOwner, setPanelAccountRole } from "@/lib/rbac";
 
 const ADMIN_ONLY_ACTIONS = new Set([
   "fw-add",
@@ -358,26 +359,55 @@ export async function POST(req: Request) {
       if (ctx.effectiveRole === "client") {
         return NextResponse.json({ ok: false, error: "Clientes não podem criar ou editar planos de hospedagem." }, { status: 403 });
       }
-      let finalPayload = { ...p };
+      const cleanName = sanitizePackageName(p.name);
+      const originalName = p.originalName ? sanitizePackageName(p.originalName) : "";
+      let finalName = cleanName;
       if (ctx.effectiveRole === "reseller") {
-        const rawName = safeToken(p.name, "Nome do plano");
         const prefix = `${ctx.effective}_`;
-        const scopedName = rawName.startsWith(prefix) ? rawName : `${prefix}${rawName}`.slice(0, 32);
-        const curOwner = await getPackageOwner(scopedName);
-        if (curOwner !== "admin" && curOwner !== ctx.effective) {
+        finalName = cleanName.startsWith(prefix) ? cleanName : `${prefix}${cleanName}`.slice(0, 32);
+        const checkTarget = originalName || finalName;
+        const curOwner = await getPackageOwner(checkTarget);
+        if (originalName && curOwner !== ctx.effective) {
           return NextResponse.json({ ok: false, error: "Sem permissão para alterar este plano." }, { status: 403 });
         }
-        finalPayload = { ...p, name: scopedName };
+        if (!originalName && curOwner !== "admin" && curOwner !== ctx.effective) {
+          return NextResponse.json({ ok: false, error: "Sem permissão para sobrescrever este plano." }, { status: 403 });
+        }
       }
+      const finalPayload = { ...p, name: finalName, originalName };
       const res = await savePackage(finalPayload);
       if (res.exitCode === 0) {
-        await setPackageOwner(safeToken(finalPayload.name, "Plano"), ctx.effectiveRole === "reseller" ? ctx.effective : "admin");
+        const scopeOwner = ctx.effectiveRole === "reseller" ? ctx.effective : "admin";
+        if (originalName && originalName !== finalName) {
+          await deletePackageOwner(originalName);
+          const curDef = await getDefaultPackage(scopeOwner);
+          if (curDef === originalName) await setDefaultPackage(scopeOwner, finalName);
+        }
+        await setPackageOwner(finalName, scopeOwner);
+        if (p.setAsDefault === "true") {
+          await setDefaultPackage(scopeOwner, finalName);
+        }
       }
       return NextResponse.json({
         ok: res.exitCode === 0,
-        packageName: finalPayload.name,
-        message: res.exitCode === 0 ? `Plano ${finalPayload.name} salvo com sucesso.` : res.stderr.trim() || "Erro ao salvar plano.",
+        packageName: finalName,
+        message: res.exitCode === 0 ? `Plano ${finalName} salvo com sucesso.` : res.stderr.trim() || "Erro ao salvar plano.",
       });
+    } else if (body.action === "pkg-set-default") {
+      if (ctx.effectiveRole === "client") {
+        return NextResponse.json({ ok: false, error: "Clientes não podem definir plano padrão." }, { status: 403 });
+      }
+      const pkgName = sanitizePackageName(p.name);
+      const scopeOwner = ctx.effectiveRole === "reseller" ? ctx.effective : "admin";
+      if (ctx.effectiveRole === "reseller") {
+        const pkgOwner = await getPackageOwner(pkgName);
+        if (pkgOwner !== ctx.effective) {
+          return NextResponse.json({ ok: false, error: "Revendas só podem definir seus próprios planos como padrão." }, { status: 403 });
+        }
+      }
+      await setDefaultPackage(scopeOwner, pkgName);
+      await recordAudit({ ctx, action: "pkg-set-default", target: pkgName, detail: `Plano padrão definido para ${scopeOwner}`, ok: true });
+      return NextResponse.json({ ok: true, message: `Plano "${pkgName}" definido como padrão!` });
     } else if (body.action === "pkg-delete") {
       if (ctx.effectiveRole === "client") {
         return NextResponse.json({ ok: false, error: "Sem permissão para remover planos." }, { status: 403 });

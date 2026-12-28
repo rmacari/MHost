@@ -22,6 +22,8 @@ interface UpdatesState {
   lastCheckAt?: string | null;
   updateAvailable?: boolean;
   remoteCommit?: string | null;
+  aptAutoUpdateEnabled?: boolean;
+  aptAutoUpdateHour?: number;
 }
 
 interface ConfirmDialog {
@@ -185,6 +187,24 @@ export function UpdatesCard() {
       await load();
     } catch {
       setBanner({ kind: "error", text: "Erro ao salvar configuração de Auto-Update." });
+    } finally {
+      setSavingAuto(false);
+    }
+  }
+
+  async function saveAptAutoUpdate(enabled: boolean, hour: number) {
+    setSavingAuto(true);
+    try {
+      const res = await fetch("/api/panel/updates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set-apt-auto-update", enabled, hour }),
+      });
+      const j = await res.json();
+      setBanner({ kind: j.ok ? "ok" : "error", text: j.message || "Configuração salva." });
+      await load();
+    } catch {
+      setBanner({ kind: "error", text: "Erro ao salvar Auto-Update do sistema." });
     } finally {
       setSavingAuto(false);
     }
@@ -399,6 +419,39 @@ export function UpdatesCard() {
               {info?.aptPackages?.length ? info.aptPackages.slice(0, 6).join(", ") : "Nenhum pacote pendente."}
               {info?.rebootRequired ? " · Reboot recomendado" : ""}
             </p>
+            <div className="rounded-xl bg-white border border-slate-200/90 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 font-medium text-slate-800 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    disabled={savingAuto}
+                    checked={Boolean(info?.aptAutoUpdateEnabled)}
+                    onChange={(e) => saveAptAutoUpdate(e.target.checked, info?.aptAutoUpdateHour ?? 3)}
+                    className="h-4 w-4 rounded accent-teal-600 cursor-pointer"
+                  />
+                  Manter sistema atualizado automaticamente (LTS)
+                </label>
+                <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                  <Clock className="h-3.5 w-3.5" />
+                  <span>{t("updates.dailyAt")}</span>
+                  <select
+                    disabled={savingAuto}
+                    value={info?.aptAutoUpdateHour ?? 3}
+                    onChange={(e) => saveAptAutoUpdate(Boolean(info?.aptAutoUpdateEnabled), Number(e.target.value))}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-700"
+                  >
+                    {Array.from({ length: 24 }, (_, h) => (
+                      <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {info?.aptAutoUpdateEnabled
+                  ? "Atualizações de segurança LTS aplicadas automaticamente via cron (sem troca de versão do Ubuntu e sem reboot automático)."
+                  : "Ative para manter os pacotes de segurança do servidor atualizados diariamente."}
+              </p>
+            </div>
           </div>
           <button
             type="button"

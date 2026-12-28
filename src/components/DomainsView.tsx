@@ -39,7 +39,7 @@ export function DomainsView({
   const isResellerSelf = effectiveRole === "reseller" && owner === data.hostingUser;
   const needsPackage = !isClient && !isResellerSelf;
   const [packageName, setPackageName] = useState(
-    data.packages.find((p) => p.name !== "system")?.name || data.packages[0]?.name || ""
+    data.packages.find((p) => p.isDefault)?.name || data.packages.find((p) => p.name !== "system")?.name || data.packages[0]?.name || ""
   );
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const [planModalOpen, setPlanModalOpen] = useState(false);

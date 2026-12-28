@@ -249,7 +249,7 @@ export async function POST(req: Request) {
         `rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:/etc/rspamd/local.d/' '/etc/rspamd/local.d/' 2>/dev/null || true`,
         `rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:/etc/rspamd/override.d/' '/etc/rspamd/override.d/' 2>/dev/null || true`,
         'mkdir -p /etc/rspamd/local.d/sa-migrated',
-        `rsync -az --include='*.cf' --exclude='65_debian.cf' --exclude='*.bak*' --exclude='*' -e "ssh ${sshOpt}" '${sshUser}@${host}:/etc/spamassassin/' '/etc/rspamd/local.d/sa-migrated/' 2>/dev/null || true`,
+        `rsync -az --exclude='65_debian.cf' --exclude='*.bak*' --include='*.cf' --exclude='*' -e "ssh ${sshOpt}" '${sshUser}@${host}:/etc/spamassassin/' '/etc/rspamd/local.d/sa-migrated/' 2>/dev/null || true`,
         'SA_COUNT=$(ls -1 /etc/rspamd/local.d/sa-migrated/*.cf 2>/dev/null | wc -l || echo 0)',
         'if [ "$SA_COUNT" -gt 0 ]; then',
         '  printf \'ruleset = "/etc/rspamd/local.d/sa-migrated/";\\nalpha = 0.5;\\n\' > /etc/rspamd/local.d/spamassassin.conf',

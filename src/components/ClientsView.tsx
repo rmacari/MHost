@@ -24,10 +24,9 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
   const [initialDomain, setInitialDomain] = useState("");
   const [accountRole, setAccountRole] = useState<"client" | "reseller">("client");
   const [resellerOwner, setResellerOwner] = useState("");
-  const [packageName, setPackageName] = useState(
-    data.packages[0]?.name || ""
-  );
-  const effectivePkg = packageName && data.packages.some((p) => p.name === packageName) ? packageName : (data.packages[0]?.name || "");
+  const defaultPkgName = data.packages.find((p) => p.isDefault)?.name || data.packages[0]?.name || "";
+  const [packageName, setPackageName] = useState(defaultPkgName);
+  const effectivePkg = packageName && data.packages.some((p) => p.name === packageName) ? packageName : defaultPkgName;
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ username: string; role: string; webDomains: number; databases: number } | null>(null);
   const [confirmText, setConfirmText] = useState("");
