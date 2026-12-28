@@ -15,7 +15,6 @@ import {
   Search,
   Server,
   ShieldCheck,
-  Terminal,
   UserCog,
   Users,
   X,
@@ -54,7 +53,6 @@ type ViewId =
   | "profile"
   | "docs"
   | "migrate"
-  | "bootstrap"
   | "workspace";
 
 interface Props {
@@ -202,7 +200,6 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
           { id: "profile", label: "Perfil & Notificações", icon: <UserCog className="h-4 w-4" /> },
           { id: "migrate", label: "Migração", icon: <ArrowRightLeft className="h-4 w-4" /> },
           { id: "docs", label: "Documentação", icon: <BookOpen className="h-4 w-4" /> },
-          { id: "bootstrap", label: "Novo VPS (Bootstrap)", icon: <Terminal className="h-4 w-4" /> },
         ]
       : [
           { id: "cloudflare", label: "DNS & Zonas", icon: <Cloud className="h-4 w-4" /> },
@@ -224,7 +221,6 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
     profile: "Perfil, Sub-Admins & Notificações",
     docs: "Documentação do MHost",
     migrate: "Migração de Servidor → MHost",
-    bootstrap: "Provisionar Novo VPS (MHost)",
     workspace: selectedDomain?.domain ?? "Domínio",
   };
 
@@ -423,13 +419,6 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
         {overview && view === "profile" && <ProfileAndNotificationsView effectiveRole={effectiveRole} onProfileChanged={reload} />}
         {overview && view === "docs" && <DocsView />}
         {overview && view === "migrate" && <UniversalMigratorView data={overview} onDone={reload} />}
-        {overview && view === "bootstrap" && (
-          <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-3">
-            <h2 className="text-base font-semibold text-slate-900">Provisionar novo VPS Ubuntu 24.04 LTS (MHost)</h2>
-            <p className="text-sm text-slate-500">Prepare um novo servidor Linux limpo com Nginx + Apache + PHP-FPM + MariaDB + E-mail + Fail2ban pronto para o MHost. O instalador é interativo e perguntará hostname, e-mail, usuário e senha:</p>
-            <pre className="rounded-xl bg-slate-900 text-slate-100 p-4 font-mono text-xs overflow-x-auto">{`curl -fsSL https://raw.githubusercontent.com/rmacari/MHost/main/install.sh | sudo bash`}</pre>
-          </div>
-        )}
         </div>
       </main>
       <MHostFooter />
