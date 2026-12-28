@@ -139,14 +139,31 @@ export async function POST(req: Request) {
           return NextResponse.json({ ok: false, error: "Revendas só podem atribuir os seus próprios planos. Crie um plano próprio primeiro." }, { status: 403 });
         }
       }
-      const createCmd = `${cmd}v-add-user ${newUser} ${newPass} ${safeToken(p.email, "E-mail")} ${chosenPkg}`;
-      const res = await runOnHost(createCmd, 30000);
+      const initialDom = (p.initialDomain || "").trim().toLowerCase();
+      if (initialDom) {
+        const domErr = isReservedOrInvalidDomain(initialDom);
+        if (domErr) return NextResponse.json({ ok: false, error: domErr }, { status: 400 });
+        if (ctx.effectiveRole !== "admin") {
+          const check = await verifyDomainOwnership({ owner: newUser, effectiveUser: ctx.effective, domain: initialDom });
+          if (!check.verified) {
+            return NextResponse.json(
+              { ok: false, verificationRequired: true, verifyHost: check.verifyHost, verifyValue: check.verifyValue, serverIp: check.serverIp, error: check.reason },
+              { status: 403 },
+            );
+          }
+        }
+      }
+      const addDomPart = initialDom ? ` && v-add-web-domain ${newUser} ${safeToken(initialDom, "Domínio inicial")}` : "";
+      const createCmd = `${cmd}v-add-user ${newUser} ${newPass} ${safeToken(p.email, "E-mail")} ${chosenPkg}${addDomPart}`;
+      const res = await runOnHost(createCmd, 35000);
       if (res.exitCode === 0) {
         await registerPanelAccount({ username: newUser, password: newPass, role: newRole, resellerOwner });
       }
       return NextResponse.json({
         ok: res.exitCode === 0,
-        message: res.exitCode === 0 ? `${newRole === "reseller" ? "Revenda" : "Cliente"} ${newUser} criado com acesso ao painel.` : res.stderr.trim() || res.stdout.trim() || "Erro ao criar conta.",
+        message: res.exitCode === 0
+          ? `${newRole === "reseller" ? "Revenda" : "Cliente"} ${newUser}${initialDom ? ` + domínio ${initialDom}` : ""} criado com sucesso.`
+          : res.stderr.trim() || res.stdout.trim() || "Erro ao criar conta.",
       });
     } else if (body.action === "suspend-client") {
       const u = safeToken(p.username, "Usuário");
@@ -256,8 +273,8 @@ export async function POST(req: Request) {
         }
       }
       const php = safeToken(p.phpVersion || "8.3", "PHP").replace(".", "_");
-      if (ctx.effectiveRole === "client") {
-        // Cliente nunca pode alterar o próprio plano (evita escalada de cota)
+      if (ctx.effectiveRole === "client" || (ctx.effectiveRole === "reseller" && owner === ctx.effective)) {
+        // Cliente (ou revenda adicionando domínio na própria conta) mantém o plano atual da conta
         cmd += `v-add-web-domain ${owner} ${domain} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
       } else {
         const pkg = safeToken((p.packageName || "").trim(), "Plano de hospedagem");

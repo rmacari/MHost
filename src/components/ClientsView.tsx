@@ -21,11 +21,13 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [initialDomain, setInitialDomain] = useState("");
   const [accountRole, setAccountRole] = useState<"client" | "reseller">("client");
   const [resellerOwner, setResellerOwner] = useState("");
   const [packageName, setPackageName] = useState(
-    data.packages[0]?.name || "default"
+    data.packages[0]?.name || ""
   );
+  const effectivePkg = packageName && data.packages.some((p) => p.name === packageName) ? packageName : (data.packages[0]?.name || "");
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ username: string; role: string; webDomains: number; databases: number } | null>(null);
   const [confirmText, setConfirmText] = useState("");
@@ -34,18 +36,20 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!username.trim() || !email.trim() || !password) return;
+    if (!username.trim() || !email.trim() || !password || !effectivePkg) return;
     await onAction("create-client", {
       username: username.trim().toLowerCase(),
       email: email.trim().toLowerCase(),
       password,
-      packageName,
+      packageName: effectivePkg,
+      initialDomain: initialDomain.trim().toLowerCase(),
       role: effectiveRole === "admin" ? accountRole : "client",
       resellerOwner: effectiveRole === "admin" && accountRole === "client" ? resellerOwner : "",
     });
     setUsername("");
     setEmail("");
     setPassword("");
+    setInitialDomain("");
   }
 
   return (
@@ -55,7 +59,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
         className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6"
       >
         <h2 className="text-base font-semibold text-slate-900">
-          Novo cliente / conta de revenda
+          {effectiveRole === "reseller" ? "Novo cliente" : "Novo cliente / conta de revenda"}
         </h2>
         <p className="text-sm text-slate-500 mt-0.5">
           Cada cliente recebe um ambiente isolado com seus próprios domínios, e-mails, bancos e cota.
@@ -64,13 +68,18 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
           <label className="block space-y-1"><span className="text-slate-500 font-medium">Usuário da conta</span><input name="new-client-user" autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="ex: empresa1" required className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-teal-600" /></label>
           <label className="block space-y-1"><span className="text-slate-500 font-medium">E-mail de contato</span><input name="new-client-email" autoComplete="off" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="contato@cliente.com.br" required className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-teal-600" /></label>
           <label className="block space-y-1"><span className="text-slate-500 font-medium">Senha da conta</span><input name="new-client-pass" autoComplete="new-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Senha forte" required className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-teal-600" /></label>
-          {effectiveRole === "admin" && (
+          {effectiveRole === "admin" ? (
             <label className="block space-y-1">
               <span className="text-slate-500 font-medium">Perfil de acesso</span>
               <select value={accountRole} onChange={(e) => setAccountRole(e.target.value as "client" | "reseller")} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white">
                 <option value="client">Cliente</option>
                 <option value="reseller">Revenda (Sub-root)</option>
               </select>
+            </label>
+          ) : (
+            <label className="block space-y-1">
+              <span className="text-slate-500 font-medium">Domínio inicial (opcional)</span>
+              <input name="new-client-dom" autoComplete="off" value={initialDomain} onChange={(e) => setInitialDomain(e.target.value)} placeholder="cliente.com.br" className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-mono outline-none focus:border-teal-600" />
             </label>
           )}
           <label className="block space-y-1">
@@ -79,18 +88,20 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
               <button type="button" onClick={() => setPlanModalOpen(true)} className="text-[11px] font-semibold text-teal-600 hover:underline">+ Novo</button>
             </div>
             <select
-              value={packageName}
+              value={effectivePkg}
+              required
               onChange={(e) => {
                 if (e.target.value === "__new_plan__") { setPlanModalOpen(true); return; }
                 setPackageName(e.target.value);
               }}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm bg-white"
             >
+              {data.packages.length === 0 && <option value="">Crie um plano (+ Novo)</option>}
               {data.packages.map((pkg) => (<option key={pkg.name} value={pkg.name}>{pkg.name}</option>))}
               <option value="__new_plan__">+ Criar novo plano...</option>
             </select>
           </label>
-          <button type="submit" disabled={busy} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-sm font-medium h-[38px] disabled:opacity-50"><Plus className="h-4 w-4" />{accountRole === "reseller" && effectiveRole === "admin" ? "Criar revenda" : "Criar cliente"}</button>
+          <button type="submit" disabled={busy || !effectivePkg} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-sm font-medium h-[38px] disabled:opacity-50"><Plus className="h-4 w-4" />{accountRole === "reseller" && effectiveRole === "admin" ? "Criar revenda" : "Criar cliente"}</button>
         </div>
         {effectiveRole === "admin" && accountRole === "client" && resellers.length > 0 && (
           <div className="mt-3 max-w-xs text-xs">
@@ -108,6 +119,8 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {data.clients.map((client) => {
           const isAdmin = client.username === "mhostadmin" || client.username === "admin";
+          const isSelf = effectiveRole === "reseller" && client.username === data.hostingUser;
+          const canMutate = !isAdmin && !isSelf;
           return (
             <div
               key={client.username}
@@ -187,14 +200,16 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
               </div>
 
               <div className="space-y-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onImpersonate(client.username)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2 text-xs font-semibold disabled:opacity-50"
-                >
-                  <LogIn className="h-3.5 w-3.5" />{t("clients.accessAccount")}
-                </button>
+                {!isSelf && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onImpersonate(client.username)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2 text-xs font-semibold disabled:opacity-50"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />{t("clients.accessAccount")}
+                  </button>
+                )}
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
@@ -211,7 +226,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                   >
                     <HardDrive className="h-3 w-3 text-slate-500" />{t("clients.backup")}
                   </button>
-                  {!isAdmin && (
+                  {canMutate && (
                     <button
                       type="button"
                       disabled={busy}
@@ -234,7 +249,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                       )}
                     </button>
                   )}
-                  {!isAdmin && (
+                  {canMutate && (
                     <button
                       type="button"
                       disabled={busy}

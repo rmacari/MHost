@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Globe, Lock, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowRight, Globe, Lock, LogIn, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
@@ -14,6 +14,7 @@ interface Props {
   searchQuery: string;
   onClearFilter: () => void;
   onOpenDomain: (item: DomainItem) => void;
+  onImpersonate?: (username: string) => Promise<void>;
   onAction: (action: string, payload: Record<string, string>) => Promise<void>;
   onActionResult?: (action: string, payload: Record<string, string>) => Promise<Record<string, unknown>>;
   busy: boolean;
@@ -26,6 +27,7 @@ export function DomainsView({
   searchQuery,
   onClearFilter,
   onOpenDomain,
+  onImpersonate,
   onAction,
   onActionResult,
   busy,
@@ -34,6 +36,8 @@ export function DomainsView({
   const isClient = effectiveRole === "client";
   const [domain, setDomain] = useState("");
   const [owner, setOwner] = useState(clientFilter || data.hostingUser || "mhostadmin");
+  const isResellerSelf = effectiveRole === "reseller" && owner === data.hostingUser;
+  const needsPackage = !isClient && !isResellerSelf;
   const [packageName, setPackageName] = useState(
     data.packages.find((p) => p.name !== "system")?.name || data.packages[0]?.name || ""
   );
@@ -54,19 +58,19 @@ export function DomainsView({
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!domain.trim()) return;
-    if (!isClient && !packageName) return;
+    if (needsPackage && !packageName) return;
     setVerifyInfo(null);
     const cleanDom = domain.trim().toLowerCase();
     const res = onActionResult
       ? await onActionResult("create-site", {
           owner: isClient ? (data.hostingUser || owner) : owner,
-          packageName: isClient ? "" : packageName,
+          packageName: needsPackage ? packageName : "",
           domain: cleanDom,
           phpVersion: data.system.defaultPhp || "8.3",
         })
       : (await onAction("create-site", {
           owner: isClient ? (data.hostingUser || owner) : owner,
-          packageName: isClient ? "" : packageName,
+          packageName: needsPackage ? packageName : "",
           domain: cleanDom,
           phpVersion: data.system.defaultPhp || "8.3",
         }), undefined);
@@ -112,7 +116,7 @@ export function DomainsView({
             </label>
           )}
 
-          {!isClient && (
+          {needsPackage && (
             <label className="block space-y-1">
               <div className="flex items-center justify-between">
                 <span className="text-slate-500 font-medium">Plano de hospedagem *</span>
@@ -143,7 +147,7 @@ export function DomainsView({
             <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="meudominio.com.br" required className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-teal-600" />
           </label>
 
-          <button type="submit" disabled={busy || (!isClient && !packageName)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-5 py-2 text-sm font-medium h-[38px] disabled:opacity-50">
+          <button type="submit" disabled={busy || (needsPackage && !packageName)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-5 py-2 text-sm font-medium h-[38px] disabled:opacity-50">
             <Plus className="h-4 w-4" />{isClient ? t("domains.addBtnClient") : t("domains.addBtnAdmin")}
           </button>
         </div>
@@ -208,6 +212,19 @@ export function DomainsView({
                 {site.suspended ? t("common.suspended") : t("common.active")}
               </span>
               <div className="flex items-center gap-2">
+                {onImpersonate && !isClient && site.owner !== data.hostingUser && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onImpersonate(site.owner);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-100 disabled:opacity-50"
+                  >
+                    <LogIn className="h-3 w-3" />Acessar conta
+                  </button>
+                )}
                 {site.domain.toLowerCase() !== panelHost && (
                   <button
                     type="button"
@@ -278,6 +295,7 @@ export function DomainsView({
           packages={data.packages}
           busy={busy}
           onClose={() => setClientModalOpen(false)}
+          onOpenNewPlan={() => setPlanModalOpen(true)}
           onSave={(payload) => onAction("create-client", payload)}
           onCreated={(u) => setOwner(u)}
         />

@@ -80,22 +80,24 @@ interface ClientModalProps {
   busy: boolean;
   onClose: () => void;
   onSave: (payload: Record<string, string>) => Promise<void>;
+  onOpenNewPlan?: () => void;
   onCreated?: (username: string) => void;
 }
 
-export function QuickClientModal({ open, packages, busy, onClose, onSave, onCreated }: ClientModalProps) {
+export function QuickClientModal({ open, packages, busy, onClose, onSave, onOpenNewPlan, onCreated }: ClientModalProps) {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [packageName, setPackageName] = useState(packages[0]?.name || "default");
+  const [packageName, setPackageName] = useState(packages[0]?.name || "");
+  const effectivePkg = packageName && packages.some((p) => p.name === packageName) ? packageName : (packages[0]?.name || "");
 
   if (!open) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!username.trim() || !email.trim() || !password) return;
+    if (!username.trim() || !email.trim() || !password || !effectivePkg) return;
     const clean = username.trim().toLowerCase();
-    await onSave({ username: clean, email: email.trim().toLowerCase(), password, packageName });
+    await onSave({ username: clean, email: email.trim().toLowerCase(), password, packageName: effectivePkg });
     onCreated?.(clean);
     setUsername("");
     setEmail("");
@@ -117,11 +119,31 @@ export function QuickClientModal({ open, packages, busy, onClose, onSave, onCrea
           <label className="block space-y-1"><span className="text-slate-500 font-medium">Usuário da conta</span><input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="ex: empresa1" required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
           <label className="block space-y-1"><span className="text-slate-500 font-medium">E-mail de contato</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="contato@cliente.com.br" required className="w-full rounded-xl border border-slate-200 px-3 py-2" /></label>
           <label className="block space-y-1"><span className="text-slate-500 font-medium">Senha da conta</span><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Senha forte" required className="w-full rounded-xl border border-slate-200 px-3 py-2" /></label>
-          <label className="block space-y-1"><span className="text-slate-500 font-medium">Plano inicial</span><select value={packageName} onChange={(e) => setPackageName(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white">{packages.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}</select></label>
+          <label className="block space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500 font-medium">Plano inicial</span>
+              {onOpenNewPlan && (
+                <button type="button" onClick={onOpenNewPlan} className="text-[11px] font-semibold text-teal-600 hover:underline">+ Novo plano</button>
+              )}
+            </div>
+            <select
+              value={effectivePkg}
+              onChange={(e) => {
+                if (e.target.value === "__new_plan__" && onOpenNewPlan) { onOpenNewPlan(); return; }
+                setPackageName(e.target.value);
+              }}
+              required
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white"
+            >
+              {packages.length === 0 && <option value="">Nenhum plano criado — clique em + Novo plano</option>}
+              {packages.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+              {onOpenNewPlan && <option value="__new_plan__">+ Criar novo plano...</option>}
+            </select>
+          </label>
         </div>
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600">Cancelar</button>
-          <button type="submit" disabled={busy} className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-medium disabled:opacity-50">Salvar e selecionar cliente</button>
+          <button type="submit" disabled={busy || !effectivePkg} className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-medium disabled:opacity-50">Salvar e selecionar cliente</button>
         </div>
       </form>
     </div>

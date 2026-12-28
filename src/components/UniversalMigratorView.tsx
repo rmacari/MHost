@@ -187,7 +187,10 @@ export function UniversalMigratorView({ data, onDone }: Props) {
         setSshUser(targetSshUser);
         setPort(String(targetPort));
         setInventory(j.inventory);
-        setSelected((j.inventory.sites ?? []).slice(0, 1).map((s: { domain: string }) => s.domain));
+        const existingSet = new Set(data.sites.map((s) => s.domain.toLowerCase()));
+        const pendingFirst = (j.inventory.sites ?? []).filter((s: { domain: string }) => !existingSet.has(s.domain.toLowerCase()));
+        const initialPick = pendingFirst.length > 0 ? pendingFirst.slice(0, 1) : (j.inventory.sites ?? []).slice(0, 1);
+        setSelected(initialPick.map((s: { domain: string }) => s.domain));
         setStep(2);
         await loadSavedProfile();
       }
@@ -391,6 +394,9 @@ export function UniversalMigratorView({ data, onDone }: Props) {
           </div>
 
           {(() => {
+            const existingSet = new Set(data.sites.map((s) => s.domain.toLowerCase()));
+            const pendingSites = inventory.sites.filter((s) => !existingSet.has(s.domain.toLowerCase()));
+            const alreadyMigratedCount = inventory.sites.length - pendingSites.length;
             const selDbs = inventory.databases.filter((d) => selected.includes(d.domain)).length;
             const selMails = inventory.mails.filter((m) => selected.includes(m.domain)).length;
             return (
@@ -399,10 +405,16 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                   <div className="space-y-0.5">
                     <div className="text-slate-900 font-semibold">
                       Será migrado agora: <span className="text-teal-600">{selected.length} de {inventory.sites.length} site(s)</span> · {selDbs} banco(s) · {selMails} e-mail(s)
+                      {alreadyMigratedCount > 0 && <span className="ml-2 rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-semibold">✓ {alreadyMigratedCount} já migrado(s)</span>}
                     </div>
-                    <p className="text-[11px] text-slate-500">Apenas os domínios marcados abaixo serão copiados nesta execução.</p>
+                    <p className="text-[11px] text-slate-500">Apenas os domínios marcados abaixo serão copiados nesta execução (você pode re-marcar sites já migrados para re-sincronizar).</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {alreadyMigratedCount > 0 && pendingSites.length > 0 && (
+                      <button type="button" onClick={() => setSelected(pendingSites.map((s) => s.domain))} className="rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 font-semibold text-teal-700 hover:bg-teal-100">
+                        Selecionar pendentes ({pendingSites.length})
+                      </button>
+                    )}
                     <button type="button" onClick={() => setSelected(inventory.sites.map((s) => s.domain))} className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100">
                       Selecionar todos ({inventory.sites.length})
                     </button>
@@ -467,14 +479,18 @@ export function UniversalMigratorView({ data, onDone }: Props) {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-80 overflow-y-auto">
             {inventory.sites.map((s) => {
+              const alreadyHere = data.sites.some((ex) => ex.domain.toLowerCase() === s.domain.toLowerCase());
               const dbCount = inventory.databases.filter((d) => d.domain === s.domain).length;
               const mailCount = inventory.mails.filter((m) => m.domain === s.domain).length;
               const active = selected.includes(s.domain);
               return (
-                <label key={s.domain} className={`cursor-pointer rounded-xl border p-3.5 space-y-1 text-xs ${active ? "border-2 border-teal-500 bg-teal-600/15" : "border-slate-200"}`}>
+                <label key={s.domain} className={`cursor-pointer rounded-xl border p-3.5 space-y-1 text-xs ${active ? "border-2 border-teal-500 bg-teal-600/15" : alreadyHere ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200"}`}>
                   <div className="flex items-center justify-between gap-2 font-mono font-semibold">
                     <span className="flex items-center gap-2 truncate"><input type="checkbox" checked={active} onChange={() => toggle(s.domain)} className="accent-teal-600" /><span className="truncate">{s.domain}</span></span>
-                    <span className="text-teal-600 shrink-0">PHP {s.phpVersion}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {alreadyHere && <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 font-sans text-[10px] font-semibold">✓ Já migrado</span>}
+                      <span className="text-teal-600">PHP {s.phpVersion}</span>
+                    </div>
                   </div>
                   {(s.accountUser || s.planName) && (
                     <div className="text-[11px] text-slate-600 pl-5 truncate">

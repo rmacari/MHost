@@ -417,7 +417,7 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
             busy={busy}
           />
         )}
-        {overview && view === "domains" && <DomainsView data={overview} effectiveRole={effectiveRole} clientFilter={clientFilter} searchQuery={searchQuery} onClearFilter={() => { setClientFilter(""); setSearchQuery(""); }} onOpenDomain={openDomain} onAction={runAction} onActionResult={runActionResult} busy={busy} />}
+        {overview && view === "domains" && <DomainsView data={overview} effectiveRole={effectiveRole} clientFilter={clientFilter} searchQuery={searchQuery} onClearFilter={() => { setClientFilter(""); setSearchQuery(""); }} onOpenDomain={openDomain} onImpersonate={(u) => handleImpersonate("enter", u)} onAction={runAction} onActionResult={runActionResult} busy={busy} />}
         {overview && view === "workspace" && selectedDomain && <DomainWorkspace domain={selectedDomain} data={overview} effectiveRole={effectiveRole} onBack={() => setView("domains")} onAction={runAction} onReload={reload} busy={busy} />}
         {overview && view === "plans" && <PlansView data={overview} onAction={runAction} busy={busy} />}
         {overview && view === "cloudflare" && (

@@ -9,7 +9,7 @@ import { getDecryptedMigrationSecret } from "@/lib/migrator-profiles";
 import { safeToken } from "@/lib/panel/local-hestia";
 import { ensureMigrationPublicKey } from "@/lib/panel/migrator-key";
 import { savePackage } from "@/lib/panel/server-actions";
-import { registerPanelAccount } from "@/lib/rbac";
+import { registerPanelAccount, setPackageOwner } from "@/lib/rbac";
 
 function jobDir() {
   const dir = path.join(process.cwd(), "data", "migrations");
@@ -129,6 +129,7 @@ export async function POST(req: Request) {
           diskQuotaMb: pl.diskQuotaMb || "unlimited",
           bandwidthMb: pl.bandwidthMb || "unlimited",
         });
+        await setPackageOwner(pName, pl.ownerReseller ? safeToken(pl.ownerReseller, "Revenda") : "admin");
         lines.push(`echo ">>> Plano recriado/verificado: ${pName} (Disco: ${pl.diskQuotaMb} MB)"`);
       }
     }
