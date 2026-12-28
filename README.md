@@ -9,40 +9,88 @@
 - **Hierarquia real em 3 níveis (RBAC no backend):**
   - **Root (Admin Total):** gestão completa do servidor, Sub-Admins, firewall, PHP, atualizações de segurança LTS, logs globais e migrações.
   - **Revenda (Sub-root):** cria e gerencia seus próprios clientes, planos e domínios.
-  - **Cliente:** controle completo dos seus sites, e-mails, bancos, DNS, Laravel, Node.js, Docker e logs do domínio.
+  - **Cliente:** controle completo dos seus sites, arquivos, e-mails, bancos, FTP, cron jobs, backups, DNS, Laravel, Node.js, Docker e logs.
   - **Acesso em 1 clique (Impersonation):** Root acessa qualquer Revenda ou Cliente e Revendas acessam seus Clientes com pilha de retorno (`Root → Revenda → Cliente`).
-- **Planos & Cotas escaláveis:** criação/edição/remoção em GB ou MB, busca e alternância Cards/Lista, além de modais inline `+ Novo`.
-- **DNS & Zonas Unificado:**
-  - **Conta Cloudflare por usuário** (AES-256-GCM) com gestão de registros, Purge Cache, Modo Dev, Under Attack e botão *Apontar para este servidor*.
-  - **DNS Local (BIND9)** sob demanda (instalação global restrita ao Root).
-- **E-mail, Webmail & Anti-Spam:**
-  - **Webmail (Roundcube)** por caixa, **Autoconfig Apple (`.mobileconfig`)** e instruções IMAP/SMTP.
-  - **Anti-Spam Global (Rspamd + Redis Bayes + ClamAV)** com limiares editáveis, Blacklist/Whitelist e auto-atualização.
-- **Apps Modernos:** módulo **Laravel** (`/public`, Artisan 1-clique, `.env` com backup), **Node.js (PM2)**, **Docker** e **phpMyAdmin**.
-- **Segurança Hardened:**
-  - Whitelist de IP anti-bloqueio, 4 perfis rápidos de Firewall + **Modo Sob Ataque integrado à Cloudflare**;
-  - Rate-limiting contra brute-force no login, cookies `HttpOnly` assinados, senhas com `scrypt`, tokens criptografados com **AES-256-GCM**, headers HSTS/X-Frame-Options/nosniff;
-  - **Logs & Auditoria** imutáveis por perfil e logs de serviços ao vivo.
-- **Notificações Multi-Canal:** Sino + Web Notifications no navegador, **E-mail via SMTP Autenticado (`nodemailer` + SSL/TLS)** e **WhatsApp (Orkesio / UAZAPI padrão, Evolution API ou Webhook)**.
-- **Migração Universal com Autodetecção:** detecta automaticamente **Plesk**, **cPanel / WHM**, **DirectAdmin**, **CyberPanel**, painéis Linux e **Linux sem painel (Nginx/Apache)**, migrando planos, revendas, clientes, arquivos, bancos, e-mails e regras Rspamd — com **Cutover Seguro de DNS na Cloudflare** após confirmação explícita.
+- **Suíte Completa de Webhosting no Domínio:**
+  - **Gerenciador de Arquivos** (navegar, editar, criar pasta/arquivo, upload até 50 MB, extrair `.zip`, apagar);
+  - **E-mails** (Webmail Roundcube, Autoconfig Apple `.mobileconfig`, IMAP/SMTP, senha, cota, encaminhamento);
+  - **Bancos MariaDB & phpMyAdmin** (criar, alterar senha, exportar `.sql`, importar `.sql`, apagar);
+  - **FTP & Conexão**, **Tarefas Agendadas (Cron)** e **Backups & Restauração**.
+- **DNS & Zonas Unificado:** Conta Cloudflare (AES-256-GCM) + DNS Local (BIND9) sob demanda.
+- **Segurança Hardened:** Whitelist anti-bloqueio, 4 perfis de Firewall + **Modo Sob Ataque integrado à Cloudflare**, Anti-Spam Global (**Rspamd + Redis Bayes + ClamAV**), Rate-Limit contra brute-force, HSTS, `X-Frame-Options: DENY` e **Logs & Auditoria**.
+- **Notificações Multi-Canal:** Navegador + Sino, **SMTP Autenticado (`nodemailer` + SSL/TLS)** e **WhatsApp (Orkesio / UAZAPI padrão, Evolution API ou Webhook)**.
+- **Migração Universal com Autodetecção:** Plesk, cPanel/WHM, DirectAdmin, CyberPanel, painéis Linux e Linux sem painel — migrando planos, revendas, clientes, arquivos, bancos, e-mails e regras Rspamd, com **Cutover Seguro de DNS na Cloudflare**.
 
 ---
 
 ## Requisitos
 
-- **Servidor:** Ubuntu 24.04 LTS (64-bit)
-- **Runtime:** Node.js 22+ e `pnpm`
-- **Motor Linux:** Nginx + Apache2 + PHP-FPM + MariaDB + Exim4 + Dovecot + Rspamd + Fail2ban (via base open-source HestiaCP)
+- **Sistema Operacional:** Ubuntu 24.04 LTS (64-bit) limpo
+- **Hardware mínimo recomendado:** 2 vCPUs · 4 GB RAM · 40 GB SSD/NVMe
+- **DNS:** Um registro `A` apontando `painel.seudominio.com` para o IP do VPS (para emissão automática do SSL Let's Encrypt)
 
-## Instalação Rápida (Desenvolvimento / VPS)
+---
+
+## 1. Instalação Automática em VPS (1 comando — Recomendado)
+
+Conecte-se como `root` no seu VPS Ubuntu 24.04 LTS limpo e execute:
 
 ```bash
-cp .env.example .env.local
-# Edite .env.local com suas credenciais iniciais
-pnpm install
-pnpm build
-pnpm start
+curl -fsSL https://raw.githubusercontent.com/rmacari/MHost/main/install.sh | sudo bash -s -- \
+  --hostname painel.seudominio.com \
+  --email admin@seudominio.com \
+  --user admin
 ```
+
+O instalador configura automaticamente:
+1. **Motor Linux completo:** Nginx + Apache2 + PHP-FPM + MariaDB + Exim4 + Dovecot + Rspamd + ClamAV + Fail2ban + Roundcube + phpMyAdmin;
+2. **Node.js 22 LTS + pnpm** e clone do MHost em `/opt/mhost` (já pronto para atualizações em 1 clique pelo painel);
+3. **Credenciais seguras** geradas aleatoriamente em `/opt/mhost/.env.local` (`chmod 600`);
+4. **Serviço `systemd`** (`mhost.service` na porta interna `127.0.0.1:3000`);
+5. **Proxy reverso Nginx + SSL Let's Encrypt**, com `/phpmyadmin/` e `/webmail/` ativos.
+
+---
+
+## 2. Instalação Manual em VPS (Passo a Passo)
+
+Caso já possua o motor Linux instalado no VPS:
+
+```bash
+git clone https://github.com/rmacari/MHost.git /opt/mhost
+cd /opt/mhost
+cp .env.example .env.local
+chmod 600 .env.local
+# Edite .env.local definindo MHOST_ADMIN_USER, MHOST_ADMIN_PASS e MHOST_SESSION_SECRET
+
+pnpm install --no-frozen-lockfile --ignore-scripts
+./node_modules/.bin/next build
+```
+
+Crie o serviço `/etc/systemd/system/mhost.service` apontando `ExecStart=/opt/mhost/node_modules/.bin/next start -H 127.0.0.1 -p 3000` (veja o modelo completo dentro do [install.sh](./install.sh)), ative com `systemctl enable --now mhost.service` e aponte o Nginx HTTPS do seu domínio para `http://127.0.0.1:3000`.
+
+---
+
+## 3. Atualização do MHost
+
+- **Pelo painel (1 clique):** acesse **Serviços & PHP → Central de Atualizações → Atualizar MHost**.
+- **Via SSH:**
+  ```bash
+  cd /opt/mhost && git pull --ff-only && pnpm install --no-frozen-lockfile --ignore-scripts && ./node_modules/.bin/next build && systemctl restart mhost.service
+  ```
+
+---
+
+## 4. Desenvolvimento Local
+
+```bash
+git clone https://github.com/rmacari/MHost.git
+cd MHost
+cp .env.example .env.local
+pnpm install
+pnpm dev
+```
+
+Acesse `http://localhost:3000`.
 
 ---
 
@@ -50,4 +98,4 @@ pnpm start
 
 - **Autor:** [Ricardo Macari](https://macari.com.br)
 - **Base / Motor Open-Source:** Baseado no fork open-source **[HestiaCP](https://github.com/hestiacp/hestiacp)** (GPL-3.0).
-- **Licença:** Este projeto é software livre licenciado sob a **GNU General Public License v3.0 (GPL-3.0)** — veja o arquivo [LICENSE](./LICENSE) para detalhes.
+- **Licença:** Software livre licenciado sob a **GNU General Public License v3.0 (GPL-3.0)** — veja [LICENSE](./LICENSE).

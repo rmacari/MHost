@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# MHost — Instalador Oficial 1-Comando para Ubuntu 24.04 LTS (GPL-3.0)
+# Repositório: https://github.com/rmacari/MHost
+
+MHOST_HOSTNAME=""
+MHOST_EMAIL=""
+MHOST_USER="admin"
+MHOST_REPO="https://github.com/rmacari/MHost.git"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --hostname) MHOST_HOSTNAME="${2:-}"; shift 2 ;;
+    --email)    MHOST_EMAIL="${2:-}"; shift 2 ;;
+    --user)     MHOST_USER="${2:-admin}"; shift 2 ;;
+    *) echo "Parâmetro desconhecido: $1"; exit 1 ;;
+  esac
+done
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "Erro: execute como root (sudo bash)." >&2
+  exit 1
+fi
+
+if [[ -z "$MHOST_HOSTNAME" || -z "$MHOST_EMAIL" ]]; then
+  echo "Uso: curl -fsSL https://raw.githubusercontent.com/rmacari/MHost/main/install.sh | sudo bash -s -- --hostname painel.seudominio.com --email admin@seudominio.com" >&2
+  exit 1
+fi
+
+echo ">>> [1/6] Atualizando pacotes base e instalando pré-requisitos..."
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq curl git ca-certificates gnupg sshpass unzip openssl
+
+if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | tr -d 'v' | cut -d. -f1)" -lt 22 ]]; then
+  echo ">>> [2/6] Instalando Node.js 22 LTS e pnpm..."
+  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  apt-get install -y -qq nodejs
+fi
+npm install -g pnpm >/dev/null 2>&1
+
+if [[ ! -d /usr/local/hestia ]]; then
+  echo ">>> [3/6] Instalando motor Linux de hospedagem (Nginx + Apache + PHP-FPM + MariaDB + Mail + Rspamd + ClamAV + Fail2ban)..."
+  ENGINE_PASS="$(openssl rand -base64 16 | tr -dc 'A-Za-z0-9' | head -c 16)"
+  curl -fsSL https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install.sh -o /tmp/hst-install.sh
+  bash /tmp/hst-install.sh \
+    --apache yes --phpfpm yes --multiphp no --vsftpd yes --proftpd no \
+    --named no --mysql yes --postgresql no --exim yes --dovecot yes \
+    --sieve yes --clamav yes --spamassassin no --iptables yes --fail2ban yes \
+    --quota no --api yes --interactive no --force \
+    --hostname "$MHOST_HOSTNAME" --email "$MHOST_EMAIL" \
+    --username mhostadmin --password "$ENGINE_PASS"
+  rm -f /tmp/hst-install.sh
+fi
+
+echo ">>> [4/6] Clonando e compilando MHost em /opt/mhost..."
+if [[ ! -d /opt/mhost/.git ]]; then
+  rm -rf /opt/mhost
+  git clone --branch main "$MHOST_REPO" /opt/mhost
+fi
+cd /opt/mhost
+
+MHOST_PASS="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 16)"
+MHOST_SECRET="$(openssl rand -hex 32)"
+
+if [[ ! -f /opt/mhost/.env.local ]]; then
+  cat > /opt/mhost/.env.local <<EOF
+MHOST_ADMIN_USER=${MHOST_USER}
+MHOST_ADMIN_PASS=${MHOST_PASS}
+MHOST_SESSION_SECRET=${MHOST_SECRET}
+EOF
+  chmod 600 /opt/mhost/.env.local
+fi
+
+mkdir -p /opt/mhost/data && chmod 700 /opt/mhost/data
+pnpm install --no-frozen-lockfile --ignore-scripts || true
+./node_modules/.bin/next build
+
+echo ">>> [5/6] Configurando serviço systemd (mhost.service)..."
+cat > /etc/systemd/system/mhost.service <<'EOF'
+[Unit]
+Description=MHost Control Panel
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/mhost
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=127.0.0.1
+ExecStart=/opt/mhost/node_modules/.bin/next start -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=3
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now mhost.service
+
+echo ">>> [6/6] Configurando Proxy Nginx (/phpmyadmin/, /webmail/ e SSL Let's Encrypt)..."
+cat > /usr/local/hestia/data/templates/web/nginx/mhost-proxy.tpl <<'EOF'
+server {
+    listen      %ip%:%proxy_port%;
+    server_name %domain_idn% %alias_idn%;
+    return 301 https://$host$request_uri;
+}
+EOF
+
+cat > /usr/local/hestia/data/templates/web/nginx/mhost-proxy.stpl <<'EOF'
+server {
+    listen      %ip%:%proxy_ssl_port% ssl;
+    server_name %domain_idn% %alias_idn%;
+    ssl_certificate     %ssl_pem%;
+    ssl_certificate_key %ssl_key%;
+
+    include /etc/nginx/conf.d/phpmyadmin.inc*;
+
+    location = /phpmyadmin { return 301 /phpmyadmin/; }
+    location = /webmail    { return 301 /webmail/; }
+
+    location /webmail/ {
+        alias /var/lib/roundcube/public_html/;
+        index index.php;
+        location ~ ^/webmail/(config|temp|logs|SQL|bin|vendor|tests)/ { deny all; return 404; }
+        location ~ ^/webmail/(?<rc_php>.*\.php)$ {
+            alias         /var/lib/roundcube/public_html/$rc_php;
+            include       /etc/nginx/fastcgi_params;
+            fastcgi_index index.php;
+            fastcgi_param SCRIPT_FILENAME $request_filename;
+            fastcgi_pass  unix:/run/php/www.sock;
+        }
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+EOF
+
+/usr/local/hestia/bin/v-add-web-domain mhostadmin "$MHOST_HOSTNAME" 2>/dev/null || true
+/usr/local/hestia/bin/v-add-letsencrypt-domain mhostadmin "$MHOST_HOSTNAME" 2>/dev/null || true
+/usr/local/hestia/bin/v-change-web-domain-proxy-tpl mhostadmin "$MHOST_HOSTNAME" mhost-proxy yes 2>/dev/null || true
+nginx -t && systemctl reload nginx
+
+echo ""
+echo "=========================================================="
+echo "  MHost instalado com sucesso!"
+echo "  URL:     https://${MHOST_HOSTNAME}"
+echo "  Usuário: ${MHOST_USER}"
+echo "  Senha:   (salva em /opt/mhost/.env.local)"
+echo "=========================================================="

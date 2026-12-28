@@ -413,7 +413,7 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
           <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-3">
             <h2 className="text-base font-semibold text-slate-900">Provisionar novo VPS Ubuntu 24.04 LTS (MHost)</h2>
             <p className="text-sm text-slate-500">Prepare um novo servidor Linux limpo com Nginx + Apache + PHP-FPM + MariaDB + E-mail + Fail2ban pronto para o MHost:</p>
-            <pre className="rounded-xl bg-slate-900 text-slate-100 p-4 font-mono text-xs overflow-x-auto">{`curl -fsSL https://get.mhost.dev/install.sh | sudo bash -s -- --hostname seu-vps.dominio.com --email admin@dominio.com`}</pre>
+            <pre className="rounded-xl bg-slate-900 text-slate-100 p-4 font-mono text-xs overflow-x-auto">{`curl -fsSL https://raw.githubusercontent.com/rmacari/MHost/main/install.sh | sudo bash -s -- --hostname painel.seudominio.com --email admin@seudominio.com`}</pre>
           </div>
         )}
         <MHostFooter />
