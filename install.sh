@@ -6,14 +6,18 @@ set -euo pipefail
 
 MHOST_HOSTNAME=""
 MHOST_EMAIL=""
-MHOST_USER="admin"
+MHOST_USER=""
+MHOST_PASS=""
+MHOST_YES="no"
 MHOST_REPO="https://github.com/rmacari/MHost.git"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --hostname) MHOST_HOSTNAME="${2:-}"; shift 2 ;;
     --email)    MHOST_EMAIL="${2:-}"; shift 2 ;;
-    --user)     MHOST_USER="${2:-admin}"; shift 2 ;;
+    --user)     MHOST_USER="${2:-}"; shift 2 ;;
+    --password) MHOST_PASS="${2:-}"; shift 2 ;;
+    --yes|-y)   MHOST_YES="yes"; shift ;;
     *) echo "Parâmetro desconhecido: $1"; exit 1 ;;
   esac
 done
@@ -23,10 +27,60 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
+# Modo interativo (funciona mesmo via curl ... | sudo bash lendo de /dev/tty)
 if [[ -z "$MHOST_HOSTNAME" || -z "$MHOST_EMAIL" ]]; then
-  echo "Uso: curl -fsSL https://raw.githubusercontent.com/rmacari/MHost/main/install.sh | sudo bash -s -- --hostname painel.seudominio.com --email admin@seudominio.com" >&2
-  exit 1
+  if [[ ! -r /dev/tty ]]; then
+    echo "Erro: terminal interativo indisponível. Informe --hostname e --email." >&2
+    exit 1
+  fi
+
+  DEFAULT_HOST="$(hostname -f 2>/dev/null || hostname 2>/dev/null || echo "painel.seudominio.com")"
+  echo ""
+  echo "============================================================"
+  echo "  MHost — Instalador Interativo Oficial (Ubuntu 24.04 LTS)"
+  echo "============================================================"
+  echo ""
+
+  while [[ -z "$MHOST_HOSTNAME" ]]; do
+    read -r -p "Hostname do painel [${DEFAULT_HOST}]: " INPUT_HOST </dev/tty
+    MHOST_HOSTNAME="${INPUT_HOST:-$DEFAULT_HOST}"
+  done
+
+  while [[ -z "$MHOST_EMAIL" || "$MHOST_EMAIL" != *@*.* ]]; do
+    read -r -p "E-mail do administrador (ex: admin@seudominio.com): " MHOST_EMAIL </dev/tty
+    if [[ "$MHOST_EMAIL" != *@*.* ]]; then
+      echo "  -> Informe um e-mail válido."
+    fi
+  done
+
+  if [[ -z "$MHOST_USER" ]]; then
+    read -r -p "Usuário administrador do painel [admin]: " INPUT_USER </dev/tty
+    MHOST_USER="${INPUT_USER:-admin}"
+  fi
+
+  if [[ -z "$MHOST_PASS" ]]; then
+    read -r -s -p "Senha do administrador (deixe vazio para gerar forte automaticamente): " INPUT_PASS </dev/tty
+    echo ""
+    MHOST_PASS="${INPUT_PASS:-}"
+  fi
+
+  if [[ "$MHOST_YES" != "yes" ]]; then
+    echo ""
+    echo "Resumo da instalação:"
+    echo "  Hostname : ${MHOST_HOSTNAME}"
+    echo "  E-mail   : ${MHOST_EMAIL}"
+    echo "  Usuário  : ${MHOST_USER}"
+    echo "  Senha    : ${MHOST_PASS:+(definida por você)}${MHOST_PASS:-(será gerada automaticamente)}"
+    echo ""
+    read -r -p "Confirmar e iniciar instalação agora? [S/n]: " CONFIRM </dev/tty
+    if [[ "${CONFIRM:-S}" =~ ^[Nn]$ ]]; then
+      echo "Instalação cancelada."
+      exit 0
+    fi
+  fi
 fi
+
+MHOST_USER="${MHOST_USER:-admin}"
 
 echo ">>> [1/6] Atualizando pacotes base e instalando pré-requisitos..."
 export DEBIAN_FRONTEND=noninteractive
@@ -61,8 +115,18 @@ if [[ ! -d /opt/mhost/.git ]]; then
 fi
 cd /opt/mhost
 
-MHOST_PASS="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 16)"
+if [[ -z "$MHOST_PASS" ]]; then
+  MHOST_PASS="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 16)"
+fi
 MHOST_SECRET="$(openssl rand -hex 32)"
+
+chmod +x /opt/mhost/scripts/mhost-auto-update.sh 2>/dev/null || true
+cat > /etc/cron.d/mhost-auto-update <<'EOF'
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+0 4 * * * root /opt/mhost/scripts/mhost-auto-update.sh >/dev/null 2>&1
+EOF
+chmod 644 /etc/cron.d/mhost-auto-update
 
 if [[ ! -f /opt/mhost/.env.local ]]; then
   cat > /opt/mhost/.env.local <<EOF

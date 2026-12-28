@@ -10,6 +10,36 @@ const STATUS_FILE = "/tmp/mhost-apt-upgrade.status";
 const LOG_FILE = "/tmp/mhost-apt-upgrade.log";
 const SELF_STATUS_FILE = "/tmp/mhost-self-update.status";
 const SELF_LOG_FILE = "/tmp/mhost-self-update.log";
+const AUTO_STATE_FILE = "/opt/mhost/data/auto-update-state.json";
+const AUTO_CRON_FILE = "/etc/cron.d/mhost-auto-update";
+
+interface AutoUpdateState {
+  enabled: boolean;
+  hour: number;
+  lastCheckAt: string | null;
+  updateAvailable: boolean;
+  localCommit?: string;
+  remoteCommit?: string;
+  lastResult?: string;
+}
+
+function parseAutoState(raw: string): AutoUpdateState {
+  try {
+    const parsed = JSON.parse(raw) as Partial<AutoUpdateState>;
+    const hour = typeof parsed.hour === "number" && Number.isInteger(parsed.hour) && parsed.hour >= 0 && parsed.hour <= 23 ? parsed.hour : 4;
+    return {
+      enabled: Boolean(parsed.enabled),
+      hour,
+      lastCheckAt: typeof parsed.lastCheckAt === "string" ? parsed.lastCheckAt : null,
+      updateAvailable: Boolean(parsed.updateAvailable),
+      localCommit: parsed.localCommit,
+      remoteCommit: parsed.remoteCommit,
+      lastResult: parsed.lastResult,
+    };
+  } catch {
+    return { enabled: false, hour: 4, lastCheckAt: null, updateAvailable: false };
+  }
+}
 
 function getMHostVersion(): string {
   try {
@@ -38,6 +68,7 @@ export async function GET() {
     `echo "===UPG_LOG==="; tail -n 25 ${LOG_FILE} 2>/dev/null || true`,
     `echo "===SELF_STATUS==="; cat ${SELF_STATUS_FILE} 2>/dev/null || echo "idle"`,
     `echo "===SELF_LOG==="; tail -n 25 ${SELF_LOG_FILE} 2>/dev/null || true`,
+    `echo "===AUTO_STATE==="; cat ${AUTO_STATE_FILE} 2>/dev/null || echo "{}"`,
   ].join(" ; ");
 
   const res = await runOnHost(cmd, 20000);
@@ -52,7 +83,8 @@ export async function GET() {
   const upgradeStatus = (out.split("===UPG_STATUS===")[1]?.split("===UPG_LOG===")[0] || "idle").trim();
   const upgradeLog = (out.split("===UPG_LOG===")[1]?.split("===SELF_STATUS===")[0] || "").trim();
   const selfStatus = (out.split("===SELF_STATUS===")[1]?.split("===SELF_LOG===")[0] || "idle").trim();
-  const selfLog = (out.split("===SELF_LOG===")[1] || "").trim();
+  const selfLog = (out.split("===SELF_LOG===")[1]?.split("===AUTO_STATE===")[0] || "").trim();
+  const autoState = parseAutoState((out.split("===AUTO_STATE===")[1] || "{}").trim());
 
   return NextResponse.json(
     {
@@ -68,6 +100,11 @@ export async function GET() {
       mhostUpdateRunning: selfStatus === "running" || selfStatus === "restarting",
       mhostUpdateStatus: selfStatus,
       mhostUpdateLog: selfLog,
+      autoUpdateEnabled: autoState.enabled,
+      autoUpdateHour: autoState.hour,
+      lastCheckAt: autoState.lastCheckAt,
+      updateAvailable: autoState.updateAvailable,
+      remoteCommit: autoState.remoteCommit || null,
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -80,7 +117,83 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Acesso restrito ao administrador do servidor." }, { status: 403 });
   }
 
-  const body = (await req.json()) as { action?: string };
+  const body = (await req.json()) as { action?: string; enabled?: boolean; hour?: number };
+
+  if (body.action === "set-auto-update") {
+    const enabled = Boolean(body.enabled);
+    const hour = typeof body.hour === "number" && Number.isInteger(body.hour) && body.hour >= 0 && body.hour <= 23 ? body.hour : 4;
+    const curRes = await runOnHost(`cat ${AUTO_STATE_FILE} 2>/dev/null || echo "{}"`, 5000);
+    const prev = parseAutoState(curRes.stdout.trim());
+    const nextState: AutoUpdateState = { ...prev, enabled, hour };
+    const b64 = Buffer.from(JSON.stringify(nextState, null, 2), "utf8").toString("base64");
+    const cronLine = `SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n0 ${hour} * * * root /opt/mhost/scripts/mhost-auto-update.sh >/dev/null 2>&1\n`;
+    const cronB64 = Buffer.from(cronLine, "utf8").toString("base64");
+    const saveCmd = [
+      `mkdir -p /opt/mhost/data`,
+      `echo '${b64}' | base64 -d > ${AUTO_STATE_FILE}`,
+      `chmod 600 ${AUTO_STATE_FILE}`,
+      `chmod +x /opt/mhost/scripts/mhost-auto-update.sh 2>/dev/null || true`,
+      `echo '${cronB64}' | base64 -d > ${AUTO_CRON_FILE}`,
+      `chmod 644 ${AUTO_CRON_FILE}`,
+    ].join(" && ");
+    const res = await runOnHost(saveCmd, 10000);
+    await recordAudit({
+      ctx,
+      action: "mhost-auto-update-config",
+      target: "mhost",
+      detail: `Auto-Update ${enabled ? "ativado" : "desativado"} (verificação diária às ${String(hour).padStart(2, "0")}:00)`,
+      ok: res.exitCode === 0,
+    });
+    return NextResponse.json({
+      ok: res.exitCode === 0,
+      autoUpdateEnabled: enabled,
+      autoUpdateHour: hour,
+      message: res.exitCode === 0
+        ? `Auto-Update ${enabled ? "ativado" : "desativado"} · verificação diária agendada às ${String(hour).padStart(2, "0")}:00.`
+        : res.stderr.trim() || "Erro ao salvar configuração de Auto-Update.",
+    });
+  }
+
+  if (body.action === "mhost-check") {
+    const checkCmd = [
+      '[ -d /opt/mhost/.git ] || { echo "NO_GIT"; exit 0; }',
+      'git -C /opt/mhost fetch origin main --tags >/dev/null 2>&1 || { echo "FETCH_ERR"; exit 0; }',
+      'L=$(git -C /opt/mhost rev-parse HEAD); R=$(git -C /opt/mhost rev-parse origin/main)',
+      'LS=$(git -C /opt/mhost rev-parse --short HEAD); RS=$(git -C /opt/mhost rev-parse --short origin/main)',
+      'if [ "$L" = "$R" ]; then echo "UP_TO_DATE|$LS|$RS"; else echo "UPDATE_AVAIL|$LS|$RS"; fi',
+    ].join(" ; ");
+    const res = await runOnHost(checkCmd, 20000);
+    const out = res.stdout.trim();
+    if (out.includes("NO_GIT")) {
+      return NextResponse.json({ ok: false, message: "Repositório Git não configurado em /opt/mhost." }, { status: 400 });
+    }
+    if (out.includes("FETCH_ERR")) {
+      return NextResponse.json({ ok: false, message: "Não foi possível consultar o GitHub agora. Tente novamente." }, { status: 502 });
+    }
+    const [flag, localCommit = "", remoteCommit = ""] = out.split("|");
+    const upToDate = flag === "UP_TO_DATE";
+    const curRes = await runOnHost(`cat ${AUTO_STATE_FILE} 2>/dev/null || echo "{}"`, 5000);
+    const prev = parseAutoState(curRes.stdout.trim());
+    const nextState: AutoUpdateState = {
+      ...prev,
+      lastCheckAt: new Date().toISOString(),
+      updateAvailable: !upToDate,
+      localCommit,
+      remoteCommit,
+      lastResult: upToDate ? "up-to-date" : "update-available",
+    };
+    const b64 = Buffer.from(JSON.stringify(nextState, null, 2), "utf8").toString("base64");
+    await runOnHost(`mkdir -p /opt/mhost/data && echo '${b64}' | base64 -d > ${AUTO_STATE_FILE} && chmod 600 ${AUTO_STATE_FILE}`, 5000);
+    return NextResponse.json({
+      ok: true,
+      upToDate,
+      localCommit,
+      remoteCommit,
+      message: upToDate
+        ? `Seu MHost já está na versão mais recente (v${getMHostVersion()} · ${localCommit}).`
+        : `Nova versão disponível no GitHub (${localCommit} → ${remoteCommit}). Clique em "Atualizar MHost" para aplicar.`,
+    });
+  }
 
   if (body.action === "apt-dismiss") {
     await runOnHost(`echo idle > ${STATUS_FILE}`, 5000);
@@ -135,6 +248,30 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, running: true, message: "Atualização do MHost já está em andamento." });
     }
 
+    // Verifica antes se há commit novo no GitHub para evitar rebuild/restart desnecessário
+    const preCheck = await runOnHost(
+      'git -C /opt/mhost fetch origin main --tags >/dev/null 2>&1 || { echo "FETCH_ERR"; exit 0; }; L=$(git -C /opt/mhost rev-parse HEAD); R=$(git -C /opt/mhost rev-parse origin/main); LS=$(git -C /opt/mhost rev-parse --short HEAD); RS=$(git -C /opt/mhost rev-parse --short origin/main); if [ "$L" = "$R" ]; then echo "UP_TO_DATE|$LS|$RS"; else echo "UPDATE_AVAIL|$LS|$RS"; fi',
+      20000,
+    );
+    const preOut = preCheck.stdout.trim();
+    if (preOut.includes("FETCH_ERR")) {
+      return NextResponse.json({ ok: false, message: "Não foi possível consultar o GitHub para verificar atualizações." }, { status: 502 });
+    }
+    if (preOut.startsWith("UP_TO_DATE|")) {
+      const [, localCommit = ""] = preOut.split("|");
+      const curRes = await runOnHost(`cat ${AUTO_STATE_FILE} 2>/dev/null || echo "{}"`, 5000);
+      const prev = parseAutoState(curRes.stdout.trim());
+      const nextState: AutoUpdateState = { ...prev, lastCheckAt: new Date().toISOString(), updateAvailable: false, localCommit, remoteCommit: localCommit, lastResult: "up-to-date" };
+      const b64 = Buffer.from(JSON.stringify(nextState, null, 2), "utf8").toString("base64");
+      await runOnHost(`mkdir -p /opt/mhost/data && echo '${b64}' | base64 -d > ${AUTO_STATE_FILE} && chmod 600 ${AUTO_STATE_FILE}`, 5000);
+      return NextResponse.json({
+        ok: true,
+        upToDate: true,
+        running: false,
+        message: `Seu MHost já está na versão mais recente (v${getMHostVersion()} · ${localCommit}). Nenhuma reinicialização foi necessária.`,
+      });
+    }
+
     const bgUpdate = [
       `echo running > ${SELF_STATUS_FILE}`,
       `rm -f ${SELF_LOG_FILE}`,
@@ -145,8 +282,9 @@ export async function POST(req: Request) {
     await recordAudit({ ctx, action: "mhost-update", target: "mhost", detail: "Atualização 1-clique iniciada", ok: res.exitCode === 0 });
     return NextResponse.json({
       ok: res.exitCode === 0,
+      upToDate: false,
       running: res.exitCode === 0,
-      message: res.exitCode === 0 ? "Atualização do MHost iniciada! Acompanhe o progresso abaixo." : res.stderr.trim() || "Erro ao iniciar atualização.",
+      message: res.exitCode === 0 ? "Nova versão encontrada! Atualizando MHost em segundo plano..." : res.stderr.trim() || "Erro ao iniciar atualização.",
     });
   }
 

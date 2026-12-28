@@ -71,6 +71,18 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
   const [view, setView] = useState<ViewId>(
     effectiveRole === "client" ? "domains" : effectiveRole === "reseller" ? "clients" : "dashboard",
   );
+
+  useEffect(() => {
+    try {
+      const saved = window.sessionStorage.getItem("mhost_return_view") as ViewId | null;
+      if (saved) {
+        window.sessionStorage.removeItem("mhost_return_view");
+        setView(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [selectedDomainName, setSelectedDomainName] = useState<string | null>(null);
   const [cfDomain, setCfDomain] = useState<string>(initialOverview?.sites[0]?.domain ?? "");
   const [clientFilter, setClientFilter] = useState("");
@@ -412,8 +424,8 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
         {overview && view === "bootstrap" && (
           <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-3">
             <h2 className="text-base font-semibold text-slate-900">Provisionar novo VPS Ubuntu 24.04 LTS (MHost)</h2>
-            <p className="text-sm text-slate-500">Prepare um novo servidor Linux limpo com Nginx + Apache + PHP-FPM + MariaDB + E-mail + Fail2ban pronto para o MHost:</p>
-            <pre className="rounded-xl bg-slate-900 text-slate-100 p-4 font-mono text-xs overflow-x-auto">{`curl -fsSL https://raw.githubusercontent.com/rmacari/MHost/main/install.sh | sudo bash -s -- --hostname painel.seudominio.com --email admin@seudominio.com`}</pre>
+            <p className="text-sm text-slate-500">Prepare um novo servidor Linux limpo com Nginx + Apache + PHP-FPM + MariaDB + E-mail + Fail2ban pronto para o MHost. O instalador é interativo e perguntará hostname, e-mail, usuário e senha:</p>
+            <pre className="rounded-xl bg-slate-900 text-slate-100 p-4 font-mono text-xs overflow-x-auto">{`curl -fsSL https://raw.githubusercontent.com/rmacari/MHost/main/install.sh | sudo bash`}</pre>
           </div>
         )}
         <MHostFooter />

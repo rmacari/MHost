@@ -33,14 +33,13 @@
 
 ## 1. Instalação Automática em VPS (1 comando — Recomendado)
 
-Conecte-se como `root` no seu VPS Ubuntu 24.04 LTS limpo e execute:
+Conecte-se como `root` no seu VPS Ubuntu 24.04 LTS limpo e execute o instalador interativo (ele vai perguntar hostname, e-mail, usuário e senha):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/rmacari/MHost/main/install.sh | sudo bash -s -- \
-  --hostname painel.seudominio.com \
-  --email admin@seudominio.com \
-  --user admin
+curl -fsSL https://raw.githubusercontent.com/rmacari/MHost/main/install.sh | sudo bash
 ```
+
+*(Para automação/cloud-init sem perguntas, você também pode passar `--hostname`, `--email`, `--user`, `--password` e `--yes` via `sudo bash -s -- ...`.)*
 
 O instalador configura automaticamente:
 1. **Motor Linux completo:** Nginx + Apache2 + PHP-FPM + MariaDB + Exim4 + Dovecot + Rspamd + ClamAV + Fail2ban + Roundcube + phpMyAdmin;
