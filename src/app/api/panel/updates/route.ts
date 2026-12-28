@@ -8,6 +8,8 @@ import { runOnHost } from "@/lib/panel/local-hestia";
 
 const STATUS_FILE = "/tmp/mhost-apt-upgrade.status";
 const LOG_FILE = "/tmp/mhost-apt-upgrade.log";
+const SELF_STATUS_FILE = "/tmp/mhost-self-update.status";
+const SELF_LOG_FILE = "/tmp/mhost-self-update.log";
 
 function getMHostVersion(): string {
   try {
@@ -34,6 +36,8 @@ export async function GET() {
     'echo "===GIT==="; if [ -d /opt/mhost/.git ]; then git -C /opt/mhost rev-parse --short HEAD 2>/dev/null; else echo "local"; fi',
     `echo "===UPG_STATUS==="; cat ${STATUS_FILE} 2>/dev/null || echo "idle"`,
     `echo "===UPG_LOG==="; tail -n 25 ${LOG_FILE} 2>/dev/null || true`,
+    `echo "===SELF_STATUS==="; cat ${SELF_STATUS_FILE} 2>/dev/null || echo "idle"`,
+    `echo "===SELF_LOG==="; tail -n 25 ${SELF_LOG_FILE} 2>/dev/null || true`,
   ].join(" ; ");
 
   const res = await runOnHost(cmd, 20000);
@@ -46,19 +50,27 @@ export async function GET() {
   const rebootRequired = (out.split("===REBOOT===")[1]?.split("===GIT===")[0] || "").includes("yes");
   const gitCommit = (out.split("===GIT===")[1]?.split("===UPG_STATUS===")[0] || "local").trim();
   const upgradeStatus = (out.split("===UPG_STATUS===")[1]?.split("===UPG_LOG===")[0] || "idle").trim();
-  const upgradeLog = (out.split("===UPG_LOG===")[1] || "").trim();
+  const upgradeLog = (out.split("===UPG_LOG===")[1]?.split("===SELF_STATUS===")[0] || "").trim();
+  const selfStatus = (out.split("===SELF_STATUS===")[1]?.split("===SELF_LOG===")[0] || "idle").trim();
+  const selfLog = (out.split("===SELF_LOG===")[1] || "").trim();
 
-  return NextResponse.json({
-    mhostVersion: getMHostVersion(),
-    gitCommit,
-    gitConnected: gitCommit !== "local",
-    aptUpgradableCount: Number(countStr) || pkgs.length,
-    aptPackages: pkgs,
-    rebootRequired,
-    upgradeRunning: upgradeStatus === "running",
-    upgradeStatus,
-    upgradeLog,
-  });
+  return NextResponse.json(
+    {
+      mhostVersion: getMHostVersion(),
+      gitCommit,
+      gitConnected: gitCommit !== "local",
+      aptUpgradableCount: Number(countStr) || pkgs.length,
+      aptPackages: pkgs,
+      rebootRequired,
+      upgradeRunning: upgradeStatus === "running",
+      upgradeStatus,
+      upgradeLog,
+      mhostUpdateRunning: selfStatus === "running" || selfStatus === "restarting",
+      mhostUpdateStatus: selfStatus,
+      mhostUpdateLog: selfLog,
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function POST(req: Request) {
@@ -72,6 +84,11 @@ export async function POST(req: Request) {
 
   if (body.action === "apt-dismiss") {
     await runOnHost(`echo idle > ${STATUS_FILE}`, 5000);
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "mhost-dismiss") {
+    await runOnHost(`echo idle > ${SELF_STATUS_FILE}`, 5000);
     return NextResponse.json({ ok: true });
   }
 
@@ -109,13 +126,27 @@ export async function POST(req: Request) {
   }
 
   if (body.action === "mhost-update") {
-    const res = await runOnHost(
-      'if [ ! -d /opt/mhost/.git ]; then echo "Repositório Git não configurado em /opt/mhost (atualize via deploy/rsync ou conecte ao GitHub)." >&2; exit 1; fi && cd /opt/mhost && git pull --ff-only && pnpm install --no-frozen-lockfile && ./node_modules/.bin/next build && nohup bash -c "sleep 1 && systemctl restart mhost.service" >/dev/null 2>&1 &',
-      180000,
-    );
+    const checkGit = await runOnHost('[ -d /opt/mhost/.git ] && echo OK || echo NO', 5000);
+    if (!checkGit.stdout.includes("OK")) {
+      return NextResponse.json({ ok: false, message: "Repositório Git não configurado em /opt/mhost." }, { status: 400 });
+    }
+    const lock = await runOnHost(`cat ${SELF_STATUS_FILE} 2>/dev/null || echo idle`, 5000);
+    if (lock.stdout.trim() === "running" || lock.stdout.trim() === "restarting") {
+      return NextResponse.json({ ok: true, running: true, message: "Atualização do MHost já está em andamento." });
+    }
+
+    const bgUpdate = [
+      `echo running > ${SELF_STATUS_FILE}`,
+      `rm -f ${SELF_LOG_FILE}`,
+      `nohup bash -c 'set -e; { echo ">>> [1/4] Baixando atualizações do GitHub..."; cd /opt/mhost; git fetch origin main --tags; git pull --ff-only origin main; echo ">>> [2/4] Atualizando dependências..."; (pnpm install --no-frozen-lockfile --ignore-scripts || true); echo ">>> [3/4] Compilando nova versão do MHost (Next.js)..."; ./node_modules/.bin/next build; echo ">>> [4/4] Reiniciando serviço mhost.service..."; echo restarting > ${SELF_STATUS_FILE}; sleep 1; echo done > ${SELF_STATUS_FILE}; systemctl restart mhost.service; } > ${SELF_LOG_FILE} 2>&1 || { echo ">>> Erro na atualização do MHost" >> ${SELF_LOG_FILE}; echo error > ${SELF_STATUS_FILE}; }' >/dev/null 2>&1 &`,
+    ].join(" && ");
+
+    const res = await runOnHost(bgUpdate, 15000);
+    await recordAudit({ ctx, action: "mhost-update", target: "mhost", detail: "Atualização 1-clique iniciada", ok: res.exitCode === 0 });
     return NextResponse.json({
       ok: res.exitCode === 0,
-      message: res.exitCode === 0 ? "MHost atualizado! Reiniciando painel em 1s..." : res.stderr.trim() || "Erro ao atualizar MHost.",
+      running: res.exitCode === 0,
+      message: res.exitCode === 0 ? "Atualização do MHost iniciada! Acompanhe o progresso abaixo." : res.stderr.trim() || "Erro ao iniciar atualização.",
     });
   }
 

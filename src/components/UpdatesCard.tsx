@@ -13,29 +13,39 @@ interface UpdatesState {
   upgradeRunning?: boolean;
   upgradeStatus?: string;
   upgradeLog?: string;
+  mhostUpdateRunning?: boolean;
+  mhostUpdateStatus?: string;
+  mhostUpdateLog?: string;
 }
 
 export function UpdatesCard() {
   const [info, setInfo] = useState<UpdatesState | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [waitingReload, setWaitingReload] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/panel/updates");
-      if (res.ok) setInfo(await res.json());
+      const res = await fetch("/api/panel/updates", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as UpdatesState;
+        setInfo(data);
+        if (waitingReload && !data.mhostUpdateRunning && data.mhostUpdateStatus === "done") {
+          window.location.reload();
+        }
+      }
     } catch {
-      // ignore transient poll errors
+      // server restarting — keep polling until back online
     }
-  }, []);
+  }, [waitingReload]);
 
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    if (!info?.upgradeRunning) return;
-    const t = setInterval(() => { load(); }, 3000);
+    if (!info?.upgradeRunning && !info?.mhostUpdateRunning && !waitingReload) return;
+    const t = setInterval(() => { load(); }, 2500);
     return () => clearInterval(t);
-  }, [info?.upgradeRunning, load]);
+  }, [info?.upgradeRunning, info?.mhostUpdateRunning, waitingReload, load]);
 
   async function run(action: string, confirmText?: string) {
     if (confirmText && !window.confirm(confirmText)) return;
@@ -49,6 +59,7 @@ export function UpdatesCard() {
       });
       const j = await res.json();
       setMsg(j.message || j.error || "Concluído.");
+      if (action === "mhost-update" && j.ok) setWaitingReload(true);
       await load();
     } catch {
       setMsg("Erro de comunicação ao solicitar atualização. Tente novamente.");
@@ -58,6 +69,7 @@ export function UpdatesCard() {
   }
 
   const running = Boolean(info?.upgradeRunning);
+  const selfRunning = Boolean(info?.mhostUpdateRunning) || waitingReload;
 
   return (
     <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-4">
@@ -74,6 +86,37 @@ export function UpdatesCard() {
       </div>
 
       {msg && <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700">{msg}</div>}
+
+      {(selfRunning || (info?.mhostUpdateLog && info.mhostUpdateStatus && info.mhostUpdateStatus !== "idle")) && (
+        <div className={`rounded-xl border p-4 space-y-2 ${selfRunning ? "border-teal-500/40 bg-teal-50/60" : info?.mhostUpdateStatus === "error" ? "border-rose-300 bg-rose-50/60" : "border-emerald-300 bg-emerald-50/50"}`}>
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-900 flex items-center gap-2">
+              {selfRunning && <RefreshCw className="h-3.5 w-3.5 animate-spin text-teal-600" />}
+              {selfRunning ? "Atualizando painel MHost (GitHub → Build → Reinício)..." : info?.mhostUpdateStatus === "error" ? "Atualização do MHost encerrou com erro" : "MHost atualizado com sucesso!"}
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] text-slate-500">{selfRunning ? "Em andamento" : info?.mhostUpdateStatus}</span>
+              {!selfRunning && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch("/api/panel/updates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "mhost-dismiss" }) });
+                    setInfo((prev) => (prev ? { ...prev, mhostUpdateStatus: "idle", mhostUpdateLog: "" } : prev));
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
+                >
+                  <X className="h-3 w-3" />Fechar
+                </button>
+              )}
+            </div>
+          </div>
+          {info?.mhostUpdateLog && (
+            <pre className="rounded-lg bg-slate-900 text-slate-200 p-3 text-[11px] font-mono overflow-x-auto max-h-44 overflow-y-auto leading-relaxed">
+              {info.mhostUpdateLog}
+            </pre>
+          )}
+        </div>
+      )}
 
       {(running || (info?.upgradeLog && info.upgradeStatus && info.upgradeStatus !== "idle")) && (
         <div className={`rounded-xl border p-4 space-y-2 ${running ? "border-teal-500/40 bg-teal-50/60" : info?.upgradeStatus === "error" ? "border-rose-300 bg-rose-50/60" : "border-emerald-300 bg-emerald-50/50"}`}>
@@ -116,8 +159,8 @@ export function UpdatesCard() {
           <p className="text-slate-500">
             {info?.gitConnected ? `Conectado ao Git (${info.gitCommit})` : "Instalação local sincronizada (conecte ao GitHub para update 1-clique)."}
           </p>
-          <button type="button" disabled={busy || running} onClick={() => run("mhost-update", "Atualizar e reiniciar o painel MHost agora?")} className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2 font-medium disabled:opacity-50">
-            <ArrowUpCircle className="h-3.5 w-3.5" />Atualizar MHost
+          <button type="button" disabled={busy || running || selfRunning} onClick={() => run("mhost-update", "Atualizar e reiniciar o painel MHost agora?")} className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2 font-medium disabled:opacity-50">
+            <ArrowUpCircle className="h-3.5 w-3.5" />{selfRunning ? "Atualizando MHost..." : "Atualizar MHost"}
           </button>
         </div>
 
