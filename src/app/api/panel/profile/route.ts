@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { normalizeLocale } from "@/i18n";
 import { ensureInitialAdmin } from "@/lib/admin-seed";
 import { recordAudit } from "@/lib/audit";
 import { createSessionContextCookie, getSessionContext, hashPassword, verifyPassword } from "@/lib/auth";
@@ -32,6 +33,7 @@ export async function GET() {
       role: ctx.effectiveRole,
       email: me?.email || "",
       whatsapp: me?.whatsapp || "",
+      locale: normalizeLocale(me?.locale || process.env.MHOST_DEFAULT_LANG),
     },
     subAdmins,
   });
@@ -45,6 +47,14 @@ export async function POST(req: Request) {
   const body = (await req.json()) as Record<string, string>;
   const action = body.action || "";
 
+  if (action === "update-locale") {
+    const nextLocale = normalizeLocale(body.locale);
+    await db.update(panelAccounts).set({ locale: nextLocale }).where(eq(panelAccounts.username, ctx.effective));
+    const res = NextResponse.json({ ok: true, locale: nextLocale, message: "Idioma atualizado com sucesso!" });
+    res.cookies.set("mhost_locale", nextLocale, { path: "/", maxAge: 31536000, sameSite: "lax" });
+    return res;
+  }
+
   if (action === "update-self") {
     const rows = await db.select().from(panelAccounts).where(eq(panelAccounts.username, ctx.effective));
     const me = rows[0];
@@ -53,6 +63,7 @@ export async function POST(req: Request) {
     const newUsername = (body.newUsername || me.username).trim();
     const email = (body.email || "").trim().slice(0, 120);
     const whatsapp = (body.whatsapp || "").replace(/[^\d+]/g, "").slice(0, 24);
+    const nextLocale = body.locale ? normalizeLocale(body.locale) : normalizeLocale(me.locale);
     const currentPassword = body.currentPassword || "";
     const newPassword = body.newPassword || "";
 
@@ -73,7 +84,7 @@ export async function POST(req: Request) {
     if (newUsername !== me.username) {
       const clash = await db.select().from(panelAccounts).where(eq(panelAccounts.username, newUsername));
       if (clash[0]) return NextResponse.json({ ok: false, error: "Este nome de usuário já existe." }, { status: 400 });
-      await db.insert(panelAccounts).values({ ...me, username: newUsername, email, whatsapp, passwordHash: nextHash });
+      await db.insert(panelAccounts).values({ ...me, username: newUsername, email, whatsapp, locale: nextLocale, passwordHash: nextHash });
       await db.update(notificationSettings).set({ owner: newUsername }).where(eq(notificationSettings.owner, me.username));
       await db.update(cloudflareAccounts).set({ owner: newUsername }).where(eq(cloudflareAccounts.owner, me.username));
       await db.delete(panelAccounts).where(eq(panelAccounts.username, me.username));
@@ -87,11 +98,13 @@ export async function POST(req: Request) {
         ts: Date.now(),
       });
     } else {
-      await db.update(panelAccounts).set({ email, whatsapp, passwordHash: nextHash }).where(eq(panelAccounts.username, me.username));
+      await db.update(panelAccounts).set({ email, whatsapp, locale: nextLocale, passwordHash: nextHash }).where(eq(panelAccounts.username, me.username));
     }
 
     await recordAudit({ ctx, action: "profile-update", target: newUsername, detail: newPassword ? "Perfil e senha atualizados" : "Perfil atualizado", ok: true });
-    return NextResponse.json({ ok: true, username: newUsername, message: "Perfil atualizado com sucesso!" });
+    const resp = NextResponse.json({ ok: true, username: newUsername, locale: nextLocale, message: "Perfil atualizado com sucesso!" });
+    resp.cookies.set("mhost_locale", nextLocale, { path: "/", maxAge: 31536000, sameSite: "lax" });
+    return resp;
   }
 
   if (ctx.effectiveRole !== "admin") {

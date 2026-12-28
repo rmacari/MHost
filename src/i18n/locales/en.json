@@ -1,0 +1,109 @@
+{
+  "common": {
+    "online": "Online",
+    "active": "Active",
+    "suspended": "Suspended",
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "delete": "Delete",
+    "refresh": "Refresh",
+    "dark": "Dark",
+    "light": "Light",
+    "logout": "Sign out",
+    "searchPlaceholder": "Search client or domain...",
+    "loading": "Loading...",
+    "confirm": "Confirm"
+  },
+  "roles": {
+    "admin": "Root",
+    "reseller": "Reseller",
+    "client": "Client",
+    "adminFull": "Root Administrator"
+  },
+  "login": {
+    "subtitle": "Web Hosting & Reseller Control Panel",
+    "username": "Username",
+    "password": "Password",
+    "submit": "Sign in to Panel",
+    "signingIn": "Signing in...",
+    "invalid": "Invalid username or password.",
+    "language": "Language"
+  },
+  "nav": {
+    "sectionReselling": "Reselling & Subscriptions",
+    "sectionInfra": "Infrastructure & Security",
+    "dashboard": "Overview",
+    "clients": "Clients & Resellers",
+    "myClients": "My Clients",
+    "domains": "Subscriptions & Domains",
+    "myDomains": "My Domains",
+    "plans": "Plans & Quotas",
+    "cloudflare": "DNS & Zones",
+    "firewall": "Firewall & Fail2ban",
+    "antispam": "Anti-Spam (Rspamd)",
+    "server": "Services & PHP",
+    "logs": "Logs & Audit",
+    "profile": "Profile & Notifications",
+    "migrate": "Migration",
+    "docs": "Documentation"
+  },
+  "titles": {
+    "dashboard": "Overview & Telemetry",
+    "clients": "Clients & Resellers",
+    "myClients": "My Clients",
+    "domains": "Subscriptions & Domains",
+    "myDomains": "My Domains",
+    "plans": "Plans & Quotas",
+    "cloudflare": "DNS & Zones (Cloudflare + Local)",
+    "firewall": "Firewall & Fail2ban",
+    "antispam": "Global Anti-Spam (Rspamd)",
+    "server": "Services, PHP & System",
+    "logs": "Logs & Audit",
+    "profile": "Profile, Sub-Admins & Notifications",
+    "docs": "MHost Documentation",
+    "migrate": "Server Migration → MHost"
+  },
+  "footer": {
+    "developedBy": "Developed by",
+    "forkBased": "Based on the open-source fork"
+  },
+  "profile": {
+    "languageLabel": "Interface language",
+    "languageHint": "Each user (Admin, Reseller or Client) can independently choose their preferred language.",
+    "saveLanguage": "Save language",
+    "languageSaved": "Language updated successfully!"
+  },
+  "impersonation": {
+    "accessing": "Accessing account:",
+    "returnAdmin": "← Back to Admin",
+    "returnReseller": "← Back to Reseller"
+  },
+  "clients": {
+    "accessAccount": "Access account",
+    "sites": "Sites",
+    "backup": "Backup",
+    "suspend": "Suspend",
+    "unsuspend": "Unsuspend",
+    "promoteReseller": "Promote to Reseller (sub-root)",
+    "demoteClient": "Demote to Client"
+  },
+  "domains": {
+    "addTitleClient": "Add new domain",
+    "addTitleAdmin": "New subscription / domain",
+    "addBtnClient": "Add domain",
+    "addBtnAdmin": "Create subscription",
+    "manage": "Manage",
+    "noSsl": "No SSL"
+  },
+  "updates": {
+    "title": "Update Center (MHost & Server)",
+    "checkBtn": "Check for updates",
+    "checking": "Checking...",
+    "mhostPanel": "MHost Panel",
+    "systemApt": "System & Services (APT)",
+    "updateMhost": "Update MHost",
+    "autoUpdateLabel": "Keep MHost updated automatically",
+    "dailyAt": "Daily at"
+  }
+}

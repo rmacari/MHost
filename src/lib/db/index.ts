@@ -138,6 +138,12 @@ export async function ensureDatabase() {
     );
   `);
 
+  try {
+    await client.execute("ALTER TABLE panel_accounts ADD COLUMN locale TEXT NOT NULL DEFAULT 'pt-BR';");
+  } catch {
+    // column already exists
+  }
+
   const existing = await db.select().from(schema.servers);
   if (existing.length === 0) {
     await db.insert(schema.servers).values([

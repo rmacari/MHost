@@ -1,0 +1,109 @@
+{
+  "common": {
+    "online": "Online",
+    "active": "Ativo",
+    "suspended": "Suspenso",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "close": "Fechar",
+    "delete": "Apagar",
+    "refresh": "Atualizar",
+    "dark": "Noturno",
+    "light": "Claro",
+    "logout": "Sair",
+    "searchPlaceholder": "Buscar cliente ou domínio...",
+    "loading": "Carregando...",
+    "confirm": "Confirmar"
+  },
+  "roles": {
+    "admin": "Root",
+    "reseller": "Revenda",
+    "client": "Cliente",
+    "adminFull": "Administrador Root"
+  },
+  "login": {
+    "subtitle": "Painel de Controle de Hospedagem & Revenda",
+    "username": "Usuário",
+    "password": "Senha",
+    "submit": "Entrar no Painel",
+    "signingIn": "Autenticando...",
+    "invalid": "Usuário ou senha inválidos.",
+    "language": "Idioma"
+  },
+  "nav": {
+    "sectionReselling": "Revenda & Assinaturas",
+    "sectionInfra": "Infraestrutura & Segurança",
+    "dashboard": "Visão Geral",
+    "clients": "Clientes & Revendas",
+    "myClients": "Meus Clientes",
+    "domains": "Assinaturas & Domínios",
+    "myDomains": "Meus Domínios",
+    "plans": "Planos & Cotas",
+    "cloudflare": "DNS & Zonas",
+    "firewall": "Firewall & Fail2ban",
+    "antispam": "Anti-Spam (Rspamd)",
+    "server": "Serviços & PHP",
+    "logs": "Logs & Auditoria",
+    "profile": "Perfil & Notificações",
+    "migrate": "Migração",
+    "docs": "Documentação"
+  },
+  "titles": {
+    "dashboard": "Visão Geral & Telemetria",
+    "clients": "Clientes & Revendas",
+    "myClients": "Meus Clientes",
+    "domains": "Assinaturas & Domínios",
+    "myDomains": "Meus Domínios",
+    "plans": "Planos & Cotas",
+    "cloudflare": "DNS & Zonas (Cloudflare + Local)",
+    "firewall": "Firewall & Fail2ban",
+    "antispam": "Anti-Spam Global (Rspamd)",
+    "server": "Serviços, PHP & Sistema",
+    "logs": "Logs & Auditoria",
+    "profile": "Perfil, Sub-Admins & Notificações",
+    "docs": "Documentação do MHost",
+    "migrate": "Migração de Servidor → MHost"
+  },
+  "footer": {
+    "developedBy": "Desenvolvido por",
+    "forkBased": "Baseado no fork open-source"
+  },
+  "profile": {
+    "languageLabel": "Idioma da interface",
+    "languageHint": "Cada usuário (Admin, Revenda ou Cliente) pode escolher seu idioma preferido.",
+    "saveLanguage": "Salvar idioma",
+    "languageSaved": "Idioma atualizado com sucesso!"
+  },
+  "impersonation": {
+    "accessing": "Acessando conta:",
+    "returnAdmin": "← Voltar para Admin",
+    "returnReseller": "← Voltar para Revenda"
+  },
+  "clients": {
+    "accessAccount": "Acessar conta",
+    "sites": "Sites",
+    "backup": "Backup",
+    "suspend": "Suspender",
+    "unsuspend": "Reativar",
+    "promoteReseller": "Promover a Revenda (sub-root)",
+    "demoteClient": "Rebaixar para Cliente"
+  },
+  "domains": {
+    "addTitleClient": "Adicionar novo domínio",
+    "addTitleAdmin": "Nova assinatura / domínio",
+    "addBtnClient": "Adicionar domínio",
+    "addBtnAdmin": "Criar assinatura",
+    "manage": "Gerenciar",
+    "noSsl": "Sem SSL"
+  },
+  "updates": {
+    "title": "Central de Atualizações (MHost & Servidor)",
+    "checkBtn": "Verificar atualizações",
+    "checking": "Verificando...",
+    "mhostPanel": "Painel MHost",
+    "systemApt": "Sistema & Serviços (APT)",
+    "updateMhost": "Atualizar MHost",
+    "autoUpdateLabel": "Manter MHost atualizado automaticamente",
+    "dailyAt": "Diário às"
+  }
+}

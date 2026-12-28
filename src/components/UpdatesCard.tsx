@@ -2,6 +2,7 @@
 
 import { ArrowUpCircle, CheckCircle2, Clock, RefreshCw, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useI18n } from "@/i18n/context";
 
 interface UpdatesState {
   mhostVersion: string;
@@ -47,6 +48,7 @@ function formatCheckTime(iso?: string | null): string {
 }
 
 export function UpdatesCard() {
+  const { t } = useI18n();
   const [info, setInfo] = useState<UpdatesState | null>(null);
   const [busy, setBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
@@ -195,7 +197,7 @@ export function UpdatesCard() {
     <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">Central de Atualizações (MHost & Servidor)</h2>
+          <h2 className="text-base font-semibold text-slate-900">{t("updates.title")}</h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Atualizações de segurança dentro da mesma versão LTS (sem troca de versão do sistema operacional e sem reboot automático).
           </p>
@@ -207,7 +209,7 @@ export function UpdatesCard() {
           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${busy || running ? "animate-spin" : ""}`} />
-          {busy ? "Verificando..." : "Verificar atualizações"}
+          {busy ? t("updates.checking") : t("updates.checkBtn")}
         </button>
       </div>
 
@@ -316,7 +318,7 @@ export function UpdatesCard() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-sm text-slate-900">Painel MHost</span>
+            <span className="font-semibold text-sm text-slate-900">{t("updates.mhostPanel")}</span>
             <span className={`rounded-full px-2.5 py-0.5 font-mono ${info?.updateAvailable ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-700"}`}>
               v{info?.mhostVersion ?? "2.0.3"}{info?.updateAvailable ? " · Nova versão" : ""}
             </span>
@@ -339,11 +341,11 @@ export function UpdatesCard() {
                     onChange={(e) => saveAutoUpdate(e.target.checked, info.autoUpdateHour ?? 4)}
                     className="h-4 w-4 rounded accent-teal-600 cursor-pointer"
                   />
-                  Manter MHost atualizado automaticamente
+                  {t("updates.autoUpdateLabel")}
                 </label>
                 <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
                   <Clock className="h-3.5 w-3.5" />
-                  <span>Diário às</span>
+                  <span>{t("updates.dailyAt")}</span>
                   <select
                     disabled={savingAuto}
                     value={info.autoUpdateHour ?? 4}
@@ -388,7 +390,7 @@ export function UpdatesCard() {
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3 flex flex-col justify-between">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-sm text-slate-900">Sistema & Serviços (APT)</span>
+              <span className="font-semibold text-sm text-slate-900">{t("updates.systemApt")}</span>
               <span className={`rounded-full px-2.5 py-0.5 font-mono ${info && info.aptUpgradableCount > 0 ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
                 {info ? (info.aptUpgradableCount > 0 ? `${info.aptUpgradableCount} pendente(s)` : "Atualizado") : "Verificando..."}
               </span>

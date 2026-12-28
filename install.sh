@@ -8,6 +8,8 @@ MHOST_HOSTNAME=""
 MHOST_EMAIL=""
 MHOST_USER=""
 MHOST_PASS=""
+MHOST_LANG="pt-BR"
+MHOST_LANG_SET="no"
 MHOST_YES="no"
 MHOST_REPO="https://github.com/rmacari/MHost.git"
 
@@ -17,6 +19,7 @@ while [[ $# -gt 0 ]]; do
     --email)    MHOST_EMAIL="${2:-}"; shift 2 ;;
     --user)     MHOST_USER="${2:-}"; shift 2 ;;
     --password) MHOST_PASS="${2:-}"; shift 2 ;;
+    --lang)     MHOST_LANG="${2:-pt-BR}"; MHOST_LANG_SET="yes"; shift 2 ;;
     --yes|-y)   MHOST_YES="yes"; shift ;;
     *) echo "Parâmetro desconhecido: $1"; exit 1 ;;
   esac
@@ -37,9 +40,23 @@ if [[ -z "$MHOST_HOSTNAME" || -z "$MHOST_EMAIL" ]]; then
   DEFAULT_HOST="$(hostname -f 2>/dev/null || hostname 2>/dev/null || echo "painel.seudominio.com")"
   echo ""
   echo "============================================================"
-  echo "  MHost — Instalador Interativo Oficial (Ubuntu 24.04 LTS)"
+  echo "  MHost — Official Interactive Installer (Ubuntu 24.04 LTS)"
   echo "============================================================"
   echo ""
+
+  if [[ "$MHOST_LANG_SET" != "yes" ]]; then
+    echo "Select language / Selecione o idioma / Seleccione el idioma:"
+    echo "  1) Português (Brasil) [padrão]"
+    echo "  2) English"
+    echo "  3) Español"
+    read -r -p "Option / Opção [1]: " LANG_OPT </dev/tty
+    case "${LANG_OPT:-1}" in
+      2|en|EN) MHOST_LANG="en" ;;
+      3|es|ES) MHOST_LANG="es" ;;
+      *)       MHOST_LANG="pt-BR" ;;
+    esac
+    echo ""
+  fi
 
   while [[ -z "$MHOST_HOSTNAME" ]]; do
     read -r -p "Hostname do painel [${DEFAULT_HOST}]: " INPUT_HOST </dev/tty
@@ -133,6 +150,7 @@ if [[ ! -f /opt/mhost/.env.local ]]; then
 MHOST_ADMIN_USER=${MHOST_USER}
 MHOST_ADMIN_PASS=${MHOST_PASS}
 MHOST_SESSION_SECRET=${MHOST_SECRET}
+MHOST_DEFAULT_LANG=${MHOST_LANG}
 EOF
   chmod 600 /opt/mhost/.env.local
 fi

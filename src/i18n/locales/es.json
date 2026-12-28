@@ -1,0 +1,109 @@
+{
+  "common": {
+    "online": "En línea",
+    "active": "Activo",
+    "suspended": "Suspendido",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "delete": "Eliminar",
+    "refresh": "Actualizar",
+    "dark": "Oscuro",
+    "light": "Claro",
+    "logout": "Salir",
+    "searchPlaceholder": "Buscar cliente o dominio...",
+    "loading": "Cargando...",
+    "confirm": "Confirmar"
+  },
+  "roles": {
+    "admin": "Root",
+    "reseller": "Revendedor",
+    "client": "Cliente",
+    "adminFull": "Administrador Root"
+  },
+  "login": {
+    "subtitle": "Panel de Control de Hosting y Reventa",
+    "username": "Usuario",
+    "password": "Contraseña",
+    "submit": "Entrar al Panel",
+    "signingIn": "Autenticando...",
+    "invalid": "Usuario o contraseña inválidos.",
+    "language": "Idioma"
+  },
+  "nav": {
+    "sectionReselling": "Reventa y Suscripciones",
+    "sectionInfra": "Infraestructura y Seguridad",
+    "dashboard": "Resumen General",
+    "clients": "Clientes y Revendedores",
+    "myClients": "Mis Clientes",
+    "domains": "Suscripciones y Dominios",
+    "myDomains": "Mis Dominios",
+    "plans": "Planes y Cuotas",
+    "cloudflare": "DNS y Zonas",
+    "firewall": "Firewall y Fail2ban",
+    "antispam": "Anti-Spam (Rspamd)",
+    "server": "Servicios y PHP",
+    "logs": "Logs y Auditoría",
+    "profile": "Perfil y Notificaciones",
+    "migrate": "Migración",
+    "docs": "Documentación"
+  },
+  "titles": {
+    "dashboard": "Resumen General y Telemetría",
+    "clients": "Clientes y Revendedores",
+    "myClients": "Mis Clientes",
+    "domains": "Suscripciones y Dominios",
+    "myDomains": "Mis Dominios",
+    "plans": "Planes y Cuotas",
+    "cloudflare": "DNS y Zonas (Cloudflare + Local)",
+    "firewall": "Firewall y Fail2ban",
+    "antispam": "Anti-Spam Global (Rspamd)",
+    "server": "Servicios, PHP y Sistema",
+    "logs": "Logs y Auditoría",
+    "profile": "Perfil, Sub-Admins y Notificaciones",
+    "docs": "Documentación de MHost",
+    "migrate": "Migración de Servidor → MHost"
+  },
+  "footer": {
+    "developedBy": "Desarrollado por",
+    "forkBased": "Basado en el fork open-source"
+  },
+  "profile": {
+    "languageLabel": "Idioma de la interfaz",
+    "languageHint": "Cada usuario (Admin, Revendedor o Cliente) puede elegir su idioma preferido.",
+    "saveLanguage": "Guardar idioma",
+    "languageSaved": "¡Idioma actualizado con éxito!"
+  },
+  "impersonation": {
+    "accessing": "Accediendo a la cuenta:",
+    "returnAdmin": "← Volver a Admin",
+    "returnReseller": "← Volver a Revendedor"
+  },
+  "clients": {
+    "accessAccount": "Acceder a la cuenta",
+    "sites": "Sitios",
+    "backup": "Respaldo",
+    "suspend": "Suspender",
+    "unsuspend": "Reactivar",
+    "promoteReseller": "Promover a Revendedor (sub-root)",
+    "demoteClient": "Cambiar a Cliente"
+  },
+  "domains": {
+    "addTitleClient": "Agregar nuevo dominio",
+    "addTitleAdmin": "Nueva suscripción / dominio",
+    "addBtnClient": "Agregar dominio",
+    "addBtnAdmin": "Crear suscripción",
+    "manage": "Gestionar",
+    "noSsl": "Sin SSL"
+  },
+  "updates": {
+    "title": "Central de Actualizaciones (MHost y Servidor)",
+    "checkBtn": "Buscar actualizaciones",
+    "checking": "Verificando...",
+    "mhostPanel": "Panel MHost",
+    "systemApt": "Sistema y Servicios (APT)",
+    "updateMhost": "Actualizar MHost",
+    "autoUpdateLabel": "Mantener MHost actualizado automáticamente",
+    "dailyAt": "Diario a las"
+  }
+}

@@ -2,6 +2,7 @@
 
 import { Globe, HardDrive, LogIn, PauseCircle, PlayCircle, Plus, Trash2, UserCheck, Users } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
 import type { HostingOverview } from "@/lib/panel/types";
 import { QuickPlanModal } from "./QuickModals";
@@ -16,6 +17,7 @@ interface Props {
 }
 
 export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onImpersonate, busy }: Props) {
+  const { t } = useI18n();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -139,7 +141,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                           }
                           className="mt-1 inline-flex items-center text-[11px] font-semibold text-indigo-600 hover:underline disabled:opacity-50"
                         >
-                          {client.role === "reseller" ? "Rebaixar para Cliente" : "Promover a Revenda (sub-root)"}
+                          {client.role === "reseller" ? t("clients.demoteClient") : t("clients.promoteReseller")}
                         </button>
                       )}
                     </div>
@@ -151,7 +153,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                         : "bg-emerald-50 text-emerald-700"
                     }`}
                   >
-                    {client.suspended ? "Suspenso" : "Ativo"}
+                    {client.suspended ? t("common.suspended") : t("common.active")}
                   </span>
                 </div>
 
@@ -178,7 +180,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                   onClick={() => onImpersonate(client.username)}
                   className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2 text-xs font-semibold disabled:opacity-50"
                 >
-                  <LogIn className="h-3.5 w-3.5" />Acessar conta
+                  <LogIn className="h-3.5 w-3.5" />{t("clients.accessAccount")}
                 </button>
                 <div className={`grid gap-1.5 ${isAdmin ? "grid-cols-2" : "grid-cols-4"}`}>
                   <button
@@ -186,7 +188,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                     onClick={() => onSelectClient(client.username)}
                     className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
                   >
-                    <Globe className="h-3 w-3 text-slate-500" />Sites
+                    <Globe className="h-3 w-3 text-slate-500" />{t("clients.sites")}
                   </button>
                   <button
                     type="button"
@@ -194,7 +196,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                     onClick={() => onAction("backup-client", { username: client.username })}
                     className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                   >
-                    <HardDrive className="h-3 w-3 text-slate-500" />Backup
+                    <HardDrive className="h-3 w-3 text-slate-500" />{t("clients.backup")}
                   </button>
                   {!isAdmin && (
                     <button
@@ -213,9 +215,9 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                       }`}
                     >
                       {client.suspended ? (
-                        <><PlayCircle className="h-3 w-3" />Reativar</>
+                        <><PlayCircle className="h-3 w-3" />{t("clients.unsuspend")}</>
                       ) : (
-                        <><PauseCircle className="h-3 w-3" />Suspender</>
+                        <><PauseCircle className="h-3 w-3" />{t("clients.suspend")}</>
                       )}
                     </button>
                   )}
@@ -234,7 +236,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                       }}
                       className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                     >
-                      <Trash2 className="h-3 w-3" />Apagar
+                      <Trash2 className="h-3 w-3" />{t("common.delete")}
                     </button>
                   )}
                 </div>

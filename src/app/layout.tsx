@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { I18nProvider } from "@/i18n/context";
+import { normalizeLocale } from "@/i18n";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -40,7 +42,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-full bg-[#F4F6F9] text-slate-900 font-sans">
-        {children}
+        <I18nProvider initialLocale={normalizeLocale(process.env.MHOST_DEFAULT_LANG)}>
+          {children}
+        </I18nProvider>
       </body>
     </html>
   );

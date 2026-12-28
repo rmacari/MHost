@@ -1,8 +1,10 @@
 "use client";
 
 import pkg from "../../package.json";
+import { useI18n } from "@/i18n/context";
 
 export function MHostFooter() {
+  const { t } = useI18n();
   return (
     <footer className="shrink-0 bg-white border-t border-slate-200/80 px-5 md:px-8 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
       <div className="flex flex-wrap items-center gap-2.5">
@@ -10,7 +12,7 @@ export function MHostFooter() {
           MHost v{pkg.version}
         </span>
         <span>
-          Desenvolvido por{" "}
+          {t("footer.developedBy")}{" "}
           <a
             href="https://macari.com.br"
             target="_blank"
@@ -22,7 +24,7 @@ export function MHostFooter() {
         </span>
       </div>
       <div>
-        Baseado no fork open-source{" "}
+        {t("footer.forkBased")}{" "}
         <a
           href="https://github.com/hestiacp/hestiacp"
           target="_blank"

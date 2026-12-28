@@ -2,6 +2,7 @@
 
 import { ArrowRight, Globe, Lock, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
 import { QuickClientModal, QuickPlanModal } from "./QuickModals";
@@ -27,6 +28,7 @@ export function DomainsView({
   onAction,
   busy,
 }: Props) {
+  const { t } = useI18n();
   const isClient = effectiveRole === "client";
   const [domain, setDomain] = useState("");
   const [owner, setOwner] = useState(clientFilter || data.hostingUser || "mhostadmin");
@@ -62,7 +64,7 @@ export function DomainsView({
   return (
     <div className="space-y-6">
       <form onSubmit={handleCreate} className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6">
-        <h2 className="text-base font-semibold text-slate-900">{isClient ? "Adicionar novo domínio" : "Nova assinatura / domínio"}</h2>
+        <h2 className="text-base font-semibold text-slate-900">{isClient ? t("domains.addTitleClient") : t("domains.addTitleAdmin")}</h2>
         <p className="text-sm text-slate-500 mt-0.5">
           {isClient
             ? `Adicione um domínio dentro das cotas do seu plano atual (PHP padrão: PHP ${data.system.defaultPhp}).`
@@ -123,7 +125,7 @@ export function DomainsView({
           </label>
 
           <button type="submit" disabled={busy || (!isClient && !packageName)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-5 py-2 text-sm font-medium h-[38px] disabled:opacity-50">
-            <Plus className="h-4 w-4" />{isClient ? "Adicionar domínio" : "Criar assinatura"}
+            <Plus className="h-4 w-4" />{isClient ? t("domains.addBtnClient") : t("domains.addBtnAdmin")}
           </button>
         </div>
       </form>
@@ -166,7 +168,7 @@ export function DomainsView({
             </div>
             <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-medium">
               <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${site.suspended ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
-                {site.suspended ? "Suspenso" : "Ativo"}
+                {site.suspended ? t("common.suspended") : t("common.active")}
               </span>
               <div className="flex items-center gap-2">
                 {site.domain.toLowerCase() !== panelHost && (
@@ -180,10 +182,10 @@ export function DomainsView({
                     }}
                     className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                   >
-                    <Trash2 className="h-3 w-3" />Apagar
+                    <Trash2 className="h-3 w-3" />{t("common.delete")}
                   </button>
                 )}
-                <span className="inline-flex items-center gap-1 text-teal-600 font-semibold">Gerenciar<ArrowRight className="h-3.5 w-3.5" /></span>
+                <span className="inline-flex items-center gap-1 text-teal-600 font-semibold">{t("domains.manage")}<ArrowRight className="h-3.5 w-3.5" /></span>
               </div>
             </div>
           </div>

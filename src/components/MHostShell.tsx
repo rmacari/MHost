@@ -20,6 +20,8 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { normalizeLocale } from "@/i18n";
+import { useI18n } from "@/i18n/context";
 import type { PanelRole, SessionContext } from "@/lib/auth";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
 import { AntiSpamView } from "./AntiSpamView";
@@ -62,6 +64,7 @@ interface Props {
 }
 
 export function MHostShell({ initialUser, initialSession = null, initialOverview }: Props) {
+  const { setLocale, t } = useI18n();
   const [user, setUser] = useState<string | null>(initialUser);
   const [session, setSession] = useState<SessionContext | null>(initialSession);
   const [overview, setOverview] = useState<HostingOverview | null>(initialOverview);
@@ -90,6 +93,16 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
   const [busy, setBusy] = useState(false);
   const [busyLabel, setBusyLabel] = useState<string>("");
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    fetch("/api/panel/profile", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.profile?.locale) setLocale(normalizeLocale(j.profile.locale));
+      })
+      .catch(() => {});
+  }, [user, setLocale]);
 
   useEffect(() => {
     if (!toast) return;
@@ -175,53 +188,53 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
 
   const adminNav: Array<{ id: ViewId; label: string; icon: React.ReactNode; badge?: number }> =
     effectiveRole === "client"
-      ? [{ id: "domains", label: "Meus Domínios", icon: <Globe className="h-4 w-4" />, badge: overview?.sites.length }]
+      ? [{ id: "domains", label: t("nav.myDomains"), icon: <Globe className="h-4 w-4" />, badge: overview?.sites.length }]
       : effectiveRole === "reseller"
         ? [
-            { id: "clients", label: "Meus Clientes", icon: <Users className="h-4 w-4" />, badge: overview?.clients.length },
-            { id: "domains", label: "Assinaturas & Domínios", icon: <Globe className="h-4 w-4" />, badge: overview?.sites.length },
-            { id: "plans", label: "Planos & Cotas", icon: <Package className="h-4 w-4" />, badge: overview?.packages.length },
+            { id: "clients", label: t("nav.myClients"), icon: <Users className="h-4 w-4" />, badge: overview?.clients.length },
+            { id: "domains", label: t("nav.domains"), icon: <Globe className="h-4 w-4" />, badge: overview?.sites.length },
+            { id: "plans", label: t("nav.plans"), icon: <Package className="h-4 w-4" />, badge: overview?.packages.length },
           ]
         : [
-            { id: "dashboard", label: "Visão Geral", icon: <LayoutDashboard className="h-4 w-4" /> },
-            { id: "clients", label: "Clientes & Revendas", icon: <Users className="h-4 w-4" />, badge: overview?.clients.length },
-            { id: "domains", label: "Assinaturas & Domínios", icon: <Globe className="h-4 w-4" />, badge: overview?.sites.length },
-            { id: "plans", label: "Planos & Cotas", icon: <Package className="h-4 w-4" />, badge: overview?.packages.length },
+            { id: "dashboard", label: t("nav.dashboard"), icon: <LayoutDashboard className="h-4 w-4" /> },
+            { id: "clients", label: t("nav.clients"), icon: <Users className="h-4 w-4" />, badge: overview?.clients.length },
+            { id: "domains", label: t("nav.domains"), icon: <Globe className="h-4 w-4" />, badge: overview?.sites.length },
+            { id: "plans", label: t("nav.plans"), icon: <Package className="h-4 w-4" />, badge: overview?.packages.length },
           ];
 
   const infraNav: Array<{ id: ViewId; label: string; icon: React.ReactNode; badge?: number }> =
     effectiveRole === "admin"
       ? [
-          { id: "cloudflare", label: "DNS & Zonas", icon: <Cloud className="h-4 w-4" /> },
-          { id: "firewall", label: "Firewall & Fail2ban", icon: <Flame className="h-4 w-4" />, badge: overview?.fail2banBans.length },
-          { id: "antispam", label: "Anti-Spam (Rspamd)", icon: <ShieldCheck className="h-4 w-4" /> },
-          { id: "server", label: "Serviços & PHP", icon: <HardDrive className="h-4 w-4" /> },
-          { id: "logs", label: "Logs & Auditoria", icon: <FileText className="h-4 w-4" /> },
-          { id: "profile", label: "Perfil & Notificações", icon: <UserCog className="h-4 w-4" /> },
-          { id: "migrate", label: "Migração", icon: <ArrowRightLeft className="h-4 w-4" /> },
-          { id: "docs", label: "Documentação", icon: <BookOpen className="h-4 w-4" /> },
+          { id: "cloudflare", label: t("nav.cloudflare"), icon: <Cloud className="h-4 w-4" /> },
+          { id: "firewall", label: t("nav.firewall"), icon: <Flame className="h-4 w-4" />, badge: overview?.fail2banBans.length },
+          { id: "antispam", label: t("nav.antispam"), icon: <ShieldCheck className="h-4 w-4" /> },
+          { id: "server", label: t("nav.server"), icon: <HardDrive className="h-4 w-4" /> },
+          { id: "logs", label: t("nav.logs"), icon: <FileText className="h-4 w-4" /> },
+          { id: "profile", label: t("nav.profile"), icon: <UserCog className="h-4 w-4" /> },
+          { id: "migrate", label: t("nav.migrate"), icon: <ArrowRightLeft className="h-4 w-4" /> },
+          { id: "docs", label: t("nav.docs"), icon: <BookOpen className="h-4 w-4" /> },
         ]
       : [
-          { id: "cloudflare", label: "DNS & Zonas", icon: <Cloud className="h-4 w-4" /> },
-          { id: "logs", label: "Logs & Auditoria", icon: <FileText className="h-4 w-4" /> },
-          { id: "profile", label: "Perfil & Notificações", icon: <UserCog className="h-4 w-4" /> },
-          { id: "docs", label: "Documentação", icon: <BookOpen className="h-4 w-4" /> },
+          { id: "cloudflare", label: t("nav.cloudflare"), icon: <Cloud className="h-4 w-4" /> },
+          { id: "logs", label: t("nav.logs"), icon: <FileText className="h-4 w-4" /> },
+          { id: "profile", label: t("nav.profile"), icon: <UserCog className="h-4 w-4" /> },
+          { id: "docs", label: t("nav.docs"), icon: <BookOpen className="h-4 w-4" /> },
         ];
 
   const titles: Record<ViewId, string> = {
-    dashboard: "Visão Geral & Telemetria",
-    clients: effectiveRole === "reseller" ? "Meus Clientes" : "Clientes & Revendas",
-    domains: effectiveRole === "client" ? "Meus Domínios" : "Assinaturas & Domínios",
-    plans: "Planos & Cotas",
-    cloudflare: "DNS & Zonas (Cloudflare + Local)",
-    firewall: "Firewall & Fail2ban",
-    antispam: "Anti-Spam Global (Rspamd)",
-    server: "Serviços, PHP & Sistema",
-    logs: "Logs & Auditoria",
-    profile: "Perfil, Sub-Admins & Notificações",
-    docs: "Documentação do MHost",
-    migrate: "Migração de Servidor → MHost",
-    workspace: selectedDomain?.domain ?? "Domínio",
+    dashboard: t("titles.dashboard"),
+    clients: effectiveRole === "reseller" ? t("titles.myClients") : t("titles.clients"),
+    domains: effectiveRole === "client" ? t("titles.myDomains") : t("titles.domains"),
+    plans: t("titles.plans"),
+    cloudflare: t("titles.cloudflare"),
+    firewall: t("titles.firewall"),
+    antispam: t("titles.antispam"),
+    server: t("titles.server"),
+    logs: t("titles.logs"),
+    profile: t("titles.profile"),
+    docs: t("titles.docs"),
+    migrate: t("titles.migrate"),
+    workspace: selectedDomain?.domain ?? t("nav.domains"),
   };
 
   return (
@@ -236,21 +249,21 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
               <div className="flex items-center gap-1.5">
                 <span className="font-bold text-slate-900 text-base tracking-tight">MHost</span>
                 <span className="rounded-md bg-teal-50 border border-teal-200/80 text-teal-700 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
-                  {effectiveRole === "admin" ? "Root" : effectiveRole === "reseller" ? "Revenda" : "Cliente"}
+                  {effectiveRole === "admin" ? t("roles.admin") : effectiveRole === "reseller" ? t("roles.reseller") : t("roles.client")}
                 </span>
               </div>
             </div>
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" title="Servidor Online" />
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" title={t("common.online")} />
           </div>
           <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
             <span className="truncate">{overview?.system.hostname}</span>
-            <span className="font-sans text-[10px] font-semibold text-emerald-600 shrink-0">Online</span>
+            <span className="font-sans text-[10px] font-semibold text-emerald-600 shrink-0">{t("common.online")}</span>
           </div>
         </div>
 
         <nav className="flex-1 overflow-y-auto p-4 space-y-5">
           <div className="space-y-1">
-            <div className="px-3 text-xs font-medium text-slate-400">Revenda & Assinaturas</div>
+            <div className="px-3 text-xs font-medium text-slate-400">{t("nav.sectionReselling")}</div>
             {adminNav.map((item) => (
               <button key={item.id} type="button" onClick={() => switchView(item.id)}
                 className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition-colors ${view === item.id || (view === "workspace" && item.id === "domains") ? "bg-teal-50 text-teal-700" : "text-slate-600 hover:bg-slate-50"}`}>
@@ -261,7 +274,7 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
           </div>
 
           <div className="space-y-1">
-            <div className="px-3 text-xs font-medium text-slate-400">Infraestrutura & Segurança</div>
+            <div className="px-3 text-xs font-medium text-slate-400">{t("nav.sectionInfra")}</div>
             {infraNav.map((item) => (
               <button key={item.id} type="button" onClick={() => switchView(item.id)}
                 className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition-colors ${view === item.id ? "bg-teal-50 text-teal-700" : "text-slate-600 hover:bg-slate-50"}`}>
@@ -281,11 +294,11 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-slate-900 truncate leading-tight">{user}</p>
                 <p className="text-[11px] text-teal-600 truncate">
-                  {effectiveRole === "admin" ? "Administrador Root" : effectiveRole === "reseller" ? "Revenda" : "Cliente"}
+                  {effectiveRole === "admin" ? t("roles.adminFull") : effectiveRole === "reseller" ? t("roles.reseller") : t("roles.client")}
                 </p>
               </div>
             </button>
-            <button type="button" onClick={handleLogout} title="Sair" className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors shrink-0">
+            <button type="button" onClick={handleLogout} title={t("common.logout")} className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors shrink-0">
               <LogOut className="h-4 w-4" />
             </button>
           </div>
@@ -319,7 +332,7 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
                   setSearchQuery(e.target.value);
                   if (e.target.value.trim()) setView("domains");
                 }}
-                placeholder="Buscar cliente ou domínio..."
+                placeholder={t("common.searchPlaceholder")}
                 className="rounded-xl bg-white border border-slate-200 pl-9 pr-8 py-2 text-sm w-56 outline-none focus:border-teal-600"
               />
               {searchQuery && (

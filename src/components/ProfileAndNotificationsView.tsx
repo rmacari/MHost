@@ -1,7 +1,9 @@
 "use client";
 
-import { Bell, Mail, MessageSquare, Plus, Save, Shield, Trash2, User } from "lucide-react";
+import { Bell, Globe, Mail, MessageSquare, Plus, Save, Shield, Trash2, User } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { normalizeLocale, SUPPORTED_LOCALES, type LocaleCode } from "@/i18n";
+import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
 
 interface SubAdmin {
@@ -13,6 +15,8 @@ interface SubAdmin {
 }
 
 export function ProfileAndNotificationsView({ effectiveRole, onProfileChanged }: { effectiveRole: PanelRole; onProfileChanged: () => void }) {
+  const { locale, setLocale, t } = useI18n();
+  const [selectedLocale, setSelectedLocale] = useState<LocaleCode>(locale);
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
@@ -53,6 +57,11 @@ export function ProfileAndNotificationsView({ effectiveRole, onProfileChanged }:
       setUsername(p.profile?.username || "");
       setEmail(p.profile?.email || "");
       setWhatsapp(p.profile?.whatsapp || "");
+      if (p.profile?.locale) {
+        const loc = normalizeLocale(p.profile.locale);
+        setSelectedLocale(loc);
+        setLocale(loc);
+      }
       setSubAdmins(p.subAdmins || []);
     }
     if (nRes.ok) {
@@ -138,9 +147,32 @@ export function ProfileAndNotificationsView({ effectiveRole, onProfileChanged }:
             <label className="block space-y-1"><span className="text-slate-500 font-medium">WhatsApp (com DDI)</span><input name="prof-wa" autoComplete="off" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="5511999999999" className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
             <label className="block space-y-1"><span className="text-slate-500 font-medium">Senha atual (p/ trocar usuário/senha)</span><input name="prof-cur-pass" autoComplete="current-password" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="••••••••" className="w-full rounded-xl border border-slate-200 px-3 py-2" /></label>
             <label className="sm:col-span-2 block space-y-1"><span className="text-slate-500 font-medium">Nova senha (opcional, mín. 8 caracteres)</span><input name="prof-new-pass" autoComplete="new-password" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Deixe vazio para manter a senha atual" className="w-full rounded-xl border border-slate-200 px-3 py-2" /></label>
+            <label className="sm:col-span-2 block space-y-1">
+              <span className="text-slate-500 font-medium inline-flex items-center gap-1.5">
+                <Globe className="h-3.5 w-3.5 text-teal-600" />
+                {t("profile.languageLabel")}
+              </span>
+              <select
+                value={selectedLocale}
+                onChange={async (e) => {
+                  const next = normalizeLocale(e.target.value);
+                  setSelectedLocale(next);
+                  setLocale(next);
+                  await callApi("/api/panel/profile", { action: "update-locale", locale: next });
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium"
+              >
+                {SUPPORTED_LOCALES.map((loc) => (
+                  <option key={loc.code} value={loc.code}>
+                    {loc.label} ({loc.shortLabel})
+                  </option>
+                ))}
+              </select>
+              <span className="text-[11px] text-slate-400">{t("profile.languageHint")}</span>
+            </label>
           </div>
-          <button type="button" disabled={busy} onClick={() => { callApi("/api/panel/profile", { action: "update-self", newUsername: username, email, whatsapp, currentPassword, newPassword }); setCurrentPassword(""); setNewPassword(""); }} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-medium disabled:opacity-50">
-            <Save className="h-3.5 w-3.5" />Salvar perfil
+          <button type="button" disabled={busy} onClick={() => { callApi("/api/panel/profile", { action: "update-self", newUsername: username, email, whatsapp, locale: selectedLocale, currentPassword, newPassword }); setCurrentPassword(""); setNewPassword(""); }} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-medium disabled:opacity-50">
+            <Save className="h-3.5 w-3.5" />{t("common.save")}
           </button>
 
           {effectiveRole === "admin" && (

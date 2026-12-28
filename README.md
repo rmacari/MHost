@@ -93,6 +93,15 @@ Acesse `http://localhost:3000`.
 
 ---
 
+## Idiomas & Internacionalização (i18n)
+
+O MHost suporta nativamente **Português (Brasil — padrão)**, **English (`en`)** e **Español (`es`)**:
+- Escolha o idioma padrão durante o setup interativo (`install.sh` ou flag `--lang pt-BR|en|es`);
+- Cada usuário (**Root, Revenda ou Cliente**) pode alterar seu idioma preferido em **Perfil & Notificações** ou direto na tela de login.
+- **Para adicionar um novo idioma (ex: `fr`, `de`, `it`):** copie `src/i18n/locales/en.json` para `src/i18n/locales/<codigo>.json`, traduza as chaves e registre o novo idioma em `src/i18n/index.ts`.
+
+---
+
 ## Autor, Créditos & Licença
 
 - **Autor:** [Ricardo Macari](https://macari.com.br)
