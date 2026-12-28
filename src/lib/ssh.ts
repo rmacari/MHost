@@ -43,6 +43,35 @@ export async function runSshCommand(
   remoteCommand: string,
   timeoutMs = 20000
 ): Promise<SshResult> {
+  const localHost = process.env.MHOST_LOCAL_HOST?.trim();
+  const isLocal =
+    server.sshHost === "local" ||
+    server.sshHost === "127.0.0.1" ||
+    (localHost && server.sshHost === localHost);
+
+  if (isLocal) {
+    try {
+      const { stdout, stderr } = await execFileAsync(
+        "bash",
+        ["-c", remoteCommand],
+        { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024 }
+      );
+      return { stdout, stderr, exitCode: 0 };
+    } catch (err: unknown) {
+      const e = err as {
+        stdout?: string;
+        stderr?: string;
+        code?: number;
+        message?: string;
+      };
+      return {
+        stdout: e.stdout ?? "",
+        stderr: e.stderr ?? e.message ?? "Local command failed",
+        exitCode: typeof e.code === "number" ? e.code : 1,
+      };
+    }
+  }
+
   const args: string[] = [
     "-o",
     "BatchMode=yes",

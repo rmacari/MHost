@@ -67,11 +67,11 @@ export async function ensureDatabase() {
         name: "MHost VPS (HestiaCP)",
         role: "hestia",
         sshAlias: null,
-        sshHost: "mhost.nautilus.host",
+        sshHost: "168.227.239.160",
         sshPort: 22,
         sshUser: "root",
         sshIdentityFile: "~/.ssh/macari_root",
-        notes: "Novo VPS Ubuntu 24.04 LTS destino com HestiaCP",
+        notes: "Novo VPS Ubuntu 24.04 LTS destino (mhost.nautilus.host) com HestiaCP",
         createdAt: now,
       },
     ]);

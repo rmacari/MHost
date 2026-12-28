@@ -5,7 +5,7 @@ import type { DatabaseItem, MailItem, PanelInventory, SiteItem } from "./types";
 export function getHestiaInstallCommand(hostname: string, adminEmail: string) {
   return [
     "wget -q https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install.sh",
-    `sudo bash hst-install.sh --nginx yes --apache no --phpfpm yes --multiphp yes --vsftpd no --proftpd no --named no --mysql yes --postgresql no --exim yes --dovecot yes --sieve yes --clamav no --spamassassin yes --iptables yes --fail2ban yes --quota no --api yes --interactive no --force --hostname ${hostname} --email ${adminEmail}`,
+    `sudo bash hst-install.sh --apache yes --phpfpm yes --multiphp no --vsftpd no --proftpd no --named no --mysql yes --postgresql no --exim yes --dovecot yes --sieve yes --clamav no --spamassassin no --iptables yes --fail2ban yes --quota no --api yes --interactive no --force --hostname ${hostname} --email ${adminEmail}`,
   ].join(" && \\\n");
 }
 
