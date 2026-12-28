@@ -154,20 +154,64 @@ export function DomainsView({
       </form>
 
       {verifyInfo && (
-        <div className="rounded-2xl bg-amber-50 border border-amber-300 p-5 space-y-3 text-xs text-amber-950">
+        <div className="rounded-2xl bg-amber-50 border border-amber-300 p-5 space-y-4 text-xs text-amber-950">
           <div className="flex items-center justify-between gap-2">
-            <strong className="text-sm">Verificação de posse obrigatória para {verifyInfo.domain}</strong>
-            <button type="button" onClick={() => setVerifyInfo(null)} className="text-[11px] underline text-amber-800">Fechar</button>
+            <div>
+              <strong className="text-sm block">Verificação de posse obrigatória para {verifyInfo.domain}</strong>
+              <p className="text-[11px] text-amber-900 mt-0.5">
+                Este domínio já existe no DNS público. Para impedir sequestro de domínios de terceiros, comprove posse usando <strong>1 das 3 opções abaixo</strong> e clique em adicionar novamente:
+              </p>
+            </div>
+            <button type="button" onClick={() => setVerifyInfo(null)} className="text-[11px] font-semibold underline text-amber-800 shrink-0">Fechar</button>
           </div>
-          <p>Para impedir o cadastro de domínios de terceiros, comprove que você controla <strong>{verifyInfo.domain}</strong> usando uma das 3 opções abaixo e clique em adicionar novamente:</p>
-          <div className="rounded-xl bg-slate-900 text-slate-100 p-3 font-mono text-[11px] space-y-1">
-            <div><span className="text-slate-400">Tipo:</span> TXT</div>
-            <div><span className="text-slate-400">Nome:</span> {verifyInfo.verifyHost}</div>
-            <div><span className="text-slate-400">Valor:</span> {verifyInfo.verifyValue}</div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="rounded-xl bg-white border border-amber-200 p-3.5 space-y-2">
+              <div className="font-semibold text-slate-900">Opção 1 · Registro TXT (Zero downtime)</div>
+              <div className="rounded-lg bg-slate-900 text-slate-100 p-2.5 font-mono text-[11px] space-y-1 break-all">
+                <div><span className="text-slate-400">Tipo:</span> TXT</div>
+                <div><span className="text-slate-400">Nome:</span> {verifyInfo.verifyHost}</div>
+                <div><span className="text-slate-400">Valor:</span> {verifyInfo.verifyValue}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigator.clipboard?.writeText(`${verifyInfo.verifyHost} TXT ${verifyInfo.verifyValue}`)}
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Copiar registro TXT
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-white border border-amber-200 p-3.5 space-y-2 flex flex-col justify-between">
+              <div className="space-y-2">
+                <div className="font-semibold text-slate-900">Opção 2 · Registro A (DNS)</div>
+                <p className="text-[11px] text-slate-600">Aponte o registro <strong>A</strong> de <code className="font-mono">{verifyInfo.domain}</code> diretamente para o IP deste servidor:</p>
+                <div className="rounded-lg bg-slate-900 text-teal-300 p-2.5 font-mono text-xs text-center font-semibold">
+                  {verifyInfo.serverIp || "IP do servidor"}
+                </div>
+              </div>
+              {verifyInfo.serverIp && (
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText(verifyInfo.serverIp)}
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Copiar IP do servidor
+                </button>
+              )}
+            </div>
+
+            <div className="rounded-xl bg-white border border-amber-200 p-3.5 space-y-2 flex flex-col justify-between">
+              <div className="space-y-2">
+                <div className="font-semibold text-slate-900">Opção 3 · Conta Cloudflare</div>
+                <p className="text-[11px] text-slate-600">
+                  Conecte seu API Token da Cloudflare na aba <strong>DNS & Zonas</strong>. Se a zona existir na sua conta Cloudflare, a posse é validada automaticamente em 1 segundo!
+                </p>
+              </div>
+              <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 text-center">
+                Validação automática via Cloudflare
+              </span>
+            </div>
           </div>
-          <p className="text-[11px] text-amber-900">
-            Alternativas automáticas: aponte o registro <strong>A</strong> para <code className="font-mono font-semibold">{verifyInfo.serverIp || "o IP deste servidor"}</code> ou conecte sua conta <strong>Cloudflare</strong> na aba DNS & Zonas.
-          </p>
         </div>
       )}
 

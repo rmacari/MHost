@@ -9,7 +9,7 @@ import { getMasterSecret } from "@/lib/secret";
 
 export interface DomainVerifyResult {
   verified: boolean;
-  method?: "dns-a" | "dns-txt" | "cloudflare";
+  method?: "dns-a" | "dns-txt" | "cloudflare" | "unregistered";
   verifyHost: string;
   verifyValue: string;
   serverIp: string;
@@ -67,16 +67,32 @@ export async function verifyDomainOwnership(params: {
   const verifyValue = getVerificationToken(params.owner, domain);
   const serverIp = await getServerPublicIp();
 
+  // 0. Se o domínio não existe no DNS público (NXDOMAIN / sem NS nem A), permite criar diretamente (testes / domínio novo)
+  let domainExistsInDns = false;
+  const apex = rootApex(domain);
+  try {
+    const ns = await withTimeout(dns.promises.resolveNs(apex), 4000);
+    if (ns.length > 0) domainExistsInDns = true;
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code && code !== "ENOTFOUND" && code !== "ENODATA") domainExistsInDns = true;
+  }
+
   // 1. Prova via registro A já apontando para este servidor
-  if (serverIp) {
-    try {
-      const ips = await withTimeout(dns.promises.resolve4(domain), 4000);
-      if (ips.includes(serverIp)) {
+  try {
+    const ips = await withTimeout(dns.promises.resolve4(domain), 4000);
+    if (ips.length > 0) {
+      domainExistsInDns = true;
+      if (serverIp && ips.includes(serverIp)) {
         return { verified: true, method: "dns-a", verifyHost, verifyValue, serverIp };
       }
-    } catch {
-      // domain not pointing here yet
     }
+  } catch {
+    // domain not pointing here or NXDOMAIN
+  }
+
+  if (!domainExistsInDns) {
+    return { verified: true, method: "unregistered", verifyHost, verifyValue, serverIp };
   }
 
   // 2. Prova via registro TXT _mhost-verify.<domain>
