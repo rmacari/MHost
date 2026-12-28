@@ -1,10 +1,11 @@
 "use client";
 
 import { Bell, Globe, Mail, MessageSquare, Plus, Save, Shield, Trash2, User } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { normalizeLocale, SUPPORTED_LOCALES, type LocaleCode } from "@/i18n";
 import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
+import type { HostingOverview } from "@/lib/panel/types";
 import { useDialog } from "./DialogProvider";
 
 interface SubAdmin {
@@ -15,7 +16,17 @@ interface SubAdmin {
   createdAt: string;
 }
 
-export function ProfileAndNotificationsView({ effectiveRole, onProfileChanged }: { effectiveRole: PanelRole; onProfileChanged: () => void }) {
+export function ProfileAndNotificationsView({
+  effectiveRole,
+  effectiveUser,
+  overview,
+  onProfileChanged,
+}: {
+  effectiveRole: PanelRole;
+  effectiveUser: string;
+  overview: HostingOverview;
+  onProfileChanged: () => void;
+}) {
   const { confirm } = useDialog();
   const { locale, setLocale, t } = useI18n();
   const [selectedLocale, setSelectedLocale] = useState<LocaleCode>(locale);
@@ -39,6 +50,56 @@ export function ProfileAndNotificationsView({ effectiveRole, onProfileChanged }:
   const [hasSmtpPass, setHasSmtpPass] = useState(false);
   const [smtpFrom, setSmtpFrom] = useState("");
   const [emailTo, setEmailTo] = useState("");
+  const [selectedSmtpDomain, setSelectedSmtpDomain] = useState("");
+  const [selectedSmtpMailbox, setSelectedSmtpMailbox] = useState("");
+
+  const availableDomains = useMemo(() => {
+    const mailCountByDom = new Map<string, number>();
+    for (const m of overview.mails) {
+      mailCountByDom.set(m.domain, (mailCountByDom.get(m.domain) || 0) + 1);
+    }
+    const unique = Array.from(
+      new Map(
+        overview.sites.map((s) => [s.domain, { domain: s.domain, owner: s.owner, mailCount: mailCountByDom.get(s.domain) || 0 }])
+      ).values()
+    );
+    for (const m of overview.mails) {
+      if (!unique.some((u) => u.domain === m.domain)) {
+        unique.push({ domain: m.domain, owner: m.owner, mailCount: mailCountByDom.get(m.domain) || 1 });
+      }
+    }
+    return unique.sort((a, b) => {
+      const aOwn = a.owner === effectiveUser ? 1 : 0;
+      const bOwn = b.owner === effectiveUser ? 1 : 0;
+      if (aOwn !== bOwn) return bOwn - aOwn;
+      const aSys = a.domain === overview.system.hostname ? 1 : 0;
+      const bSys = b.domain === overview.system.hostname ? 1 : 0;
+      if (aSys !== bSys) return aSys - bSys;
+      if (a.mailCount !== b.mailCount) return b.mailCount - a.mailCount;
+      return a.domain.localeCompare(b.domain);
+    });
+  }, [overview.sites, overview.mails, overview.system.hostname, effectiveUser]);
+
+  const domainMailboxes = useMemo(
+    () => overview.mails.filter((m) => m.domain === selectedSmtpDomain).map((m) => m.address),
+    [overview.mails, selectedSmtpDomain]
+  );
+
+  const applyDomainMailbox = useCallback(
+    (dom: string, mailbox: string, profileEmail?: string) => {
+      setSelectedSmtpDomain(dom);
+      setSelectedSmtpMailbox(mailbox);
+      if (!dom) return;
+      const chosen = mailbox || `contato@${dom}`;
+      setSmtpHost(overview.system.hostname);
+      setSmtpPort("465");
+      setSmtpSecure(true);
+      setSmtpUser(chosen);
+      setSmtpFrom(chosen);
+      setEmailTo((prev) => prev || profileEmail || chosen);
+    },
+    [overview.system.hostname]
+  );
 
   const [whatsappEnabled, setWhatsappEnabled] = useState(false);
   const [whatsappProvider, setWhatsappProvider] = useState("orkesio");
@@ -85,9 +146,19 @@ export function ProfileAndNotificationsView({ effectiveRole, onProfileChanged }:
         setHasWaToken(Boolean(s.hasWhatsappToken));
         setWhatsappPhone(s.whatsappPhone || "");
         if (s.events) setEvents(s.events);
+
+        if (s.smtpUser && s.smtpUser.includes("@")) {
+          const dom = s.smtpUser.split("@")[1] || "";
+          setSelectedSmtpDomain(dom);
+          setSelectedSmtpMailbox(s.smtpUser);
+        } else if (!s.smtpHost && availableDomains.length > 0) {
+          const defDom = availableDomains[0].domain;
+          const defBox = overview.mails.find((m) => m.domain === defDom)?.address || "";
+          applyDomainMailbox(defDom, defBox, s.emailTo || "");
+        }
       }
     }
-  }, []);
+  }, [availableDomains, overview.mails, applyDomainMailbox, setLocale]);
 
   useEffect(() => {
     load();
@@ -227,13 +298,62 @@ export function ProfileAndNotificationsView({ effectiveRole, onProfileChanged }:
               <span className="font-semibold text-slate-900 flex items-center gap-1.5"><Mail className="h-3.5 w-3.5 text-indigo-600" />E-mail (SMTP Autenticado — SSL/TLS)</span>
               <label className="flex items-center gap-1.5"><input type="checkbox" checked={emailEnabled} onChange={(e) => setEmailEnabled(e.target.checked)} className="accent-teal-600" />Ativo</label>
             </div>
+            {availableDomains.length > 0 && (
+              <div className="rounded-xl bg-white border border-teal-200/80 p-2.5 space-y-2">
+                <div className="text-[11px] font-medium text-teal-700">Preenchimento automático com conta do servidor</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={selectedSmtpDomain}
+                    onChange={(e) => {
+                      const dom = e.target.value;
+                      const firstBox = overview.mails.find((m) => m.domain === dom)?.address || "";
+                      applyDomainMailbox(dom, firstBox, email);
+                    }}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs"
+                  >
+                    <option value="">Selecionar domínio...</option>
+                    {availableDomains.map((d) => (
+                      <option key={d.domain} value={d.domain}>
+                        {d.domain}{d.mailCount > 0 ? ` (${d.mailCount} caixa${d.mailCount > 1 ? "s" : ""})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={selectedSmtpMailbox}
+                    disabled={!selectedSmtpDomain || domainMailboxes.length === 0}
+                    onChange={(e) => applyDomainMailbox(selectedSmtpDomain, e.target.value, email)}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs disabled:opacity-60"
+                  >
+                    {domainMailboxes.length === 0 ? (
+                      <option value="">Nenhuma caixa neste domínio</option>
+                    ) : (
+                      domainMailboxes.map((addr) => <option key={addr} value={addr}>{addr}</option>)
+                    )}
+                  </select>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-2">
               <input value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} placeholder="Host SMTP" className="col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono" />
               <input value={smtpPort} onChange={(e) => setSmtpPort(e.target.value)} placeholder="465" className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono" />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <input name="smtp-u" autoComplete="off" value={smtpUser} onChange={(e) => setSmtpUser(e.target.value)} placeholder="Usuário SMTP" className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono" />
-              <input name="smtp-p" autoComplete="new-password" type="password" value={smtpPass} onChange={(e) => setSmtpPass(e.target.value)} placeholder={hasSmtpPass ? "Senha salva (digite p/ trocar)" : "Senha SMTP"} className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono" />
+              <input
+                name="smtp-p"
+                autoComplete="new-password"
+                type="password"
+                value={smtpPass}
+                onChange={(e) => setSmtpPass(e.target.value)}
+                placeholder={
+                  smtpHost === overview.system.hostname && !hasSmtpPass
+                    ? "Automática (conta local do servidor)"
+                    : hasSmtpPass
+                      ? "Senha salva (digite p/ trocar)"
+                      : "Senha SMTP"
+                }
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono"
+              />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <input value={smtpFrom} onChange={(e) => setSmtpFrom(e.target.value)} placeholder="Remetente (From)" className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono" />

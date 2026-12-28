@@ -128,17 +128,17 @@ export async function POST(req: Request) {
   const acc = (await db.select().from(panelAccounts).where(eq(panelAccounts.username, ctx.effective)))[0];
 
   if (action === "test-email") {
-    if (!cfg || !cfg.smtpHost || !cfg.smtpUser || !cfg.smtpPassEnc) {
-      return NextResponse.json({ ok: false, error: "Salve primeiro Host SMTP, Usuário e Senha SMTP." }, { status: 400 });
+    if (!cfg || !cfg.smtpHost || !cfg.smtpUser) {
+      return NextResponse.json({ ok: false, error: "Salve primeiro Host SMTP e Usuário SMTP." }, { status: 400 });
     }
     const res = await sendSmtpEmail({
       host: cfg.smtpHost,
       port: cfg.smtpPort,
       secure: cfg.smtpSecure === 1,
       user: cfg.smtpUser,
-      pass: decryptSecret(cfg.smtpPassEnc),
+      pass: cfg.smtpPassEnc ? decryptSecret(cfg.smtpPassEnc) : "",
       from: cfg.smtpFrom || cfg.smtpUser,
-      to: cfg.emailTo || acc?.email || "",
+      to: cfg.emailTo || acc?.email || cfg.smtpUser,
       subject: "[MHost] Teste de SMTP Autenticado",
       text: "Parabéns! O envio de notificações do MHost via SMTP autenticado está funcionando.",
     });

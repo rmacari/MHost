@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
 import { eq } from "drizzle-orm";
 import nodemailer from "nodemailer";
 import { decryptSecret } from "@/lib/crypto";
@@ -6,6 +8,19 @@ import { db, ensureDatabase } from "@/lib/db";
 import { notificationSettings, notifications, panelAccounts } from "@/lib/db/schema";
 
 export type NotifyEventKey = "loginFail" | "security" | "migration" | "updates" | "test";
+
+const MASTER_SECRET_FILE = "/etc/mhost/webmail-master.secret";
+
+function resolveLocalMasterAuth(host: string, user: string, pass: string): { authUser: string; authPass: string } | null {
+  if (pass) return { authUser: user, authPass: pass };
+  const h = host.trim().toLowerCase();
+  const localHost = os.hostname().trim().toLowerCase();
+  const isLocal = h === "localhost" || h === "127.0.0.1" || h === localHost;
+  if (!isLocal || !user.includes("@") || !fs.existsSync(MASTER_SECRET_FILE)) return null;
+  const secret = fs.readFileSync(MASTER_SECRET_FILE, "utf8").trim();
+  if (!secret) return null;
+  return { authUser: `${user}*mhost_master`, authPass: secret };
+}
 
 export async function sendSmtpEmail(cfg: {
   host: string;
@@ -18,15 +33,16 @@ export async function sendSmtpEmail(cfg: {
   subject: string;
   text: string;
 }): Promise<{ ok: boolean; detail: string }> {
-  if (!cfg.host || !cfg.user || !cfg.pass || !cfg.to) {
-    return { ok: false, detail: "Configure Host SMTP, Usuário, Senha e Destinatário." };
+  const auth = resolveLocalMasterAuth(cfg.host, cfg.user, cfg.pass);
+  if (!cfg.host || !cfg.user || !auth || !cfg.to) {
+    return { ok: false, detail: "Configure Host SMTP, Usuário, Senha (ou conta local do servidor) e Destinatário." };
   }
   try {
     const transporter = nodemailer.createTransport({
       host: cfg.host,
       port: cfg.port || 465,
       secure: cfg.secure,
-      auth: { user: cfg.user, pass: cfg.pass },
+      auth: { user: auth.authUser, pass: auth.authPass },
       connectionTimeout: 10000,
       greetingTimeout: 10000,
       socketTimeout: 12000,
@@ -132,8 +148,8 @@ export async function dispatchNotification(params: {
     if (params.eventKey !== "test" && events[params.eventKey] === false) return;
 
     const emailTo = cfg.emailTo || acc?.email || "";
-    if (cfg.emailEnabled && cfg.smtpHost && cfg.smtpUser && cfg.smtpPassEnc && emailTo) {
-      const pass = decryptSecret(cfg.smtpPassEnc);
+    if (cfg.emailEnabled && cfg.smtpHost && cfg.smtpUser && emailTo) {
+      const pass = cfg.smtpPassEnc ? decryptSecret(cfg.smtpPassEnc) : "";
       await sendSmtpEmail({
         host: cfg.smtpHost,
         port: cfg.smtpPort,

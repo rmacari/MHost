@@ -50,7 +50,7 @@ export function CloudflareAccountCard({ onChanged }: { onChanged?: () => void })
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-semibold text-sm text-slate-900">
           <Cloud className="h-4 w-4 text-orange-500" />
-          Conta Cloudflare conectada
+          {acc?.connected ? "Conta Cloudflare conectada" : "Integração Cloudflare"}
         </div>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${acc?.connected ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
           {acc?.connected ? `Conectada · ${acc.zonesCount} zona(s)` : "Não conectada"}
