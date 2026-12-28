@@ -11,7 +11,7 @@ import {
   saveAntiSpamConfig,
   savePackage,
 } from "@/lib/panel/server-actions";
-import { canAccessOwner, countResellerClients, deletePanelAccount, registerPanelAccount } from "@/lib/rbac";
+import { canAccessOwner, countResellerClients, deletePanelAccount, registerPanelAccount, setPanelAccountRole } from "@/lib/rbac";
 
 const ADMIN_ONLY_ACTIONS = new Set([
   "fw-add",
@@ -19,9 +19,9 @@ const ADMIN_ONLY_ACTIONS = new Set([
   "fw-preset",
   "fw-whitelist-add",
   "fw-whitelist-remove",
-  "fail2ban-ban",
-  "fail2ban-unban",
-  "service-restart",
+  "f2b-ban",
+  "f2b-unban",
+  "restart-service",
   "php-default",
   "php-install",
   "php-delete",
@@ -30,7 +30,53 @@ const ADMIN_ONLY_ACTIONS = new Set([
   "antispam-remove",
   "clamav-update",
   "clamav-autoupdate",
+  "pkg-delete",
+  "set-account-role",
 ]);
+
+const RESERVED_DOMAINS = new Set([
+  "localhost",
+  "gmail.com",
+  "google.com",
+  "googlemail.com",
+  "outlook.com",
+  "hotmail.com",
+  "hotmail.com.br",
+  "live.com",
+  "msn.com",
+  "yahoo.com",
+  "yahoo.com.br",
+  "icloud.com",
+  "me.com",
+  "apple.com",
+  "microsoft.com",
+  "amazon.com",
+  "cloudflare.com",
+  "facebook.com",
+  "instagram.com",
+  "whatsapp.com",
+  "uol.com.br",
+  "bol.com.br",
+  "terra.com.br",
+  "globo.com",
+  "ig.com.br",
+]);
+
+function isReservedOrInvalidDomain(domain: string): string | null {
+  const d = domain.trim().toLowerCase();
+  if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(d)) {
+    return "Domínio inválido. Informe um FQDN válido (ex: empresa.com.br).";
+  }
+  if (d.endsWith(".local") || d.endsWith(".internal") || d.endsWith(".localhost") || d.endsWith(".arpa")) {
+    return `O domínio reservado "${d}" não pode ser cadastrado.`;
+  }
+  for (const res of RESERVED_DOMAINS) {
+    if (d === res || d.endsWith(`.${res}`)) {
+      return `O domínio público/reservado "${d}" é bloqueado por segurança (proteção contra sequestro de e-mail e phishing).`;
+    }
+  }
+  return null;
+}
 
 const RESTARTABLE_SERVICES = new Set([
   "nginx",
@@ -143,20 +189,44 @@ export async function POST(req: Request) {
         ok: res.exitCode === 0,
         message: res.exitCode === 0 ? `Domínio ${domain} apagado com sucesso.` : res.stderr.trim() || res.stdout.trim() || "Erro ao apagar domínio.",
       });
+    } else if (body.action === "set-account-role") {
+      const u = safeToken(p.username, "Usuário");
+      const newRole = p.role === "reseller" ? "reseller" : "client";
+      if (u === "mhostadmin" || u === "admin" || u === "root") {
+        return NextResponse.json({ ok: false, error: "A conta administrativa principal não pode ter o perfil alterado." }, { status: 400 });
+      }
+      await setPanelAccountRole(u, newRole);
+      await recordAudit({ ctx, action: "set-account-role", target: u, detail: `Perfil alterado para ${newRole}`, ok: true });
+      return NextResponse.json({
+        ok: true,
+        message: `${u} agora é ${newRole === "reseller" ? "Revenda (sub-root)" : "Cliente"}.`,
+      });
     } else if (body.action === "create-site") {
-      const owner = safeToken(p.owner || ctx.effective, "Cliente");
+      const owner = ctx.effectiveRole === "client" ? ctx.effective : safeToken(p.owner || ctx.effective, "Cliente");
       if (!(await canAccessOwner(ctx, owner))) {
         return NextResponse.json({ ok: false, error: "Sem permissão para criar site nesta conta." }, { status: 403 });
       }
-      const domain = safeToken(p.domain, "Domínio");
-      const pkg = safeToken((p.packageName || "").trim(), "Plano de hospedagem");
-      const php = safeToken(p.phpVersion || "8.3", "PHP").replace(".", "_");
-      if (!pkg) {
-        return NextResponse.json({ ok: false, error: "Selecione um plano de hospedagem obrigatório." }, { status: 400 });
+      const domain = safeToken(p.domain, "Domínio").toLowerCase();
+      const domErr = isReservedOrInvalidDomain(domain);
+      if (domErr) {
+        return NextResponse.json({ ok: false, error: domErr }, { status: 400 });
       }
-      const pkgCheck = `test -f /usr/local/hestia/data/packages/${pkg}.pkg`;
-      const applyPkg = owner === "mhostadmin" && pkg === "system" ? "true" : `v-change-user-package ${owner} ${pkg}`;
-      cmd += `${pkgCheck} && ${applyPkg} && v-add-web-domain ${owner} ${domain} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
+      const php = safeToken(p.phpVersion || "8.3", "PHP").replace(".", "_");
+      if (ctx.effectiveRole === "client") {
+        // Cliente nunca pode alterar o próprio plano (evita escalada de cota)
+        cmd += `v-add-web-domain ${owner} ${domain} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
+      } else {
+        const pkg = safeToken((p.packageName || "").trim(), "Plano de hospedagem");
+        if (!pkg) {
+          return NextResponse.json({ ok: false, error: "Selecione um plano de hospedagem obrigatório." }, { status: 400 });
+        }
+        const pkgCheck = `test -f /usr/local/hestia/data/packages/${pkg}.pkg`;
+        const applyPkg =
+          (owner === "mhostadmin" && pkg === "system") || (ctx.effectiveRole === "reseller" && owner === ctx.effective)
+            ? "true"
+            : `v-change-user-package ${owner} ${pkg}`;
+        cmd += `${pkgCheck} && ${applyPkg} && v-add-web-domain ${owner} ${domain} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
+      }
     } else if (body.action === "enable-ssl") {
       const owner = safeToken(p.owner, "Cliente");
       if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });
@@ -218,6 +288,9 @@ export async function POST(req: Request) {
         message: res.exitCode === 0 ? `PHP ${p.version}: ação "${mode}" concluída.` : res.stderr.trim() || res.stdout.trim() || "Erro ao gerenciar PHP.",
       });
     } else if (body.action === "pkg-save") {
+      if (ctx.effectiveRole === "client") {
+        return NextResponse.json({ ok: false, error: "Clientes não podem criar ou editar planos de hospedagem." }, { status: 403 });
+      }
       const res = await savePackage(p);
       return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? "Plano salvo com sucesso." : res.stderr.trim() || "Erro ao salvar plano." });
     } else if (body.action === "pkg-delete") {

@@ -127,6 +127,21 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                       <p className="text-xs text-slate-500 truncate">
                         Plano: {client.packageName}{client.resellerOwner ? ` · Revenda: ${client.resellerOwner}` : ""}
                       </p>
+                      {effectiveRole === "admin" && !isAdmin && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            onAction("set-account-role", {
+                              username: client.username,
+                              role: client.role === "reseller" ? "client" : "reseller",
+                            })
+                          }
+                          className="mt-1 inline-flex items-center text-[11px] font-semibold text-indigo-600 hover:underline disabled:opacity-50"
+                        >
+                          {client.role === "reseller" ? "Rebaixar para Cliente" : "Promover a Revenda (sub-root)"}
+                        </button>
+                      )}
                     </div>
                   </div>
                   <span

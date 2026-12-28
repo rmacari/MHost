@@ -36,6 +36,35 @@ export async function deletePanelAccount(username: string): Promise<void> {
   await db.delete(panelAccounts).where(eq(panelAccounts.username, username));
 }
 
+export async function setPanelAccountRole(username: string, role: "client" | "reseller"): Promise<void> {
+  await ensureDatabase();
+  const existing = await db
+    .select()
+    .from(panelAccounts)
+    .where(eq(panelAccounts.username, username));
+  if (existing[0]) {
+    await db
+      .update(panelAccounts)
+      .set({
+        role,
+        resellerOwner: role === "reseller" ? null : existing[0].resellerOwner,
+        maxClients: role === "reseller" ? Math.max(existing[0].maxClients || 0, 50) : 0,
+      })
+      .where(eq(panelAccounts.username, username));
+  } else {
+    await db.insert(panelAccounts).values({
+      username,
+      role,
+      resellerOwner: null,
+      passwordHash: hashPassword(Math.random().toString(36) + Date.now().toString(36)),
+      maxClients: role === "reseller" ? 50 : 0,
+      maxDiskMb: 0,
+      status: "active",
+      createdAt: new Date().toISOString(),
+    });
+  }
+}
+
 export async function registerPanelAccount(params: {
   username: string;
   password: string;

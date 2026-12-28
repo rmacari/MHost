@@ -2,11 +2,13 @@
 
 import { ArrowRight, Globe, Lock, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
+import type { PanelRole } from "@/lib/auth";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
 import { QuickClientModal, QuickPlanModal } from "./QuickModals";
 
 interface Props {
   data: HostingOverview;
+  effectiveRole: PanelRole;
   clientFilter: string;
   searchQuery: string;
   onClearFilter: () => void;
@@ -17,6 +19,7 @@ interface Props {
 
 export function DomainsView({
   data,
+  effectiveRole,
   clientFilter,
   searchQuery,
   onClearFilter,
@@ -24,6 +27,7 @@ export function DomainsView({
   onAction,
   busy,
 }: Props) {
+  const isClient = effectiveRole === "client";
   const [domain, setDomain] = useState("");
   const [owner, setOwner] = useState(clientFilter || data.hostingUser || "mhostadmin");
   const [packageName, setPackageName] = useState(
@@ -44,10 +48,11 @@ export function DomainsView({
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!domain.trim() || !packageName) return;
+    if (!domain.trim()) return;
+    if (!isClient && !packageName) return;
     await onAction("create-site", {
-      owner,
-      packageName,
+      owner: isClient ? (data.hostingUser || owner) : owner,
+      packageName: isClient ? "" : packageName,
       domain: domain.trim().toLowerCase(),
       phpVersion: data.system.defaultPhp || "8.3",
     });
@@ -57,60 +62,68 @@ export function DomainsView({
   return (
     <div className="space-y-6">
       <form onSubmit={handleCreate} className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6">
-        <h2 className="text-base font-semibold text-slate-900">Nova assinatura / domínio</h2>
+        <h2 className="text-base font-semibold text-slate-900">{isClient ? "Adicionar novo domínio" : "Nova assinatura / domínio"}</h2>
         <p className="text-sm text-slate-500 mt-0.5">
-          Vincule o domínio a um cliente e plano (usa automaticamente o PHP padrão do servidor: PHP {data.system.defaultPhp}).
+          {isClient
+            ? `Adicione um domínio dentro das cotas do seu plano atual (PHP padrão: PHP ${data.system.defaultPhp}).`
+            : `Vincule o domínio a um cliente e plano (usa automaticamente o PHP padrão do servidor: PHP ${data.system.defaultPhp}).`}
         </p>
-        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs items-end">
-          <label className="block space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Cliente dono</span>
-              <button type="button" onClick={() => setClientModalOpen(true)} className="text-[11px] font-semibold text-teal-600 hover:underline">+ Novo</button>
-            </div>
-            <select
-              value={owner}
-              onChange={(e) => {
-                if (e.target.value === "__new_client__") { setClientModalOpen(true); return; }
-                setOwner(e.target.value);
-              }}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm bg-white"
-            >
-              {data.clients.map((c) => <option key={c.username} value={c.username}>{c.username}</option>)}
-              <option value="__new_client__">+ Criar novo cliente...</option>
-            </select>
-          </label>
+        <div className={`mt-4 grid grid-cols-1 gap-3 text-xs items-end ${isClient ? "sm:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4"}`}>
+          {!isClient && (
+            <label className="block space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-medium">Cliente dono</span>
+                <button type="button" onClick={() => setClientModalOpen(true)} className="text-[11px] font-semibold text-teal-600 hover:underline">+ Novo</button>
+              </div>
+              <select
+                value={owner}
+                onChange={(e) => {
+                  if (e.target.value === "__new_client__") { setClientModalOpen(true); return; }
+                  setOwner(e.target.value);
+                }}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm bg-white"
+              >
+                {data.clients.map((c) => <option key={c.username} value={c.username}>{c.username}</option>)}
+                <option value="__new_client__">+ Criar novo cliente...</option>
+              </select>
+            </label>
+          )}
 
-          <label className="block space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Plano de hospedagem *</span>
-              <button type="button" onClick={() => setPlanModalOpen(true)} className="text-[11px] font-semibold text-teal-600 hover:underline">+ Novo</button>
-            </div>
-            <select
-              required
-              value={packageName}
-              onChange={(e) => {
-                if (e.target.value === "__new_plan__") { setPlanModalOpen(true); return; }
-                setPackageName(e.target.value);
-              }}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm bg-white"
-            >
-              <option value="">Selecione um plano...</option>
-              {data.packages.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.name} ({p.diskQuotaMb === "unlimited" ? "Ilimitado" : `${Math.round(Number(p.diskQuotaMb) / 1024) || p.diskQuotaMb} GB`})
-                </option>
-              ))}
-              <option value="__new_plan__">+ Criar novo plano...</option>
-            </select>
-          </label>
+          {!isClient && (
+            <label className="block space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-medium">Plano de hospedagem *</span>
+                {effectiveRole === "admin" && (
+                  <button type="button" onClick={() => setPlanModalOpen(true)} className="text-[11px] font-semibold text-teal-600 hover:underline">+ Novo</button>
+                )}
+              </div>
+              <select
+                required
+                value={packageName}
+                onChange={(e) => {
+                  if (e.target.value === "__new_plan__" && effectiveRole === "admin") { setPlanModalOpen(true); return; }
+                  setPackageName(e.target.value);
+                }}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm bg-white"
+              >
+                <option value="">Selecione um plano...</option>
+                {data.packages.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name} ({p.diskQuotaMb === "unlimited" ? "Ilimitado" : `${Math.round(Number(p.diskQuotaMb) / 1024) || p.diskQuotaMb} GB`})
+                  </option>
+                ))}
+                {effectiveRole === "admin" && <option value="__new_plan__">+ Criar novo plano...</option>}
+              </select>
+            </label>
+          )}
 
-          <label className="block space-y-1">
+          <label className={`block space-y-1 ${isClient ? "sm:col-span-2" : ""}`}>
             <span className="text-slate-500 font-medium">Domínio *</span>
-            <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="cliente.com.br" required className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-teal-600" />
+            <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="meudominio.com.br" required className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-teal-600" />
           </label>
 
-          <button type="submit" disabled={busy || !packageName} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-5 py-2 text-sm font-medium h-[38px] disabled:opacity-50">
-            <Plus className="h-4 w-4" />Criar assinatura
+          <button type="submit" disabled={busy || (!isClient && !packageName)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-5 py-2 text-sm font-medium h-[38px] disabled:opacity-50">
+            <Plus className="h-4 w-4" />{isClient ? "Adicionar domínio" : "Criar assinatura"}
           </button>
         </div>
       </form>
