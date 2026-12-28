@@ -64,6 +64,7 @@ export interface PanelInventory {
   plans?: MigratedPlanItem[];
   accounts?: MigratedAccountItem[];
   rspamdRulesCount?: number;
+  spamAssassinFiles?: string[];
   wordpressCount: number;
   notes: string[];
 }

@@ -113,4 +113,9 @@ export interface HostingOverview {
     target: string;
     createdAt: string;
   }>;
+  antispamCustomFiles?: Array<{
+    name: string;
+    sizeKb: number;
+    rulesCount: number;
+  }>;
 }

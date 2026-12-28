@@ -38,6 +38,7 @@ export async function inspectUniversalServer(server: ServerRecord): Promise<Pane
     'echo "===OS==="; grep -m1 "^PRETTY_NAME=" /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d \'"\' || uname -s',
     'echo "===PHP==="; php -r \'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION.PHP_EOL;\' 2>/dev/null || echo "8.3"',
     'echo "===TYPE==="; if command -v plesk >/dev/null || [ -d /usr/local/psa ]; then echo plesk; elif [ -d /var/cpanel/users ]; then echo cpanel; elif [ -d /usr/local/directadmin ]; then echo directadmin; elif [ -d /usr/local/CyberCP ]; then echo cyberpanel; elif [ -d /usr/local/hestia ] || [ -d /usr/local/vesta ] || [ -d /www/server/panel ]; then echo linux_panel; else echo linux_raw; fi',
+    'echo "===SA_FILES==="; ls -1 /etc/spamassassin/*.cf 2>/dev/null | xargs -r -n1 basename | grep -vE "^(65_debian\\.cf|.*\\.bak.*)$" || true',
   ].join(" ; ");
 
   const probe = await runSshCommand(server, probeCmd, 20000);
@@ -60,10 +61,11 @@ export async function inspectUniversalServer(server: ServerRecord): Promise<Pane
   const osName = p.OS?.[0] || "Linux";
   const defaultPhp = p.PHP?.[0] || "8.3";
   const sourceType = (p.TYPE?.[0] || "linux_raw") as SourceKind;
+  const spamAssassinFiles = (p.SA_FILES ?? []).filter((f) => /^[a-zA-Z0-9._-]+\.cf$/.test(f));
 
   if (sourceType === "plesk") {
     const inv = await inspectPleskServer(server);
-    return { ...inv, sourceType: "plesk", sourceLabel: LABELS.plesk, osName };
+    return { ...inv, sourceType: "plesk", sourceLabel: LABELS.plesk, osName, spamAssassinFiles };
   }
 
   const discoverSitesCmd =
@@ -200,6 +202,7 @@ for f in glob.glob("/etc/apache2/sites-enabled/*.conf") + glob.glob("/etc/httpd/
     plans,
     accounts,
     rspamdRulesCount: Number((sec.RSPAMD ?? ["0"])[0] || 0),
+    spamAssassinFiles,
     wordpressCount: 0,
     notes: [
       `Ambiente detectado: ${LABELS[sourceType]} (${osName})`,

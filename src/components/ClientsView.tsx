@@ -1,6 +1,6 @@
 "use client";
 
-import { HardDrive, LogIn, PauseCircle, PlayCircle, Plus, UserCheck, Users } from "lucide-react";
+import { Globe, HardDrive, LogIn, PauseCircle, PlayCircle, Plus, Trash2, UserCheck, Users } from "lucide-react";
 import { useState } from "react";
 import type { PanelRole } from "@/lib/auth";
 import type { HostingOverview } from "@/lib/panel/types";
@@ -25,6 +25,8 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
     data.packages[0]?.name || "default"
   );
   const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ username: string; role: string; webDomains: number; databases: number } | null>(null);
+  const [confirmText, setConfirmText] = useState("");
 
   const resellers = data.clients.filter((c) => c.role === "reseller");
 
@@ -154,55 +156,124 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+              <div className="space-y-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => onImpersonate(client.username)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2 text-xs font-medium disabled:opacity-50"
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2 text-xs font-semibold disabled:opacity-50"
                 >
                   <LogIn className="h-3.5 w-3.5" />Acessar conta
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onSelectClient(client.username)}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Sites
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onAction("backup-client", { username: client.username })}
-                  title="Gerar backup da conta"
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50"
-                >
-                  <HardDrive className="h-3.5 w-3.5" />
-                </button>
-                {!isAdmin && (
+                <div className={`grid gap-1.5 ${isAdmin ? "grid-cols-2" : "grid-cols-4"}`}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectClient(client.username)}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Globe className="h-3 w-3 text-slate-500" />Sites
+                  </button>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() =>
-                      onAction(
-                        client.suspended ? "unsuspend-client" : "suspend-client",
-                        { username: client.username }
-                      )
-                    }
-                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50"
+                    onClick={() => onAction("backup-client", { username: client.username })}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                   >
-                    {client.suspended ? (
-                      <PlayCircle className="h-3.5 w-3.5 text-emerald-600" />
-                    ) : (
-                      <PauseCircle className="h-3.5 w-3.5 text-amber-600" />
-                    )}
+                    <HardDrive className="h-3 w-3 text-slate-500" />Backup
                   </button>
-                )}
+                  {!isAdmin && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        onAction(
+                          client.suspended ? "unsuspend-client" : "suspend-client",
+                          { username: client.username }
+                        )
+                      }
+                      className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-medium disabled:opacity-50 ${
+                        client.suspended
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                          : "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"
+                      }`}
+                    >
+                      {client.suspended ? (
+                        <><PlayCircle className="h-3 w-3" />Reativar</>
+                      ) : (
+                        <><PauseCircle className="h-3 w-3" />Suspender</>
+                      )}
+                    </button>
+                  )}
+                  {!isAdmin && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setConfirmText("");
+                        setDeleteTarget({
+                          username: client.username,
+                          role: client.role === "reseller" ? "revenda" : "cliente",
+                          webDomains: client.webDomains,
+                          databases: client.databases,
+                        });
+                      }}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" />Apagar
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           );
         })}
       </div>
+
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+          onClick={() => setDeleteTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white border border-rose-200 shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-bold text-rose-700">
+              Apagar {deleteTarget.role} {deleteTarget.username}?
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Esta ação remove permanentemente a conta <strong>{deleteTarget.username}</strong>, todos os seus{" "}
+              <strong>{deleteTarget.webDomains} domínio(s)</strong>, <strong>{deleteTarget.databases} banco(s) de dados</strong>, arquivos e contas de e-mail.
+            </p>
+            <label className="block space-y-1 text-xs">
+              <span className="text-slate-500">Digite <strong className="font-mono text-slate-900">{deleteTarget.username}</strong> para confirmar:</span>
+              <input
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                placeholder={deleteTarget.username}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs outline-none focus:border-rose-500"
+              />
+            </label>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy || confirmText.trim() !== deleteTarget.username}
+                onClick={async () => {
+                  const target = deleteTarget.username;
+                  setDeleteTarget(null);
+                  await onAction("delete-client", { username: target });
+                }}
+                className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 text-xs font-semibold disabled:opacity-40"
+              >
+                Apagar permanentemente
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {planModalOpen && (
         <QuickPlanModal
           open={planModalOpen}

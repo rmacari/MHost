@@ -22,6 +22,20 @@ export async function canAccessOwner(ctx: SessionContext, owner: string): Promis
   return allowed.has(owner);
 }
 
+export async function countResellerClients(reseller: string): Promise<number> {
+  await ensureDatabase();
+  const rows = await db
+    .select()
+    .from(panelAccounts)
+    .where(eq(panelAccounts.resellerOwner, reseller));
+  return rows.length;
+}
+
+export async function deletePanelAccount(username: string): Promise<void> {
+  await ensureDatabase();
+  await db.delete(panelAccounts).where(eq(panelAccounts.username, username));
+}
+
 export async function registerPanelAccount(params: {
   username: string;
   password: string;

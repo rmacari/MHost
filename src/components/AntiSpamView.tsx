@@ -139,6 +139,33 @@ export function AntiSpamView({ data, onAction, busy }: Props) {
           </div>
         )}
       </div>
+
+      <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Regras Customizadas Ativas (SpamAssassin .cf no Rspamd)</h2>
+            <p className="text-xs text-slate-500">Arquivos de regras importados de outros servidores e carregados pelo módulo nativo SpamAssassin do Rspamd.</p>
+          </div>
+          <span className="rounded-full bg-emerald-50 text-emerald-700 px-3 py-1 text-xs font-semibold">
+            {(data.antispamCustomFiles ?? []).length} arquivo(s) · {(data.antispamCustomFiles ?? []).reduce((a, f) => a + f.rulesCount, 0)} regra(s)
+          </span>
+        </div>
+        {(data.antispamCustomFiles ?? []).length === 0 ? (
+          <p className="text-xs text-slate-500">Nenhum arquivo customizado .cf importado em <code className="font-mono">/etc/rspamd/local.d/sa-migrated/</code> ainda.</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {(data.antispamCustomFiles ?? []).map((f) => (
+              <div key={f.name} className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-mono font-semibold text-slate-900 truncate">{f.name}</div>
+                  <div className="text-[11px] text-slate-500">{f.sizeKb} KB · {f.rulesCount} regra(s)</div>
+                </div>
+                <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-semibold shrink-0">Ativo</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

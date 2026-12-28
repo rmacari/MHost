@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Globe, Lock, Plus, ShieldAlert } from "lucide-react";
+import { ArrowRight, Globe, Lock, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
 import { QuickClientModal, QuickPlanModal } from "./QuickModals";
@@ -31,6 +31,9 @@ export function DomainsView({
   );
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [deleteSite, setDeleteSite] = useState<DomainItem | null>(null);
+  const [confirmDomain, setConfirmDomain] = useState("");
+  const panelHost = (data.system.hostname || "").trim().toLowerCase();
 
   const filtered = data.sites.filter((s) => {
     const matchClient = !clientFilter || s.owner === clientFilter;
@@ -148,13 +151,74 @@ export function DomainsView({
               <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">E-mails</div><div className="font-semibold text-slate-900 mt-0.5">{site.mailCount}</div></div>
               <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">Bancos</div><div className="font-semibold text-slate-900 mt-0.5">{site.dbCount}</div></div>
             </div>
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-medium text-teal-600">
-              <span>{site.suspended ? "Suspenso" : "Ativo"}</span>
-              <span className="inline-flex items-center gap-1">Gerenciar domínio<ArrowRight className="h-3.5 w-3.5" /></span>
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-medium">
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${site.suspended ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
+                {site.suspended ? "Suspenso" : "Ativo"}
+              </span>
+              <div className="flex items-center gap-2">
+                {site.domain.toLowerCase() !== panelHost && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirmDomain("");
+                      setDeleteSite(site);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3 w-3" />Apagar
+                  </button>
+                )}
+                <span className="inline-flex items-center gap-1 text-teal-600 font-semibold">Gerenciar<ArrowRight className="h-3.5 w-3.5" /></span>
+              </div>
             </div>
           </div>
         ))}
       </div>
+
+      {deleteSite && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+          onClick={() => setDeleteSite(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white border border-rose-200 shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-bold text-rose-700">Apagar domínio {deleteSite.domain}?</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Esta ação remove permanentemente o site <strong>{deleteSite.domain}</strong> (cliente <strong>{deleteSite.owner}</strong>), seus arquivos web, zona DNS local e caixas de e-mail vinculadas.
+            </p>
+            <label className="block space-y-1 text-xs">
+              <span className="text-slate-500">Digite <strong className="font-mono text-slate-900">{deleteSite.domain}</strong> para confirmar:</span>
+              <input
+                value={confirmDomain}
+                onChange={(e) => setConfirmDomain(e.target.value)}
+                placeholder={deleteSite.domain}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs outline-none focus:border-rose-500"
+              />
+            </label>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setDeleteSite(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy || confirmDomain.trim() !== deleteSite.domain}
+                onClick={async () => {
+                  const target = deleteSite;
+                  setDeleteSite(null);
+                  await onAction("delete-domain", { owner: target.owner, domain: target.domain });
+                }}
+                className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 text-xs font-semibold disabled:opacity-40"
+              >
+                Apagar permanentemente
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {clientModalOpen && (
         <QuickClientModal

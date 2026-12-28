@@ -231,7 +231,7 @@ export function UniversalMigratorView({ data, onDone }: Props) {
           includeFiles,
           includeDbs,
           includeMails,
-          includeAntiSpam: Boolean(inventory.rspamdRulesCount && includeAntiSpam),
+          includeAntiSpam: Boolean((inventory.rspamdRulesCount || inventory.spamAssassinFiles?.length) && includeAntiSpam),
           plans: inventory.plans ?? [],
           accounts: inventory.accounts ?? [],
           domains: inventory.sites.filter((s) => selected.includes(s.domain)),
@@ -423,8 +423,11 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                     <label className="flex items-center gap-1.5"><input type="checkbox" checked={includeFiles} onChange={(e) => setIncludeFiles(e.target.checked)} className="accent-teal-600" />Arquivos</label>
                     <label className="flex items-center gap-1.5"><input type="checkbox" checked={includeDbs} onChange={(e) => setIncludeDbs(e.target.checked)} className="accent-teal-600" />Bancos ({selDbs} selecionados)</label>
                     <label className="flex items-center gap-1.5"><input type="checkbox" checked={includeMails} onChange={(e) => setIncludeMails(e.target.checked)} className="accent-teal-600" />E-mails ({selMails} selecionados)</label>
-                    {Boolean(inventory.rspamdRulesCount) && (
-                      <label className="flex items-center gap-1.5 font-medium text-emerald-700"><input type="checkbox" checked={includeAntiSpam} onChange={(e) => setIncludeAntiSpam(e.target.checked)} className="accent-emerald-600" />Regras Anti-Spam (Rspamd · {inventory.rspamdRulesCount})</label>
+                    {Boolean(inventory.rspamdRulesCount || inventory.spamAssassinFiles?.length) && (
+                      <label className="flex items-center gap-1.5 font-medium text-emerald-700" title={(inventory.spamAssassinFiles ?? []).join(", ")}>
+                        <input type="checkbox" checked={includeAntiSpam} onChange={(e) => setIncludeAntiSpam(e.target.checked)} className="accent-emerald-600" />
+                        Regras Anti-Spam (Rspamd{inventory.spamAssassinFiles?.length ? ` + ${inventory.spamAssassinFiles.length} arquivos SpamAssassin .cf` : ` · ${inventory.rspamdRulesCount}`})
+                      </label>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">

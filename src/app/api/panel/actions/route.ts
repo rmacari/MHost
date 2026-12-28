@@ -11,7 +11,7 @@ import {
   saveAntiSpamConfig,
   savePackage,
 } from "@/lib/panel/server-actions";
-import { canAccessOwner, registerPanelAccount } from "@/lib/rbac";
+import { canAccessOwner, countResellerClients, deletePanelAccount, registerPanelAccount } from "@/lib/rbac";
 
 const ADMIN_ONLY_ACTIONS = new Set([
   "fw-add",
@@ -105,6 +105,44 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: false, error: "Sem permissão para backup desta conta." }, { status: 403 });
       }
       cmd += `v-backup-user ${u} no`;
+    } else if (body.action === "delete-client") {
+      const u = safeToken(p.username, "Usuário");
+      if (ctx.effectiveRole === "client" || !(await canAccessOwner(ctx, u))) {
+        return NextResponse.json({ ok: false, error: "Sem permissão para apagar esta conta." }, { status: 403 });
+      }
+      if (u === "mhostadmin" || u === "admin" || u === "root" || u === ctx.effective || u === ctx.actor) {
+        return NextResponse.json({ ok: false, error: "Esta conta administrativa protegida não pode ser apagada." }, { status: 400 });
+      }
+      const subClients = await countResellerClients(u);
+      if (subClients > 0) {
+        return NextResponse.json({ ok: false, error: `Esta revenda ainda possui ${subClients} cliente(s) vinculado(s). Remova ou transfira os clientes antes de apagar a revenda.` }, { status: 400 });
+      }
+      const res = await runOnHost(`${cmd}v-delete-user ${u}`, 45000);
+      if (res.exitCode === 0) {
+        await deletePanelAccount(u);
+      }
+      await recordAudit({ ctx, action: "delete-client", target: u, detail: `Conta ${u} removida`, ok: res.exitCode === 0 });
+      return NextResponse.json({
+        ok: res.exitCode === 0,
+        message: res.exitCode === 0 ? `Conta ${u} e todos os seus dados foram apagados.` : res.stderr.trim() || res.stdout.trim() || "Erro ao apagar conta.",
+      });
+    } else if (body.action === "delete-domain") {
+      const owner = safeToken(p.owner || ctx.effective, "Cliente");
+      const domain = safeToken(p.domain, "Domínio");
+      if (!(await canAccessOwner(ctx, owner))) {
+        return NextResponse.json({ ok: false, error: "Sem permissão para apagar este domínio." }, { status: 403 });
+      }
+      const hostRes = await runOnHost("hostname -f 2>/dev/null || hostname", 5000);
+      const panelHost = hostRes.stdout.trim().toLowerCase();
+      if (panelHost && domain.toLowerCase() === panelHost) {
+        return NextResponse.json({ ok: false, error: `O domínio principal do painel (${panelHost}) é protegido e não pode ser apagado.` }, { status: 400 });
+      }
+      const res = await runOnHost(`${cmd}v-delete-domain ${owner} ${domain}`, 30000);
+      await recordAudit({ ctx, action: "delete-domain", target: `${owner}/${domain}`, detail: `Domínio ${domain} removido`, ok: res.exitCode === 0 });
+      return NextResponse.json({
+        ok: res.exitCode === 0,
+        message: res.exitCode === 0 ? `Domínio ${domain} apagado com sucesso.` : res.stderr.trim() || res.stdout.trim() || "Erro ao apagar domínio.",
+      });
     } else if (body.action === "create-site") {
       const owner = safeToken(p.owner || ctx.effective, "Cliente");
       if (!(await canAccessOwner(ctx, owner))) {
