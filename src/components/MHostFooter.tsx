@@ -4,7 +4,7 @@ import pkg from "../../package.json";
 
 export function MHostFooter() {
   return (
-    <footer className="mt-8 pt-4 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+    <footer className="shrink-0 bg-white border-t border-slate-200/80 px-5 md:px-8 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
       <div className="flex flex-wrap items-center gap-2.5">
         <span className="rounded-full bg-teal-50 border border-teal-200/80 text-teal-700 px-2.5 py-0.5 font-mono text-[11px] font-semibold">
           MHost v{pkg.version}

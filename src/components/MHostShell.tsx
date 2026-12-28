@@ -229,30 +229,30 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] flex flex-col lg:flex-row">
-      <aside className="w-full lg:w-68 shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200/80 p-4 flex flex-col justify-between">
-        <div className="space-y-5">
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between px-1 pt-1">
-              <div className="flex items-center gap-2.5">
-                <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 text-white font-bold text-base flex items-center justify-center shadow-sm">
-                  M
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-bold text-slate-900 text-base tracking-tight">MHost</span>
-                  <span className="rounded-md bg-teal-50 border border-teal-200/80 text-teal-700 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
-                    {effectiveRole === "admin" ? "Root" : effectiveRole === "reseller" ? "Revenda" : "Cliente"}
-                  </span>
-                </div>
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#F4F6F9] flex flex-col lg:flex-row">
+      <aside className="w-full lg:w-68 shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200/80 flex flex-col lg:h-screen lg:overflow-hidden">
+        <div className="p-4 pb-3 border-b border-slate-100 space-y-2.5 shrink-0">
+          <div className="flex items-center justify-between px-1 pt-0.5">
+            <div className="flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 text-white font-bold text-base flex items-center justify-center shadow-sm">
+                M
               </div>
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" title="Servidor Online" />
+              <div className="flex items-center gap-1.5">
+                <span className="font-bold text-slate-900 text-base tracking-tight">MHost</span>
+                <span className="rounded-md bg-teal-50 border border-teal-200/80 text-teal-700 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
+                  {effectiveRole === "admin" ? "Root" : effectiveRole === "reseller" ? "Revenda" : "Cliente"}
+                </span>
+              </div>
             </div>
-            <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
-              <span className="truncate">{overview?.system.hostname}</span>
-              <span className="font-sans text-[10px] font-semibold text-emerald-600 shrink-0">Online</span>
-            </div>
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" title="Servidor Online" />
           </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
+            <span className="truncate">{overview?.system.hostname}</span>
+            <span className="font-sans text-[10px] font-semibold text-emerald-600 shrink-0">Online</span>
+          </div>
+        </div>
 
+        <nav className="flex-1 overflow-y-auto p-4 space-y-5">
           <div className="space-y-1">
             <div className="px-3 text-xs font-medium text-slate-400">Revenda & Assinaturas</div>
             {adminNav.map((item) => (
@@ -274,9 +274,9 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
               </button>
             ))}
           </div>
-        </div>
+        </nav>
 
-        <div className="pt-4 mt-4 border-t border-slate-100">
+        <div className="p-3 border-t border-slate-100 shrink-0">
           <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 flex items-center justify-between gap-2">
             <button type="button" onClick={() => switchView("profile")} className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-85" title="Abrir Meu Perfil">
               <span className="h-8 w-8 rounded-full bg-teal-600/15 border border-teal-500/30 text-teal-700 font-semibold text-xs flex items-center justify-center shrink-0 uppercase">
@@ -296,7 +296,9 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
         </div>
       </aside>
 
-      <main className="flex-1 p-5 md:p-8 max-w-7xl w-full space-y-6 min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 lg:h-screen lg:overflow-hidden">
+      <main className="flex-1 lg:overflow-y-auto">
+        <div className="p-5 md:p-8 max-w-7xl w-full space-y-6 min-w-0">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
             {view === "workspace" && selectedDomain && (
@@ -428,8 +430,10 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
             <pre className="rounded-xl bg-slate-900 text-slate-100 p-4 font-mono text-xs overflow-x-auto">{`curl -fsSL https://raw.githubusercontent.com/rmacari/MHost/main/install.sh | sudo bash`}</pre>
           </div>
         )}
-        <MHostFooter />
+        </div>
       </main>
+      <MHostFooter />
+      </div>
     </div>
   );
 }
