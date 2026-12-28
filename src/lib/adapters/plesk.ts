@@ -126,7 +126,7 @@ export async function inspectPleskServer(
       if (!username || username === "admin") return null;
       return {
         username,
-        email: email.trim() || `${username}@localhost`,
+        email: email.trim() || `${username}@mhost.local`,
         role: (type === "reseller" ? "reseller" : "client") as "reseller" | "client",
         resellerOwner: parentLogin.trim() && parentLogin.trim() !== "admin" ? sanitizeSlug(parentLogin.trim()) : null,
         planName: sitePlanByAccount.get(username) || "default",
@@ -194,7 +194,7 @@ export function generateMigrationScript(params: {
     "",
     "# 1. Garantir usuário HestiaCP",
     'if ! v-list-user "$HESTIA_USER" >/dev/null 2>&1; then',
-    '  v-add-user "$HESTIA_USER" "$(openssl rand -base64 18)" "admin@localhost"',
+    '  v-add-user "$HESTIA_USER" "$(openssl rand -base64 18)" "admin@mhost.local"',
     "fi",
     "",
     "# 2. Criar domínios web + versões PHP-FPM",

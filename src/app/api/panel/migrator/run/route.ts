@@ -21,6 +21,16 @@ function isSafeDocroot(p: string): boolean {
   return ["/var/www/", "/home/", "/www/wwwroot/", "/srv/", "/opt/"].some((pref) => p.startsWith(pref));
 }
 
+function safeEmail(raw: string | undefined, user: string, fallbackDomain?: string): string {
+  const candidate = (raw || "").trim();
+  if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(candidate)) {
+    return safeToken(candidate, "E-mail");
+  }
+  const dom = (fallbackDomain || "").trim();
+  const domainPart = /^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(dom) ? dom : "mhost.local";
+  return safeToken(`${user}@${domainPart}`, "E-mail");
+}
+
 function resolveMaildirSource(sourceType: SourceKind | undefined, owner: string, domain: string, local: string): string {
   if (sourceType === "plesk") return `/var/qmail/mailnames/${domain}/${local}/Maildir/`;
   if (sourceType === "cpanel") return `/home/${owner}/mail/${domain}/${local}/`;
@@ -122,7 +132,8 @@ export async function POST(req: Request) {
         const u = safeToken(acc.username, "Conta");
         if (u === "mhostadmin" || u === "admin" || u === "root") continue;
         const plan = safeToken(acc.planName || "default", "Plano");
-        const email = safeToken(acc.email || `${u}@localhost`, "E-mail");
+        const firstAccDom = (body.domains ?? []).find((d) => d.accountUser === u)?.domain;
+        const email = safeEmail(acc.email, u, firstAccDom);
         const pwd = crypto.randomBytes(12).toString("base64url").slice(0, 14);
         accountPasswords.set(u, pwd);
         await registerPanelAccount({
@@ -133,7 +144,9 @@ export async function POST(req: Request) {
         });
         lines.push(
           `echo ">>> Criando/verificando ${acc.role === "reseller" ? "Revenda" : "Cliente"}: ${u} (Plano: ${plan})"`,
-          `v-add-user '${u}' '${pwd}' '${email}' '${plan}' 2>/dev/null || v-change-user-package '${u}' '${plan}' 2>/dev/null || true`,
+          `EFF_PLAN='${plan}'; v-list-user-packages plain | awk '{print $1}' | grep -qx "$EFF_PLAN" || EFF_PLAN="default"`,
+          `v-list-user '${u}' >/dev/null 2>&1 || v-add-user '${u}' '${pwd}' '${email}' "$EFF_PLAN"`,
+          `v-change-user-package '${u}' "$EFF_PLAN" 2>/dev/null || true`,
         );
       }
     }
@@ -157,9 +170,12 @@ export async function POST(req: Request) {
         const autoPlan = safeToken(s.planName || "default", "Plano");
         if (!accountPasswords.has(targetUser) && targetUser !== "mhostadmin") {
           const pwd = crypto.randomBytes(12).toString("base64url").slice(0, 14);
+          const autoEmail = safeEmail(undefined, targetUser, dom);
           await registerPanelAccount({ username: targetUser, password: pwd, role: "client", resellerOwner: null });
           lines.push(
-            `v-list-user '${targetUser}' >/dev/null 2>&1 || v-add-user '${targetUser}' '${pwd}' '${targetUser}@localhost' '${autoPlan}' || true`,
+            `echo ">>> Criando/verificando conta do dono: ${targetUser} (${autoEmail})"`,
+            `EFF_PLAN='${autoPlan}'; v-list-user-packages plain | awk '{print $1}' | grep -qx "$EFF_PLAN" || EFF_PLAN="default"`,
+            `v-list-user '${targetUser}' >/dev/null 2>&1 || v-add-user '${targetUser}' '${pwd}' '${autoEmail}' "$EFF_PLAN"`,
           );
         }
       }

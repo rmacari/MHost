@@ -144,7 +144,7 @@ for f in glob.glob("/etc/apache2/sites-enabled/*.conf") + glob.glob("/etc/httpd/
     const ownerClean = o && o !== "root" && o !== "admin" && o !== u ? slugify(o) : null;
     return {
       username,
-      email: em || `${username}@localhost`,
+      email: em || `${username}@mhost.local`,
       role: (resellerSet.has(username) ? "reseller" : "client") as "reseller" | "client",
       resellerOwner: ownerClean,
       planName: slugify(pl || "default"),
