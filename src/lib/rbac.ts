@@ -55,6 +55,15 @@ export async function getPackageOwnersMap(): Promise<Map<string, string>> {
   return map;
 }
 
+export async function getPackagesByOwner(owner: string): Promise<string[]> {
+  await ensurePackageOwnersTable();
+  const res = await db.$client.execute({
+    sql: "SELECT package_name FROM package_owners WHERE owner = ?",
+    args: [owner],
+  });
+  return res.rows.map((r) => String(r.package_name || "")).filter(Boolean);
+}
+
 export async function canAccessDomain(ctx: SessionContext, domainRaw: string): Promise<boolean> {
   if (ctx.effectiveRole === "admin") return true;
   const domain = domainRaw.trim().toLowerCase();
@@ -181,16 +190,21 @@ export async function filterOverviewForContext(
     };
   });
 
+  const pkgOwners = await getPackageOwnersMap();
+  const enrichedPackages = overview.packages.map((p) => ({
+    ...p,
+    owner: pkgOwners.get(p.name) || "admin",
+  }));
+
   if (ctx.effectiveRole === "admin") {
-    return { ...overview, clients: enrichedClients };
+    return { ...overview, clients: enrichedClients, packages: enrichedPackages };
   }
 
   const allowed = await getAllowedOwners(ctx);
   const has = (owner: string) => (allowed ? allowed.has(owner) : true);
-  const pkgOwners = await getPackageOwnersMap();
   const visiblePackages =
     ctx.effectiveRole === "reseller"
-      ? overview.packages.filter((p) => pkgOwners.get(p.name) === ctx.effective)
+      ? enrichedPackages.filter((p) => p.owner === ctx.effective)
       : [];
 
   return {

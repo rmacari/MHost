@@ -25,20 +25,37 @@ function formatDiskQuota(mbRaw: string): string {
 
 export function PlansView({ data, onAction, busy }: ActionProps) {
   const [query, setQuery] = useState("");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "reseller">("all");
   const [viewMode, setViewMode] = useState<"cards" | "list">("cards");
   const [modalOpen, setModalOpen] = useState(false);
   const [editPkg, setEditPkg] = useState<HostingPackage | null>(null);
 
-  const filtered = data.packages.filter((p) =>
-    !query.trim() || p.name.toLowerCase().includes(query.toLowerCase().trim())
-  );
+  const hasBothScopes = data.packages.some((p) => (p.owner || "admin") === "admin") && data.packages.some((p) => (p.owner || "admin") !== "admin");
+  const globalCount = data.packages.filter((p) => (p.owner || "admin") === "admin").length;
+  const resellerCount = data.packages.length - globalCount;
+
+  const filtered = data.packages.filter((p) => {
+    const isGlobal = (p.owner || "admin") === "admin";
+    if (scopeFilter === "global" && !isGlobal) return false;
+    if (scopeFilter === "reseller" && isGlobal) return false;
+    return !query.trim() || p.name.toLowerCase().includes(query.toLowerCase().trim()) || (p.owner || "").toLowerCase().includes(query.toLowerCase().trim());
+  });
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-slate-500">
-          {data.packages.length} plano(s) configurado(s) · clique em + Novo plano para criar sem poluir a tela.
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-xs text-slate-500">
+            {data.packages.length} plano(s) configurado(s)
+          </p>
+          {hasBothScopes && (
+            <div className="inline-flex rounded-xl bg-white border border-slate-200 p-0.5 text-[11px]">
+              <button type="button" onClick={() => setScopeFilter("all")} className={`rounded-lg px-2.5 py-1 font-medium ${scopeFilter === "all" ? "bg-teal-600 text-white" : "text-slate-600"}`}>Todos ({data.packages.length})</button>
+              <button type="button" onClick={() => setScopeFilter("global")} className={`rounded-lg px-2.5 py-1 font-medium ${scopeFilter === "global" ? "bg-teal-600 text-white" : "text-slate-600"}`}>Globais ({globalCount})</button>
+              <button type="button" onClick={() => setScopeFilter("reseller")} className={`rounded-lg px-2.5 py-1 font-medium ${scopeFilter === "reseller" ? "bg-teal-600 text-white" : "text-slate-600"}`}>Revendas ({resellerCount})</button>
+            </div>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filtrar plano..." className="rounded-xl bg-white border border-slate-200 px-3 py-2 w-44" />
           <div className="inline-flex rounded-xl bg-white border border-slate-200 p-0.5">
@@ -55,15 +72,17 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 text-xs">
           {filtered.map((pkg) => {
             const isProtected = pkg.name === "default" || pkg.name === "system";
+            const isGlobal = (pkg.owner || "admin") === "admin";
             return (
               <div key={pkg.name} className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-sm text-slate-900 truncate">{pkg.name}</span>
-                  {isProtected ? (
-                    <span className="rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5 text-[10px] font-medium shrink-0">Sistema</span>
-                  ) : (
-                    <span className="font-mono font-semibold text-teal-600 shrink-0">{formatDiskQuota(pkg.diskQuotaMb)}</span>
-                  )}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-sm text-slate-900 truncate block">{pkg.name}</span>
+                    <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${isGlobal ? "bg-slate-100 text-slate-600" : "bg-indigo-50 text-indigo-700"}`}>
+                      {isProtected ? "Sistema (Global)" : isGlobal ? "Global (Servidor)" : `Revenda: ${pkg.owner}`}
+                    </span>
+                  </div>
+                  <span className="font-mono font-semibold text-teal-600 shrink-0">{formatDiskQuota(pkg.diskQuotaMb)}</span>
                 </div>
                 <div className="font-mono text-[11px] text-slate-500">
                   {pkg.webDomains} dom · {pkg.mailDomains} mail · {pkg.databases} DB · {formatDiskQuota(pkg.diskQuotaMb)}
@@ -82,14 +101,20 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
         <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-x-auto text-xs">
           <table className="w-full text-left">
             <thead className="border-b border-slate-200 text-slate-500">
-              <tr><th className="px-4 py-2.5 font-medium">Plano</th><th className="px-4 py-2.5 font-medium">Disco</th><th className="px-4 py-2.5 font-medium">Domínios</th><th className="px-4 py-2.5 font-medium">E-mails</th><th className="px-4 py-2.5 font-medium">Bancos</th><th className="px-4 py-2.5 text-right font-medium">Ações</th></tr>
+              <tr><th className="px-4 py-2.5 font-medium">Plano</th><th className="px-4 py-2.5 font-medium">Escopo / Dono</th><th className="px-4 py-2.5 font-medium">Disco</th><th className="px-4 py-2.5 font-medium">Domínios</th><th className="px-4 py-2.5 font-medium">E-mails</th><th className="px-4 py-2.5 font-medium">Bancos</th><th className="px-4 py-2.5 text-right font-medium">Ações</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono">
               {filtered.map((pkg) => {
                 const isProtected = pkg.name === "default" || pkg.name === "system";
+                const isGlobal = (pkg.owner || "admin") === "admin";
                 return (
                   <tr key={pkg.name}>
-                    <td className="px-4 py-2.5 font-sans font-semibold text-slate-900">{pkg.name} {isProtected && <span className="text-[10px] text-emerald-600 ml-1">(Sistema)</span>}</td>
+                    <td className="px-4 py-2.5 font-sans font-semibold text-slate-900">{pkg.name}</td>
+                    <td className="px-4 py-2.5 font-sans">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${isGlobal ? "bg-slate-100 text-slate-600" : "bg-indigo-50 text-indigo-700"}`}>
+                        {isProtected ? "Sistema" : isGlobal ? "Global" : `Revenda: ${pkg.owner}`}
+                      </span>
+                    </td>
                     <td className="px-4 py-2.5 text-teal-600">{formatDiskQuota(pkg.diskQuotaMb)}</td>
                     <td className="px-4 py-2.5">{pkg.webDomains}</td>
                     <td className="px-4 py-2.5">{pkg.mailDomains}</td>

@@ -26,6 +26,7 @@ export interface HostingPackage {
   databases: string;
   diskQuotaMb: string;
   bandwidthMb: string;
+  owner?: string;
 }
 
 export interface DomainItem {

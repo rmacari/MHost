@@ -12,7 +12,7 @@ import {
   savePackage,
 } from "@/lib/panel/server-actions";
 import { verifyDomainOwnership } from "@/lib/domain-verify";
-import { canAccessOwner, countResellerClients, deletePackageOwner, deletePanelAccount, getPackageOwner, registerPanelAccount, setPackageOwner, setPanelAccountRole } from "@/lib/rbac";
+import { canAccessOwner, countResellerClients, deletePackageOwner, deletePanelAccount, getPackageOwner, getPackagesByOwner, registerPanelAccount, setPackageOwner, setPanelAccountRole } from "@/lib/rbac";
 
 const ADMIN_ONLY_ACTIONS = new Set([
   "fw-add",
@@ -182,13 +182,23 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: false, error: `Esta revenda ainda possui ${subClients} cliente(s) vinculado(s). Remova ou transfira os clientes antes de apagar a revenda.` }, { status: 400 });
       }
       const res = await runOnHost(`${cmd}v-delete-user ${u}`, 45000);
+      let deletedPkgs = 0;
       if (res.exitCode === 0) {
         await deletePanelAccount(u);
+        const ownedPkgs = await getPackagesByOwner(u);
+        for (const pkgName of ownedPkgs) {
+          if (pkgName === "default" || pkgName === "system") continue;
+          await runOnHost(`${cmd}v-delete-user-package '${safeToken(pkgName, "Plano")}' 2>/dev/null || true`, 10000);
+          await deletePackageOwner(pkgName);
+          deletedPkgs++;
+        }
       }
-      await recordAudit({ ctx, action: "delete-client", target: u, detail: `Conta ${u} removida`, ok: res.exitCode === 0 });
+      await recordAudit({ ctx, action: "delete-client", target: u, detail: `Conta ${u} removida${deletedPkgs ? ` (+ ${deletedPkgs} plano(s) da revenda)` : ""}`, ok: res.exitCode === 0 });
       return NextResponse.json({
         ok: res.exitCode === 0,
-        message: res.exitCode === 0 ? `Conta ${u} e todos os seus dados foram apagados.` : res.stderr.trim() || res.stdout.trim() || "Erro ao apagar conta.",
+        message: res.exitCode === 0
+          ? `Conta ${u}${deletedPkgs ? ` e ${deletedPkgs} plano(s) próprio(s)` : ""} apagados com sucesso.`
+          : res.stderr.trim() || res.stdout.trim() || "Erro ao apagar conta.",
       });
     } else if (body.action === "delete-domain") {
       const owner = safeToken(p.owner || ctx.effective, "Cliente");
