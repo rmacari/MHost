@@ -176,7 +176,7 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
         'export PATH="$PATH:/usr/local/hestia/bin"',
         `echo "===W==="; v-list-web-domains ${safeU} json 2>/dev/null || echo "{}"`,
         `echo "===D==="; v-list-databases ${safeU} plain 2>/dev/null || true`,
-        `echo "===M==="; for d in $(v-list-mail-domains ${safeU} plain 2>/dev/null | awk '{print $1}'); do v-list-mail-accounts ${safeU} "$d" plain 2>/dev/null | awk -v dom="$d" '{print $1"@"dom "\t" $2 "\t" $3}'; done`,
+        `echo "===M==="; for d in $(v-list-mail-domains ${safeU} plain 2>/dev/null | awk '{print $1}'); do v-list-mail-accounts ${safeU} "$d" json 2>/dev/null | node -e 'const d=process.argv[1];let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const j=JSON.parse(s||"{}");for(const [k,v] of Object.entries(j))console.log(k+"@"+d+"\t"+(v.QUOTA||"unlimited")+"\t"+(v.U_DISK||0));}catch{}})' "$d"; done`,
       ].join(" ; "),
       15000
     );
