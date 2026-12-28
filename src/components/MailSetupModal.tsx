@@ -6,21 +6,28 @@ import { useState } from "react";
 interface Props {
   email: string;
   mailHost: string;
+  owner?: string;
   onClose: () => void;
 }
 
-export function MailSetupModal({ email, mailHost, onClose }: Props) {
+export function MailSetupModal({ email, mailHost, owner, onClose }: Props) {
   const [copied, setCopied] = useState(false);
+  const [protocol, setProtocol] = useState<"imap" | "pop3">("imap");
 
-  const webmailUrl = `https://${mailHost}/webmail/?_user=${encodeURIComponent(email)}`;
-  const mobileconfigUrl = `/api/panel/mail/autoconfig?email=${encodeURIComponent(email)}&host=${encodeURIComponent(mailHost)}`;
+  const [accountPart, domainPart] = email.split("@");
+  const webmailUrl =
+    owner && accountPart && domainPart
+      ? `/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domainPart)}&account=${encodeURIComponent(accountPart)}`
+      : `https://${mailHost}/webmail/?_user=${encodeURIComponent(email)}`;
+  const mobileconfigUrl = `/api/panel/mail/autoconfig?email=${encodeURIComponent(email)}&host=${encodeURIComponent(mailHost)}&protocol=${protocol}`;
 
+  const isPop = protocol === "pop3";
   const instructionsText = [
-    `Configuração de E-mail — ${email}`,
-    `Webmail: ${webmailUrl}`,
+    `Configuração de E-mail (${isPop ? "POP3" : "IMAP"}) — ${email}`,
+    `Webmail: https://${mailHost}/webmail/`,
     ``,
-    `Servidor de Entrada (IMAP): ${mailHost}`,
-    `Porta IMAP: 993 (SSL/TLS obrigatório)`,
+    isPop ? `Servidor de Entrada (POP3): ${mailHost}` : `Servidor de Entrada (IMAP): ${mailHost}`,
+    isPop ? `Porta POP3: 995 (SSL/TLS) ou 110 (STARTTLS)` : `Porta IMAP: 993 (SSL/TLS obrigatório)`,
     `Servidor de Saída (SMTP): ${mailHost}`,
     `Porta SMTP: 465 (SSL/TLS) ou 587 (STARTTLS)`,
     `Usuário: ${email}`,
@@ -55,9 +62,26 @@ export function MailSetupModal({ email, mailHost, onClose }: Props) {
           </button>
         </div>
 
+        <div className="inline-flex w-full rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setProtocol("imap")}
+            className={`flex-1 rounded-lg py-1.5 transition ${!isPop ? "bg-white text-teal-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
+          >
+            IMAP (Recomendado)
+          </button>
+          <button
+            type="button"
+            onClick={() => setProtocol("pop3")}
+            className={`flex-1 rounded-lg py-1.5 transition ${isPop ? "bg-white text-teal-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
+          >
+            POP3
+          </button>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <a href={mobileconfigUrl} download className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 text-xs font-medium">
-            <Download className="h-3.5 w-3.5" />Baixar perfil Apple (.mobileconfig)
+            <Download className="h-3.5 w-3.5" />Perfil Apple {isPop ? "POP3" : "IMAP"} (.mobileconfig)
           </a>
           <a href={webmailUrl} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 px-4 py-2.5 text-xs font-medium">
             <ExternalLink className="h-3.5 w-3.5" />Abrir Webmail
@@ -66,12 +90,14 @@ export function MailSetupModal({ email, mailHost, onClose }: Props) {
 
         <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 text-xs">
           <div className="px-3.5 py-2.5 flex justify-between gap-2">
-            <span className="text-slate-500">Servidor IMAP / SMTP</span>
+            <span className="text-slate-500">Servidor {isPop ? "POP3" : "IMAP"} / SMTP</span>
             <span className="font-mono font-medium text-slate-900">{mailHost}</span>
           </div>
           <div className="px-3.5 py-2.5 flex justify-between gap-2">
-            <span className="text-slate-500">Entrada (IMAP)</span>
-            <span className="font-mono font-medium text-slate-900">Porta 993 · SSL/TLS</span>
+            <span className="text-slate-500">Entrada ({isPop ? "POP3" : "IMAP"})</span>
+            <span className="font-mono font-medium text-slate-900">
+              {isPop ? "Porta 995 (SSL) ou 110 (STARTTLS)" : "Porta 993 · SSL/TLS"}
+            </span>
           </div>
           <div className="px-3.5 py-2.5 flex justify-between gap-2">
             <span className="text-slate-500">Saída (SMTP)</span>

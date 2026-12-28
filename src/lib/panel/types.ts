@@ -103,6 +103,8 @@ export interface HostingOverview {
     address: string;
     domain: string;
     owner: string;
+    quota?: string;
+    diskUsedMb?: number;
   }>;
   firewallRules: FirewallRule[];
   firewallPreset: string;

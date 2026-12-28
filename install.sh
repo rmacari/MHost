@@ -207,11 +207,11 @@ server {
         alias /var/lib/roundcube/public_html/;
         index index.php;
         location ~ ^/webmail/(config|temp|logs|SQL|bin|vendor|tests)/ { deny all; return 404; }
-        location ~ ^/webmail/(?<rc_php>.*\.php)$ {
-            alias         /var/lib/roundcube/public_html/$rc_php;
+        location ~ ^/webmail/(?<rc_php>.+?\.php)(?<rc_path>/.*)?$ {
             include       /etc/nginx/fastcgi_params;
             fastcgi_index index.php;
-            fastcgi_param SCRIPT_FILENAME $request_filename;
+            fastcgi_param SCRIPT_FILENAME /var/lib/roundcube/public_html/$rc_php;
+            fastcgi_param PATH_INFO $rc_path;
             fastcgi_pass  unix:/run/php/www.sock;
         }
     }
@@ -233,6 +233,8 @@ EOF
 /usr/local/hestia/bin/v-add-letsencrypt-domain mhostadmin "$MHOST_HOSTNAME" 2>/dev/null || true
 /usr/local/hestia/bin/v-change-web-domain-proxy-tpl mhostadmin "$MHOST_HOSTNAME" mhost-proxy yes 2>/dev/null || true
 nginx -t && systemctl reload nginx
+
+bash "$APP_DIR/scripts/setup-sso.sh" || true
 
 echo ""
 echo "=========================================================="

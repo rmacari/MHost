@@ -176,7 +176,7 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
         'export PATH="$PATH:/usr/local/hestia/bin"',
         `echo "===W==="; v-list-web-domains ${safeU} json 2>/dev/null || echo "{}"`,
         `echo "===D==="; v-list-databases ${safeU} plain 2>/dev/null || true`,
-        `echo "===M==="; for d in $(v-list-mail-domains ${safeU} plain 2>/dev/null | awk '{print $1}'); do v-list-mail-accounts ${safeU} "$d" plain 2>/dev/null | awk -v dom="$d" '{print $1"@"dom}'; done`,
+        `echo "===M==="; for d in $(v-list-mail-domains ${safeU} plain 2>/dev/null | awk '{print $1}'); do v-list-mail-accounts ${safeU} "$d" plain 2>/dev/null | awk -v dom="$d" '{print $1"@"dom "\t" $2 "\t" $3}'; done`,
       ].join(" ; "),
       15000
     );
@@ -190,7 +190,16 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
 
     const userMails: HostingOverview["mails"] = [];
     for (const l of uSec.M ?? []) {
-      if (l.includes("@")) userMails.push({ address: l, domain: l.split("@")[1] || "", owner: safeU });
+      const [addr, quotaRaw, diskRaw] = l.split("\t");
+      if (addr && addr.includes("@")) {
+        userMails.push({
+          address: addr.trim(),
+          domain: addr.trim().split("@")[1] || "",
+          owner: safeU,
+          quota: (quotaRaw || "unlimited").trim(),
+          diskUsedMb: Number(diskRaw || 0) || 0,
+        });
+      }
     }
     mails.push(...userMails);
 

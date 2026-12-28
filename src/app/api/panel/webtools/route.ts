@@ -50,7 +50,13 @@ export async function GET(req: Request) {
       const info = parsed[safeDom];
       const users = (info?.FTP_USER || "").split(",").map((s) => s.trim()).filter(Boolean);
       const paths = (info?.FTP_PATH || "").split(",").map((s) => s.trim());
-      return NextResponse.json({ accounts: users.map((u, i) => ({ user: u, path: paths[i] || "/public_html" })) });
+      const baseFtpDir = `/home/${safeOwner}/web/${safeDom}`;
+      return NextResponse.json({
+        accounts: users.map((u, i) => {
+          const sub = (paths[i] || "").replace(/^\/+/, "");
+          return { user: u, path: sub ? `${baseFtpDir}/${sub}` : baseFtpDir };
+        }),
+      });
     }
 
     if (kind === "cron") {

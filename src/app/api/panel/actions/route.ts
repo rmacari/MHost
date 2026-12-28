@@ -459,9 +459,15 @@ export async function POST(req: Request) {
       detail: res.exitCode === 0 ? "Executado com sucesso" : (res.stderr || res.stdout).trim().slice(0, 140),
       ok: res.exitCode === 0,
     });
+    let errMsg = res.stderr.trim() || res.stdout.trim() || "Erro ao executar ação.";
+    if (res.exitCode !== 0 && body.action === "enable-ssl") {
+      if (/DNS record for .+ doesn'?t exist|validation status 400|No valid IP|NXDOMAIN/i.test(errMsg)) {
+        errMsg = `Não foi possível emitir o SSL Let's Encrypt para ${p.domain || "este domínio"}: o registro DNS (tipo A) ainda não existe ou não aponta para este servidor. Aponte o domínio para o IP público do servidor, aguarde a propagação do DNS e tente novamente.`;
+      }
+    }
     return NextResponse.json({
       ok: res.exitCode === 0,
-      message: res.exitCode === 0 ? "Ação executada com sucesso." : res.stderr.trim() || res.stdout.trim() || "Erro ao executar ação.",
+      message: res.exitCode === 0 ? "Ação executada com sucesso." : errMsg,
     });
   } catch (err: unknown) {
     return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Erro" }, { status: 400 });

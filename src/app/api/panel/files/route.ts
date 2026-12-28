@@ -12,22 +12,21 @@ const execFileAsync = promisify(execFile);
 const MAX_EDIT_BYTES = 2 * 1024 * 1024;
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
-function resolveConfined(owner: string, domain: string, rel: string) {
+function resolveConfined(owner: string, _domain: string, rel: string) {
   const safeOwner = safeToken(owner, "Cliente");
-  const safeDom = safeToken(domain, "Domínio");
-  const baseRaw = `/home/${safeOwner}/web/${safeDom}/public_html`;
-  if (!fs.existsSync(baseRaw)) throw new Error("Diretório public_html não encontrado.");
+  const baseRaw = `/home/${safeOwner}`;
+  if (!fs.existsSync(baseRaw)) throw new Error(`Diretório /home/${safeOwner} não encontrado.`);
   const baseReal = fs.realpathSync(baseRaw);
   const cleanRel = (rel || "").replace(/^\/+/, "");
   if (cleanRel.includes("..")) throw new Error("Caminho inválido.");
   const target = path.resolve(baseReal, cleanRel);
   if (target !== baseReal && !target.startsWith(`${baseReal}${path.sep}`)) {
-    throw new Error("Acesso fora da pasta do domínio bloqueado.");
+    throw new Error("Acesso fora do diretório do usuário bloqueado.");
   }
   if (fs.existsSync(target)) {
     const targetReal = fs.realpathSync(target);
     if (targetReal !== baseReal && !targetReal.startsWith(`${baseReal}${path.sep}`)) {
-      throw new Error("Symlink fora da pasta do domínio bloqueado.");
+      throw new Error("Symlink fora do diretório do usuário bloqueado.");
     }
   }
   return { baseReal, target, safeOwner };
@@ -144,7 +143,10 @@ export async function POST(req: Request) {
 
     if (body.action === "delete") {
       const { baseReal, target } = resolveConfined(body.owner, body.domain, body.path || "");
-      if (target === baseReal) return NextResponse.json({ ok: false, error: "A pasta raiz public_html não pode ser apagada." }, { status: 400 });
+      const relFromBase = path.relative(baseReal, target).replaceAll("\\", "/");
+      if (target === baseReal || relFromBase === "conf" || relFromBase.startsWith("conf/")) {
+        return NextResponse.json({ ok: false, error: "A pasta raiz do usuário e a pasta de sistema conf/ não podem ser apagadas." }, { status: 400 });
+      }
       fs.rmSync(target, { recursive: true, force: true });
       await recordAudit({ ctx, action: "file-delete", target: `${body.domain}/${body.path}`, detail: "Removido", ok: true });
       return NextResponse.json({ ok: true, message: "Item removido." });

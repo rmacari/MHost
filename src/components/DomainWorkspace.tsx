@@ -133,9 +133,24 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
           <a href={`https://${domain.domain}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
             <ExternalLink className="h-3.5 w-3.5" />Abrir site
           </a>
-          <a href={`https://${data.system.hostname}/webmail/`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-            <Mail className="h-3.5 w-3.5" />Webmail
-          </a>
+          {domainMails.length > 0 ? (
+            <a
+              href={`/api/panel/webmail-sso?owner=${encodeURIComponent(domain.owner)}&domain=${encodeURIComponent(domain.domain)}&account=${encodeURIComponent(domainMails[0].address.split("@")[0])}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Mail className="h-3.5 w-3.5" />Webmail
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setWsTab("mail")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Mail className="h-3.5 w-3.5" />Webmail
+            </button>
+          )}
           <button
             type="button"
             disabled={busy}
@@ -217,7 +232,7 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
                 <HardDrive className="h-3.5 w-3.5 text-teal-600" />Gerar Backup agora
               </button>
               <a
-                href={`https://${data.system.hostname}/phpmyadmin/`}
+                href={`/api/panel/pma-sso?owner=${encodeURIComponent(domain.owner)}`}
                 target="_blank"
                 rel="noreferrer"
                 className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 py-2 text-xs font-semibold text-slate-700"
@@ -288,7 +303,7 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
       {wsTab === "logs" && <LogsView effectiveRole={effectiveRole} domain={domain.domain} owner={domain.owner} />}
 
       {setupMail && (
-        <MailSetupModal email={setupMail} mailHost={data.system.hostname} onClose={() => setSetupMail(null)} />
+        <MailSetupModal email={setupMail} mailHost={data.system.hostname} owner={domain.owner} onClose={() => setSetupMail(null)} />
       )}
     </div>
   );

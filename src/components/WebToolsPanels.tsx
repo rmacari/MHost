@@ -1,9 +1,17 @@
 "use client";
 
-import { Clock, Database, Download, ExternalLink, HardDrive, KeyRound, Mail, Plus, RotateCcw, Server, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { Clock, Database, Download, ExternalLink, HardDrive, KeyRound, Mail, Plus, RotateCcw, Server, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { HostingOverview } from "@/lib/panel/types";
 import { useDialog } from "./DialogProvider";
+
+function fmtMailQuota(q?: string) {
+  if (!q || q === "unlimited") return "Ilimitada";
+  const n = Number(q);
+  if (!Number.isFinite(n) || n <= 0) return "Ilimitada";
+  if (n >= 1024 && n % 1024 === 0) return `${n / 1024} GB`;
+  return `${n} MB`;
+}
 
 async function postWebtool(payload: Record<string, string>) {
   const res = await fetch("/api/panel/webtools", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
@@ -24,7 +32,37 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [quotaModal, setQuotaModal] = useState<{ address: string; local: string; value: string; unit: "MB" | "GB"; unlimited: boolean } | null>(null);
   const list = mails.filter((m) => m.domain === domain);
+
+  function openQuotaModal(m: HostingOverview["mails"][number]) {
+    const local = m.address.split("@")[0];
+    const raw = m.quota || "unlimited";
+    const num = Number(raw);
+    if (!raw || raw === "unlimited" || !Number.isFinite(num) || num <= 0) {
+      setQuotaModal({ address: m.address, local, value: "1", unit: "GB", unlimited: true });
+    } else if (num >= 1024 && num % 1024 === 0) {
+      setQuotaModal({ address: m.address, local, value: String(num / 1024), unit: "GB", unlimited: false });
+    } else {
+      setQuotaModal({ address: m.address, local, value: String(num), unit: "MB", unlimited: false });
+    }
+  }
+
+  async function saveQuotaModal() {
+    if (!quotaModal) return;
+    let finalQuota = "unlimited";
+    if (!quotaModal.unlimited) {
+      const n = Number(quotaModal.value);
+      if (!Number.isFinite(n) || n <= 0) {
+        setMsg("Informe um tamanho válido maior que zero.");
+        return;
+      }
+      finalQuota = String(Math.round(quotaModal.unit === "GB" ? n * 1024 : n));
+    }
+    const local = quotaModal.local;
+    setQuotaModal(null);
+    await run({ action: "mail-quota", account: local, quota: finalQuota });
+  }
 
   async function run(payload: Record<string, string>) {
     setBusy(true);
@@ -42,7 +80,14 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
     <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2"><Mail className="h-4 w-4 text-indigo-600" />Contas de E-mail (@{domain})</h3>
-        <a href={`https://${hostname}/webmail/`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+        <a
+          href={list.length > 0
+            ? `/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(list[0].address.split("@")[0])}`
+            : `https://${hostname}/webmail/`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
           <ExternalLink className="h-3.5 w-3.5" />Abrir Webmail
         </a>
       </div>
@@ -62,20 +107,73 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
             <div key={m.address} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="font-mono font-semibold text-slate-900">{m.address}</div>
-                <div className="text-[11px] text-slate-500">Domínio: {m.domain}</div>
+                <div className="text-[11px] text-slate-500">
+                  Cota: <strong className="text-slate-700">{fmtMailQuota(m.quota)}</strong>
+                  {typeof m.diskUsedMb === "number" ? ` · Uso: ${m.diskUsedMb} MB` : ""}
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <a href={`https://${hostname}/webmail/?_user=${encodeURIComponent(m.address)}`} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50">Webmail</a>
+                <a href={`/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(local)}`} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50">Webmail</a>
                 <button type="button" onClick={() => onOpenSetup(m.address)} className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-700 px-2.5 py-1 font-medium"><SlidersHorizontal className="h-3 w-3" />Configurar</button>
                 <button type="button" disabled={busy} onClick={async () => { const p = await prompt({ title: `Alterar senha de ${m.address}`, inputType: "password", placeholder: "Nova senha forte", confirmLabel: "Salvar senha" }); if (p) run({ action: "mail-password", account: local, password: p }); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50"><KeyRound className="h-3 w-3" />Senha</button>
                 <button type="button" disabled={busy} onClick={async () => { const f = await prompt({ title: `Encaminhar e-mails de ${m.address}`, placeholder: "destino@seudominio.com", confirmLabel: "Salvar" }); if (f) run({ action: "mail-forward", account: local, forwardTo: f.trim() }); }} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Encaminhar</button>
-                <button type="button" disabled={busy} onClick={async () => { const q = await prompt({ title: `Alterar cota de ${m.address}`, message: "Informe o tamanho em MB ou unlimited.", defaultValue: "1024", confirmLabel: "Salvar cota" }); if (q) run({ action: "mail-quota", account: local, quota: q.trim() }); }} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Cota</button>
+                <button type="button" disabled={busy} onClick={() => openQuotaModal(m)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Cota</button>
                 <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Apagar caixa ${m.address}?`, message: "Todas as mensagens desta caixa de e-mail serão apagadas permanentemente.", confirmLabel: "Apagar caixa", tone: "danger" })) run({ action: "mail-delete", account: local }); }} className="rounded-lg border border-rose-200 px-2 py-1 text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             </div>
           );
         })}
       </div>
+
+      {quotaModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="font-semibold text-sm text-slate-900">Alterar cota de {quotaModal.address}</h4>
+                <p className="text-xs text-slate-500 mt-0.5">Escolha o limite em MB, GB ou ilimitado.</p>
+              </div>
+              <button type="button" onClick={() => setQuotaModal(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={quotaModal.unlimited}
+                onChange={(e) => setQuotaModal({ ...quotaModal, unlimited: e.target.checked })}
+                className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+              />
+              Cota ilimitada (unlimited)
+            </label>
+
+            {!quotaModal.unlimited && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  step="any"
+                  value={quotaModal.value}
+                  onChange={(e) => setQuotaModal({ ...quotaModal, value: e.target.value })}
+                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono outline-none focus:border-teal-500"
+                />
+                <select
+                  value={quotaModal.unit}
+                  onChange={(e) => setQuotaModal({ ...quotaModal, unit: e.target.value as "MB" | "GB" })}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-teal-700 outline-none focus:border-teal-500"
+                >
+                  <option value="MB">MB</option>
+                  <option value="GB">GB</option>
+                </select>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setQuotaModal(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Cancelar</button>
+              <button type="button" disabled={busy} onClick={saveQuotaModal} className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-semibold disabled:opacity-50">Salvar cota</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -128,7 +226,7 @@ export function DatabasesManagerPanel({ owner, hostname, databases, onCreateDb, 
     <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2"><Database className="h-4 w-4 text-amber-600" />Bancos de Dados MariaDB ({owner})</h3>
-        <a href={`https://${hostname}/phpmyadmin/`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-1.5 text-xs font-medium">
+        <a href={`/api/panel/pma-sso?owner=${encodeURIComponent(owner)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-1.5 text-xs font-medium">
           <ExternalLink className="h-3.5 w-3.5" />Abrir phpMyAdmin
         </a>
       </div>
@@ -150,6 +248,7 @@ export function DatabasesManagerPanel({ owner, hostname, databases, onCreateDb, 
               <div className="text-[11px] text-slate-500">Usuário: {db.dbUser} · {db.engine}</div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              <a href={`/api/panel/pma-sso?owner=${encodeURIComponent(owner)}&db=${encodeURIComponent(db.name)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-700 px-2.5 py-1 font-medium hover:bg-teal-100"><ExternalLink className="h-3 w-3" />phpMyAdmin</a>
               <a href={`/api/panel/webtools?kind=db-export&owner=${encodeURIComponent(owner)}&db=${encodeURIComponent(db.name)}`} download className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"><Download className="h-3 w-3" />Exportar .sql</a>
               <label className="cursor-pointer inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50">
                 <Upload className="h-3 w-3" />Importar .sql
@@ -219,8 +318,9 @@ export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: s
         <div className="rounded-xl bg-slate-50 border border-slate-200 divide-y divide-slate-200/70">
           <div className="px-3 py-2 flex justify-between"><span className="text-slate-500">Host</span><span className="font-mono font-medium">{hostname}</span></div>
           <div className="px-3 py-2 flex justify-between"><span className="text-slate-500">Porta FTP / FTPS</span><span className="font-mono font-medium">21 (TLS)</span></div>
-          <div className="px-3 py-2 flex justify-between"><span className="text-slate-500">Porta SFTP</span><span className="font-mono font-medium">22</span></div>
-          <div className="px-3 py-2 flex justify-between"><span className="text-slate-500">Pasta Raiz</span><span className="font-mono font-medium">/public_html</span></div>
+          <div className="px-3 py-2 flex justify-between gap-2"><span className="text-slate-500">Porta SFTP</span><span className="font-mono font-medium">22</span></div>
+          <div className="px-3 py-2 flex justify-between gap-2"><span className="text-slate-500">Raiz do Usuário (SFTP)</span><span className="font-mono font-medium">/home/{owner}</span></div>
+          <div className="px-3 py-2 flex justify-between gap-2"><span className="text-slate-500">Pasta Pública do Site</span><span className="font-mono font-medium truncate">/home/{owner}/web/{domain}/public_html</span></div>
         </div>
       </div>
     </div>

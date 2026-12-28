@@ -21,6 +21,11 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const email = url.searchParams.get("email")?.trim().toLowerCase() || "";
   const host = url.searchParams.get("host")?.trim().toLowerCase() || "";
+  const protocol = url.searchParams.get("protocol")?.trim().toLowerCase() === "pop3" ? "pop3" : "imap";
+  const isPop = protocol === "pop3";
+  const accountType = isPop ? "EmailTypePOP" : "EmailTypeIMAP";
+  const incomingPort = isPop ? 995 : 993;
+  const protoLabel = isPop ? "POP3" : "IMAP";
 
   if (!SAFE_EMAIL.test(email) || !SAFE_HOST.test(host)) {
     return NextResponse.json({ error: "Parâmetros email ou host inválidos." }, { status: 400 });
@@ -45,7 +50,7 @@ export async function GET(req: Request) {
       <key>EmailAccountName</key>
       <string>${safeEmail}</string>
       <key>EmailAccountType</key>
-      <string>EmailTypeIMAP</string>
+      <string>${accountType}</string>
       <key>EmailAddress</key>
       <string>${safeEmail}</string>
       <key>IncomingMailServerAuthentication</key>
@@ -53,7 +58,7 @@ export async function GET(req: Request) {
       <key>IncomingMailServerHostName</key>
       <string>${safeHost}</string>
       <key>IncomingMailServerPortNumber</key>
-      <integer>993</integer>
+      <integer>${incomingPort}</integer>
       <key>IncomingMailServerUseSSL</key>
       <true/>
       <key>IncomingMailServerUsername</key>
@@ -71,7 +76,7 @@ export async function GET(req: Request) {
       <key>OutgoingPasswordSameAsIncomingPassword</key>
       <true/>
       <key>PayloadDescription</key>
-      <string>Configuração automática de e-mail IMAP/SMTP via MHost</string>
+      <string>Configuração automática de e-mail ${protoLabel}/SMTP via MHost</string>
       <key>PayloadDisplayName</key>
       <string>E-mail ${safeEmail}</string>
       <key>PayloadIdentifier</key>
@@ -104,7 +109,7 @@ export async function GET(req: Request) {
 </plist>
 `;
 
-  const filename = `${email.replace(/[^a-z0-9._-]/gi, "_")}.mobileconfig`;
+  const filename = `${email.replace(/[^a-z0-9._-]/gi, "_")}-${protocol}.mobileconfig`;
   return new NextResponse(xml, {
     status: 200,
     headers: {

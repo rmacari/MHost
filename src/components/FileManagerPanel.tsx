@@ -99,15 +99,33 @@ export function FileManagerPanel({ owner, domain }: { owner: string; domain: str
   }
 
   const parentPath = curPath.includes("/") ? curPath.slice(0, curPath.lastIndexOf("/")) : "";
+  const crumbs = curPath ? curPath.split("/").filter(Boolean) : [];
+  const docrootRel = `web/${domain}/public_html`;
 
   return (
     <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="font-semibold text-sm text-slate-900">Gerenciador de Arquivos</h3>
-          <p className="text-xs font-mono text-teal-600">/public_html/{curPath}</p>
+          <div className="flex flex-wrap items-center gap-1 text-xs font-mono text-teal-600 mt-0.5">
+            <button type="button" onClick={() => load("")} className="hover:underline font-semibold">/home/{owner}</button>
+            {crumbs.map((seg, idx) => {
+              const target = crumbs.slice(0, idx + 1).join("/");
+              return (
+                <span key={target} className="inline-flex items-center gap-1">
+                  <span className="text-slate-400">/</span>
+                  <button type="button" onClick={() => load(target)} className="hover:underline">{seg}</button>
+                </span>
+              );
+            })}
+          </div>
         </div>
         <div className="flex flex-wrap gap-2 text-xs">
+          {curPath !== docrootRel && (
+            <button type="button" onClick={() => load(docrootRel)} className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50/70 text-teal-700 px-3 py-1.5 font-medium hover:bg-teal-100/70">
+              <Folder className="h-3.5 w-3.5" />public_html
+            </button>
+          )}
           {curPath && (
             <button type="button" onClick={() => load(parentPath)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 font-medium hover:bg-slate-50">
               <ArrowUp className="h-3.5 w-3.5" />Voltar
@@ -131,7 +149,7 @@ export function FileManagerPanel({ owner, domain }: { owner: string; domain: str
       {editingPath && (
         <div className="rounded-xl border border-teal-500/40 bg-slate-50 p-4 space-y-2.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-mono font-semibold text-slate-900">Editando: /public_html/{editingPath}</span>
+            <span className="font-mono font-semibold text-slate-900">Editando: /home/{owner}/{editingPath}</span>
             <div className="flex items-center gap-2">
               <button type="button" disabled={busy} onClick={() => callFile({ action: "save", path: editingPath, content: editContent })} className="inline-flex items-center gap-1 rounded-lg bg-teal-600 text-white px-3 py-1 font-medium">
                 <Save className="h-3.5 w-3.5" />Salvar
@@ -171,7 +189,7 @@ export function FileManagerPanel({ owner, domain }: { owner: string; domain: str
                     {!item.isDir && (
                       <button type="button" onClick={() => openEdit(item.path)} className="text-teal-600 font-medium hover:underline">Editar</button>
                     )}
-                    <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Apagar "${item.name}"?`, message: "Esta ação remove o arquivo ou pasta permanentemente de public_html.", confirmLabel: "Apagar", tone: "danger" })) callFile({ action: "delete", path: item.path }); }} className="text-rose-500 hover:text-rose-700"><Trash2 className="h-3.5 w-3.5 inline" /></button>
+                    <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Apagar "${item.name}"?`, message: "Esta ação remove o arquivo ou pasta permanentemente da sua conta.", confirmLabel: "Apagar", tone: "danger" })) callFile({ action: "delete", path: item.path }); }} className="text-rose-500 hover:text-rose-700"><Trash2 className="h-3.5 w-3.5 inline" /></button>
                   </td>
                 </tr>
               ))
