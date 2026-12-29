@@ -192,6 +192,7 @@ function serializeSettings(row?: typeof mailboxSettings.$inferSelect) {
     trashRetentionDays: row ? normalizeRetention(row.trashRetentionDays, 30) : 30,
     spamRetentionDays: row ? normalizeRetention(row.spamRetentionDays, 30) : 30,
     unifiedInbox: row ? row.unifiedInbox === 1 : false,
+    unifiedDisplayStyle: row?.unifiedDisplayStyle === "color" ? "color" : "badge",
     accountColors: parseAccountColors(row?.accountColorsJson),
     trustedImageSenders: parseTrustedSenders(row?.trustedImageSendersJson),
     filterRules: parseFilterRules(row?.filterRulesJson),
@@ -237,6 +238,7 @@ export async function POST(req: Request) {
       trashRetentionDays?: number;
       spamRetentionDays?: number;
       unifiedInbox?: boolean;
+      unifiedDisplayStyle?: "badge" | "color";
       accountColors?: Record<string, string>;
       trustedImageSenders?: string[];
       filterRules?: MailFilterRule[];
@@ -289,6 +291,7 @@ export async function POST(req: Request) {
         trashRetentionDays: existing ? normalizeRetention(existing.trashRetentionDays, 30) : 30,
         spamRetentionDays: existing ? normalizeRetention(existing.spamRetentionDays, 30) : 30,
         unifiedInbox: existing ? existing.unifiedInbox : 0,
+        unifiedDisplayStyle: existing?.unifiedDisplayStyle === "color" ? "color" : "badge",
         accountColorsJson: existing?.accountColorsJson || "{}",
         trustedImageSendersJson: JSON.stringify(nextList),
         filterRulesJson: existing?.filterRulesJson || "[]",
@@ -332,6 +335,10 @@ export async function POST(req: Request) {
       trashRetentionDays: normalizeRetention(body.trashRetentionDays ?? existing?.trashRetentionDays, 30),
       spamRetentionDays: normalizeRetention(body.spamRetentionDays ?? existing?.spamRetentionDays, 30),
       unifiedInbox: body.unifiedInbox !== undefined ? (body.unifiedInbox ? 1 : 0) : (existing ? existing.unifiedInbox : 0),
+      unifiedDisplayStyle:
+        body.unifiedDisplayStyle === "color" || body.unifiedDisplayStyle === "badge"
+          ? body.unifiedDisplayStyle
+          : (existing?.unifiedDisplayStyle === "color" ? "color" : "badge"),
       accountColorsJson: JSON.stringify(colorsMap),
       trustedImageSendersJson: JSON.stringify(trustedList),
       filterRulesJson: JSON.stringify(rulesList),

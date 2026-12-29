@@ -130,6 +130,7 @@ export function MHostWebmail() {
     trashRetentionDays: 30,
     spamRetentionDays: 30,
     unifiedInbox: false,
+    unifiedDisplayStyle: "badge",
     accountColors: {},
     trustedImageSenders: [],
     filterRules: [],
@@ -1053,10 +1054,12 @@ export function MHostWebmail() {
                 const rowKey = `${mExt || "local"}:${m.uid}`;
                 const selected = m.uid === selectedUid && (!isUnified || mExt === selectedExtId);
                 const tagStyle = getAccountColorStyle(m.accountEmail || primaryEmail, m.accountColorIndex ?? 0);
+                const colorOnlyMode = isUnified && prefs.unifiedDisplayStyle === "color";
                 return (
                   <button
                     key={rowKey}
                     type="button"
+                    title={isUnified && m.accountEmail ? `Conta: ${m.accountEmail}` : undefined}
                     draggable={!isUnified}
                     onDragStart={(e) => {
                       if (isUnified) return;
@@ -1066,11 +1069,21 @@ export function MHostWebmail() {
                     }}
                     onDragEnd={() => { setDragUid(null); setDragOverFolder(null); }}
                     onClick={() => openMessage(m.uid, isUnified ? mExt : activeExtId)}
+                    style={
+                      colorOnlyMode
+                        ? {
+                            borderLeft: `4px solid ${tagStyle.hex}`,
+                            backgroundColor: selected ? undefined : tagStyle.tint,
+                          }
+                        : undefined
+                    }
                     className={`w-full text-left px-3.5 py-3 space-y-1 transition ${isUnified ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"} ${
                       dragUid === m.uid
                         ? "opacity-50"
                         : selected
-                          ? "bg-teal-50/80 border-l-3 border-teal-600"
+                          ? colorOnlyMode
+                            ? "bg-teal-50/80 ring-1 ring-inset ring-teal-500/40"
+                            : "bg-teal-50/80 border-l-3 border-teal-600"
                           : "hover:bg-slate-50"
                     }`}
                   >
@@ -1108,7 +1121,7 @@ export function MHostWebmail() {
                     <div className={`text-xs truncate ${!m.seen ? "font-bold text-slate-900" : "text-slate-600"}`}>
                       {m.subject}
                     </div>
-                    {isUnified && m.accountEmail && (
+                    {isUnified && prefs.unifiedDisplayStyle !== "color" && m.accountEmail && (
                       <div className="pt-0.5">
                         <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold ${tagStyle.pill}`}>
                           <span className={`h-1.5 w-1.5 rounded-full ${tagStyle.dot}`} />

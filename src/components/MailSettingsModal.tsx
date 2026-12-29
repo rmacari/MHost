@@ -24,18 +24,26 @@ export interface MailboxPrefs {
   trashRetentionDays: number;
   spamRetentionDays: number;
   unifiedInbox: boolean;
+  unifiedDisplayStyle: "badge" | "color";
   accountColors: Record<string, string>;
   trustedImageSenders: string[];
   filterRules: MailFilterRule[];
 }
 
-export const ACCOUNT_COLOR_PALETTE: Array<{ id: string; label: string; dot: string; pill: string }> = [
-  { id: "teal", label: "Turquesa", dot: "bg-teal-500", pill: "bg-teal-50 border-teal-200/80 text-teal-700" },
-  { id: "sky", label: "Azul", dot: "bg-sky-400", pill: "bg-sky-50 border-sky-200 text-sky-900" },
-  { id: "amber", label: "Âmbar", dot: "bg-amber-500", pill: "bg-amber-50 border-amber-200 text-amber-900" },
-  { id: "violet", label: "Roxo", dot: "bg-violet-500", pill: "bg-violet-50 border-violet-200 text-violet-700" },
-  { id: "rose", label: "Rosa", dot: "bg-rose-500", pill: "bg-rose-50 border-rose-200 text-rose-700" },
-  { id: "emerald", label: "Verde", dot: "bg-emerald-500", pill: "bg-emerald-50 border-emerald-200 text-emerald-800" },
+export const ACCOUNT_COLOR_PALETTE: Array<{
+  id: string;
+  label: string;
+  dot: string;
+  pill: string;
+  hex: string;
+  tint: string;
+}> = [
+  { id: "teal", label: "Turquesa", dot: "bg-teal-500", pill: "bg-teal-50 border-teal-200/80 text-teal-700", hex: "#14b8a6", tint: "rgba(20, 184, 166, 0.10)" },
+  { id: "sky", label: "Azul", dot: "bg-sky-400", pill: "bg-sky-50 border-sky-200 text-sky-900", hex: "#38bdf8", tint: "rgba(56, 189, 248, 0.10)" },
+  { id: "amber", label: "Âmbar", dot: "bg-amber-500", pill: "bg-amber-50 border-amber-200 text-amber-900", hex: "#f59e0b", tint: "rgba(245, 158, 11, 0.10)" },
+  { id: "violet", label: "Roxo", dot: "bg-violet-500", pill: "bg-violet-50 border-violet-200 text-violet-700", hex: "#a855f7", tint: "rgba(168, 85, 247, 0.10)" },
+  { id: "rose", label: "Rosa", dot: "bg-rose-500", pill: "bg-rose-50 border-rose-200 text-rose-700", hex: "#f43f5e", tint: "rgba(244, 63, 94, 0.10)" },
+  { id: "emerald", label: "Verde", dot: "bg-emerald-500", pill: "bg-emerald-50 border-emerald-200 text-emerald-800", hex: "#10b981", tint: "rgba(16, 185, 129, 0.10)" },
 ];
 
 interface Props {
@@ -85,6 +93,9 @@ export function MailSettingsModal({
   const [trashRetentionDays, setTrashRetentionDays] = useState<number>(initial.trashRetentionDays ?? 30);
   const [spamRetentionDays, setSpamRetentionDays] = useState<number>(initial.spamRetentionDays ?? 30);
   const [unifiedInbox, setUnifiedInbox] = useState<boolean>(Boolean(initial.unifiedInbox));
+  const [unifiedDisplayStyle, setUnifiedDisplayStyle] = useState<"badge" | "color">(
+    initial.unifiedDisplayStyle === "color" ? "color" : "badge"
+  );
   const [accountColors, setAccountColors] = useState<Record<string, string>>(initial.accountColors || {});
   const [trustedImageSenders, setTrustedImageSenders] = useState<string[]>(
     [...(initial.trustedImageSenders || [])].sort((a, b) => a.localeCompare(b))
@@ -142,6 +153,7 @@ export function MailSettingsModal({
       trashRetentionDays,
       spamRetentionDays,
       unifiedInbox,
+      unifiedDisplayStyle,
       accountColors,
       trustedImageSenders,
       filterRules,
@@ -544,20 +556,65 @@ export function MailSettingsModal({
             </div>
           ) : (
             <div className="h-full flex flex-col gap-3">
-              <label className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 flex items-start gap-2.5 cursor-pointer shrink-0">
-                <input
-                  type="checkbox"
-                  checked={unifiedInbox}
-                  onChange={(e) => setUnifiedInbox(e.target.checked)}
-                  className="mt-0.5 accent-teal-600"
-                />
-                <span>
-                  <strong className="text-slate-800">Ativar Caixa de Entrada Unificada (Todas as Contas)</strong>
-                  <span className="block text-[11px] text-slate-500">
-                    Exibe &ldquo;Todas as Caixas&rdquo; na barra lateral mesclando os e-mails de todas as contas por data, com a cor escolhida abaixo.
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5 shrink-0">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={unifiedInbox}
+                    onChange={(e) => setUnifiedInbox(e.target.checked)}
+                    className="mt-0.5 accent-teal-600"
+                  />
+                  <span>
+                    <strong className="text-slate-800">Ativar Caixa de Entrada Unificada (Todas as Contas)</strong>
+                    <span className="block text-[11px] text-slate-500">
+                      Exibe &ldquo;Todas as Caixas&rdquo; na barra lateral mesclando os e-mails de todas as contas por data.
+                    </span>
                   </span>
-                </span>
-              </label>
+                </label>
+
+                {unifiedInbox && (
+                  <div className="pt-2 border-t border-slate-200/70 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label
+                      className={`flex items-start gap-2 rounded-lg border p-2 cursor-pointer transition ${
+                        unifiedDisplayStyle === "badge"
+                          ? "border-teal-500/70 bg-teal-50/70"
+                          : "border-slate-200 bg-white hover:bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="unifiedDisplayStyle"
+                        checked={unifiedDisplayStyle === "badge"}
+                        onChange={() => setUnifiedDisplayStyle("badge")}
+                        className="mt-0.5 accent-teal-600"
+                      />
+                      <span>
+                        <strong className="block text-[11px] text-slate-800">Mostrar etiqueta da conta</strong>
+                        <span className="block text-[10px] text-slate-500">Pílula com o e-mail em cada linha</span>
+                      </span>
+                    </label>
+                    <label
+                      className={`flex items-start gap-2 rounded-lg border p-2 cursor-pointer transition ${
+                        unifiedDisplayStyle === "color"
+                          ? "border-teal-500/70 bg-teal-50/70"
+                          : "border-slate-200 bg-white hover:bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="unifiedDisplayStyle"
+                        checked={unifiedDisplayStyle === "color"}
+                        onChange={() => setUnifiedDisplayStyle("color")}
+                        className="mt-0.5 accent-teal-600"
+                      />
+                      <span>
+                        <strong className="block text-[11px] text-slate-800">Apenas destacar por cor</strong>
+                        <span className="block text-[10px] text-slate-500">Compacto: faixa lateral + fundo suave</span>
+                      </span>
+                    </label>
+                  </div>
+                )}
+              </div>
 
               {onConnectExternal && (
                 <button
