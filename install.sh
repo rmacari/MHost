@@ -12,6 +12,7 @@ MHOST_LANG="pt-BR"
 MHOST_LANG_SET="no"
 MHOST_YES="no"
 MHOST_REPO="https://github.com/rmacari/MHost.git"
+APP_DIR="/opt/mhost"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -481,7 +482,8 @@ EOF
 fi
 
 # Send official MHost welcome email (replacing legacy HestiaCP email)
-if command -v sendmail >/dev/null 2>&1 && [[ -n "${MHOST_EMAIL:-}" && "$MHOST_EMAIL" != "noreply@${MHOST_HOSTNAME}" ]]; then
+SENDMAIL_BIN="$(command -v sendmail || echo /usr/sbin/sendmail)"
+if [[ -x "$SENDMAIL_BIN" ]] && [[ -n "${MHOST_EMAIL:-}" && "$MHOST_EMAIL" != "noreply@${MHOST_HOSTNAME}" ]]; then
   case "$MHOST_LANG" in
     en)
       WELCOME_SUBJ="MHost — Panel installed successfully (${MHOST_HOSTNAME})"
@@ -497,7 +499,7 @@ if command -v sendmail >/dev/null 2>&1 && [[ -n "${MHOST_EMAIL:-}" && "$MHOST_EM
       ;;
   esac
   printf "From: MHost <noreply@%s>\nTo: %s\nSubject: %s\nContent-Type: text/plain; charset=UTF-8\n\n%b\n" \
-    "$MHOST_HOSTNAME" "$MHOST_EMAIL" "$WELCOME_SUBJ" "$WELCOME_BODY" | sendmail -t || true
+    "$MHOST_HOSTNAME" "$MHOST_EMAIL" "$WELCOME_SUBJ" "$WELCOME_BODY" | "$SENDMAIL_BIN" -t || true
 fi
 
 cat >/etc/cron.daily/mhost-mail-cleanup <<'CRONEOF'
