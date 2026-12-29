@@ -107,6 +107,8 @@ export const mailboxSettings = sqliteTable("mailbox_settings", {
   blockExternalImages: integer("block_external_images").notNull().default(1),
   autoMarkRead: integer("auto_mark_read").notNull().default(1),
   readReceiptPolicy: text("read_receipt_policy").notNull().default("never"),
+  trashRetentionDays: integer("trash_retention_days").notNull().default(30),
+  spamRetentionDays: integer("spam_retention_days").notNull().default(30),
   trustedImageSendersJson: text("trusted_image_senders_json").notNull().default("[]"),
   updatedAt: text("updated_at").notNull(),
 });

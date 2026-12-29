@@ -153,6 +153,8 @@ export async function ensureDatabase() {
       block_external_images INTEGER NOT NULL DEFAULT 1,
       auto_mark_read INTEGER NOT NULL DEFAULT 1,
       read_receipt_policy TEXT NOT NULL DEFAULT 'never',
+      trash_retention_days INTEGER NOT NULL DEFAULT 30,
+      spam_retention_days INTEGER NOT NULL DEFAULT 30,
       trusted_image_senders_json TEXT NOT NULL DEFAULT '[]',
       updated_at TEXT NOT NULL
     );
@@ -166,6 +168,18 @@ export async function ensureDatabase() {
 
   try {
     await client.execute("ALTER TABLE mailbox_settings ADD COLUMN read_receipt_policy TEXT NOT NULL DEFAULT 'never';");
+  } catch {
+    // column already exists
+  }
+
+  try {
+    await client.execute("ALTER TABLE mailbox_settings ADD COLUMN trash_retention_days INTEGER NOT NULL DEFAULT 30;");
+  } catch {
+    // column already exists
+  }
+
+  try {
+    await client.execute("ALTER TABLE mailbox_settings ADD COLUMN spam_retention_days INTEGER NOT NULL DEFAULT 30;");
   } catch {
     // column already exists
   }

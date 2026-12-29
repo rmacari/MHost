@@ -11,6 +11,8 @@ export interface MailboxPrefs {
   blockExternalImages: boolean;
   autoMarkRead: boolean;
   readReceiptPolicy: ReadReceiptPolicy;
+  trashRetentionDays: number;
+  spamRetentionDays: number;
   trustedImageSenders: string[];
 }
 
@@ -19,16 +21,28 @@ interface Props {
   initial: MailboxPrefs;
   busy: boolean;
   onSave: (prefs: MailboxPrefs) => Promise<void>;
+  onRunCleanup: (trashDays: number, spamDays: number) => Promise<void>;
   onClose: () => void;
 }
 
-export function MailSettingsModal({ email, initial, busy, onSave, onClose }: Props) {
+const RETENTION_OPTIONS = [
+  { value: 0, label: "Nunca apagar" },
+  { value: 7, label: "Após 7 dias" },
+  { value: 15, label: "Após 15 dias" },
+  { value: 30, label: "Após 30 dias" },
+  { value: 60, label: "Após 60 dias" },
+  { value: 90, label: "Após 90 dias" },
+];
+
+export function MailSettingsModal({ email, initial, busy, onSave, onRunCleanup, onClose }: Props) {
   const [tab, setTab] = useState<"general" | "trusted">("general");
   const [displayName, setDisplayName] = useState(initial.displayName);
   const [signature, setSignature] = useState(initial.signature);
   const [blockExternalImages, setBlockExternalImages] = useState(initial.blockExternalImages);
   const [autoMarkRead, setAutoMarkRead] = useState(initial.autoMarkRead);
   const [readReceiptPolicy, setReadReceiptPolicy] = useState<ReadReceiptPolicy>(initial.readReceiptPolicy || "never");
+  const [trashRetentionDays, setTrashRetentionDays] = useState<number>(initial.trashRetentionDays ?? 30);
+  const [spamRetentionDays, setSpamRetentionDays] = useState<number>(initial.spamRetentionDays ?? 30);
   const [trustedImageSenders, setTrustedImageSenders] = useState<string[]>(
     [...(initial.trustedImageSenders || [])].sort((a, b) => a.localeCompare(b))
   );
@@ -56,6 +70,8 @@ export function MailSettingsModal({ email, initial, busy, onSave, onClose }: Pro
       blockExternalImages,
       autoMarkRead,
       readReceiptPolicy,
+      trashRetentionDays,
+      spamRetentionDays,
       trustedImageSenders,
     });
   }
@@ -187,6 +203,54 @@ export function MailSettingsModal({ email, initial, busy, onSave, onClose }: Pro
                   <p className="text-[11px] text-slate-500">
                     Impede que remetentes saibam automaticamente quando você abriu a mensagem.
                   </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-3">
+                <div>
+                  <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                    <Trash2 className="h-4 w-4 text-teal-600" />Limpeza Automática de Pastas (Dovecot)
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Remove automaticamente mensagens antigas todos os dias para economizar espaço em disco.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block space-y-1">
+                    <span className="font-semibold text-slate-700">Lixeira (Trash)</span>
+                    <select
+                      value={trashRetentionDays}
+                      onChange={(e) => setTrashRetentionDays(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-teal-500"
+                    >
+                      {RETENTION_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="font-semibold text-slate-700">Spam / Lixo Eletrônico</span>
+                    <select
+                      value={spamRetentionDays}
+                      onChange={(e) => setSpamRetentionDays(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-teal-500"
+                    >
+                      {RETENTION_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500">Rotina diária automática ativa no servidor.</span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onRunCleanup(trashRetentionDays, spamRetentionDays)}
+                    className="rounded-xl border border-teal-200 bg-teal-50/70 hover:bg-teal-100 text-teal-700 px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                  >
+                    Limpar antigos agora
+                  </button>
                 </div>
               </div>
             </>

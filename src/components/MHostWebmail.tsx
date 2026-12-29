@@ -107,6 +107,8 @@ export function MHostWebmail() {
     blockExternalImages: true,
     autoMarkRead: true,
     readReceiptPolicy: "never",
+    trashRetentionDays: 30,
+    spamRetentionDays: 30,
     trustedImageSenders: [],
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -237,6 +239,31 @@ export function MHostWebmail() {
     [owner, domain, account, email]
   );
 
+  async function runFolderCleanup(trashRetentionDays: number, spamRetentionDays: number) {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/mail/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          owner,
+          domain,
+          account,
+          action: "run-cleanup",
+          trashRetentionDays,
+          spamRetentionDays,
+        }),
+      });
+      const j = await res.json();
+      setNotice(j.message || j.error || "Limpeza executada.");
+      if (j.ok) {
+        await Promise.all([loadFolders(), loadMessages(activeFolder, page, query)]);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function openMessage(uid: number) {
     setSelectedUid(uid);
     setLoadingMsg(true);
@@ -300,6 +327,28 @@ export function MHostWebmail() {
     if (!selectedUid) return;
     await runMailAction(selectedUid, action, extra);
   }
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!selectedUid || composeState.open || settingsOpen || busy) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      void runMailAction(selectedUid, "delete");
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   async function handleDropOnFolder(targetFolder: MailFolder, droppedUid: number) {
     setDragOverFolder(null);
@@ -600,6 +649,7 @@ export function MHostWebmail() {
           initial={prefs}
           busy={busy}
           onSave={savePrefs}
+          onRunCleanup={runFolderCleanup}
           onClose={() => setSettingsOpen(false)}
         />
       )}

@@ -265,6 +265,13 @@ if command -v sendmail >/dev/null 2>&1 && [[ -n "${MHOST_EMAIL:-}" && "$MHOST_EM
     "$MHOST_HOSTNAME" "$MHOST_EMAIL" "$WELCOME_SUBJ" "$WELCOME_BODY" | sendmail -t || true
 fi
 
+cat >/etc/cron.daily/mhost-mail-cleanup <<'CRONEOF'
+#!/usr/bin/env bash
+set -euo pipefail
+cd /opt/mhost && node /opt/mhost/scripts/mail-cleanup.mjs >/dev/null 2>&1 || true
+CRONEOF
+chmod +x /etc/cron.daily/mhost-mail-cleanup
+
 echo ""
 echo "=========================================================="
 echo "  MHost instalado com sucesso!"
