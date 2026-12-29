@@ -247,21 +247,21 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
             {groups.map((grp) => (
               <div key={grp.title} className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-3">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{grp.title}</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {grp.items.map((item) => (
                     <button
                       key={item.label}
                       type="button"
                       disabled={busy}
                       onClick={() => (item.onClick ? item.onClick() : item.id && setWsTab(item.id))}
-                      className="text-left rounded-xl border border-slate-200 bg-slate-50/70 hover:border-teal-500 hover:bg-teal-50/50 p-3 flex items-center gap-3 transition-all disabled:opacity-50"
+                      className="text-left rounded-xl border border-slate-200 bg-slate-50/70 hover:border-teal-500 hover:bg-teal-50/50 p-3.5 flex items-center gap-3.5 transition-all disabled:opacity-50"
                     >
-                      <span className="h-9 w-9 rounded-lg bg-white border border-slate-200/90 flex items-center justify-center shrink-0 shadow-2xs">
+                      <span className="h-10 w-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center shrink-0 shadow-2xs">
                         {item.icon}
                       </span>
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 truncate">{item.label}</div>
-                        <div className="text-[11px] text-slate-500 truncate">{item.sub}</div>
+                        <div className="text-[13px] font-bold text-slate-900 leading-snug">{item.label}</div>
+                        <div className="text-xs text-slate-500 leading-snug mt-0.5">{item.sub}</div>
                       </div>
                     </button>
                   ))}

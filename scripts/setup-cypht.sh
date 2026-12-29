@@ -64,6 +64,7 @@ ALLOW_LONG_SESSION=true
 DEFAULT_SETTING_LANGUAGE=pt_BR
 DEFAULT_SETTING_TIMEZONE=America/Sao_Paulo
 DEFAULT_SETTING_DEFAULT_SORT_ORDER=arrival
+CYPHT_MODULES=core,contacts,local_contacts,carddav_contacts,imap,smtp,account,idle_timer,calendar,themes,nux,history,saved_searches,advanced_search,highlights,profiles,inline_message,imap_folders,keyboard_shortcuts,tags,brute_force,desktop_notifications,scheduled_sends,sievefilters,pgp
 EOF
 
 if [ -f "$CYPHT_DIR/scripts/setup_database.php" ]; then
