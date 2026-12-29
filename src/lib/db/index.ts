@@ -156,6 +156,7 @@ export async function ensureDatabase() {
       trash_retention_days INTEGER NOT NULL DEFAULT 30,
       spam_retention_days INTEGER NOT NULL DEFAULT 30,
       trusted_image_senders_json TEXT NOT NULL DEFAULT '[]',
+      filter_rules_json TEXT NOT NULL DEFAULT '[]',
       updated_at TEXT NOT NULL
     );
   `);
@@ -180,6 +181,12 @@ export async function ensureDatabase() {
 
   try {
     await client.execute("ALTER TABLE mailbox_settings ADD COLUMN spam_retention_days INTEGER NOT NULL DEFAULT 30;");
+  } catch {
+    // column already exists
+  }
+
+  try {
+    await client.execute("ALTER TABLE mailbox_settings ADD COLUMN filter_rules_json TEXT NOT NULL DEFAULT '[]';");
   } catch {
     // column already exists
   }

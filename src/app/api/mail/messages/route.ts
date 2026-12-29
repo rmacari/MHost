@@ -12,6 +12,11 @@ export async function GET(req: Request) {
   const page = Math.max(1, Number(url.searchParams.get("page") || 1) || 1);
   const q = (url.searchParams.get("q") || "").trim();
   const scope = url.searchParams.get("scope") === "all" ? "all" : "headers";
+  const filterRaw = url.searchParams.get("filter") || "all";
+  const filter =
+    filterRaw === "unread" || filterRaw === "flagged" || filterRaw === "recent7d"
+      ? filterRaw
+      : "all";
 
   try {
     const access = await authorizeMailbox({ owner, domain, account });
@@ -27,11 +32,21 @@ export async function GET(req: Request) {
         let uidsToFetch: number[] | null = null;
         let effectiveTotal = total;
 
-        if (q) {
-          const criteria =
-            scope === "all"
-              ? { or: [{ subject: q }, { from: q }, { to: q }, { body: q }] }
-              : { or: [{ subject: q }, { from: q }, { to: q }] };
+        if (q || filter !== "all") {
+          const criteria: Record<string, unknown> = {};
+          if (filter === "unread") criteria.seen = false;
+          if (filter === "flagged") criteria.flagged = true;
+          if (filter === "recent7d") {
+            const d = new Date();
+            d.setDate(d.getDate() - 7);
+            criteria.since = d;
+          }
+          if (q) {
+            criteria.or =
+              scope === "all"
+                ? [{ subject: q }, { from: q }, { to: q }, { body: q }]
+                : [{ subject: q }, { from: q }, { to: q }];
+          }
           const found = await client.search(criteria, { uid: true });
           const sorted = (Array.isArray(found) ? found : []).sort((a, b) => b - a);
           effectiveTotal = sorted.length;

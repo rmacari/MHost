@@ -74,6 +74,23 @@ export async function GET(req: Request) {
       readReceiptTo = (vals?.[0]?.address || "").toLowerCase();
     }
 
+    const htmlBody = typeof parsed.html === "string" ? parsed.html : "";
+    const visibleAttachments = parsed.attachments
+      .map((a, idx) => ({ a, idx }))
+      .filter(({ a }) => {
+        const isInlineImg =
+          a.contentDisposition === "inline" &&
+          (a.contentType || "").toLowerCase().startsWith("image/");
+        const hasCidInHtml = Boolean(a.cid && htmlBody && htmlBody.includes(a.cid));
+        return !(isInlineImg || hasCidInHtml);
+      })
+      .map(({ a, idx }) => ({
+        index: idx,
+        filename: a.filename || `anexo-${idx + 1}`,
+        contentType: a.contentType,
+        size: a.size,
+      }));
+
     return NextResponse.json(
       {
         uid,
@@ -85,14 +102,9 @@ export async function GET(req: Request) {
         to: toList.filter(Boolean),
         cc: ccList.filter(Boolean),
         date: parsed.date ? parsed.date.toISOString() : "",
-        html: typeof parsed.html === "string" ? parsed.html : "",
+        html: htmlBody,
         text: parsed.text || "",
-        attachments: parsed.attachments.map((a, idx) => ({
-          index: idx,
-          filename: a.filename || `anexo-${idx + 1}`,
-          contentType: a.contentType,
-          size: a.size,
-        })),
+        attachments: visibleAttachments,
       },
       { headers: { "Cache-Control": "no-store" } }
     );

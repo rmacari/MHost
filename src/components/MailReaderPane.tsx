@@ -3,6 +3,7 @@
 import {
   Archive,
   CheckCircle2,
+  Filter,
   Forward,
   ImageOff,
   MailOpen,
@@ -45,6 +46,7 @@ interface Props {
   onAction: (action: string, extra?: { blockTarget?: string }) => Promise<void>;
   onTrustSender: (sender: string) => Promise<void>;
   onSendReadReceipt: (msg: FullMailMessage) => Promise<void>;
+  onCreateRule: (sender: string) => void;
   onReply: (msg: FullMailMessage) => void;
   onForward: (msg: FullMailMessage) => void;
 }
@@ -77,6 +79,7 @@ export function MailReaderPane({
   onAction,
   onTrustSender,
   onSendReadReceipt,
+  onCreateRule,
   onReply,
   onForward,
 }: Props) {
@@ -150,6 +153,16 @@ export function MailReaderPane({
           <button type="button" disabled={busy} onClick={() => onAction("delete")} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 px-3 py-1.5 font-medium text-slate-700 disabled:opacity-50">
             <Trash2 className="h-3.5 w-3.5" />Apagar
           </button>
+          {message.fromAddress && (
+            <button
+              type="button"
+              onClick={() => onCreateRule(message.fromAddress)}
+              title="Criar regra automática (Sieve) para este remetente"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 font-medium text-slate-700"
+            >
+              <Filter className="h-3.5 w-3.5 text-teal-600" />Criar filtro
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -195,9 +208,19 @@ export function MailReaderPane({
                 </div>
               </div>
             </div>
-            <span className="text-xs text-slate-400 shrink-0">
-              {message.date ? new Date(message.date).toLocaleString("pt-BR") : ""}
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {message.attachments.length > 0 && (
+                <a
+                  href="#mhost-mail-attachments"
+                  className="inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-100"
+                >
+                  <Paperclip className="h-3 w-3" />{message.attachments.length} anexo{message.attachments.length > 1 ? "s" : ""} ↓
+                </a>
+              )}
+              <span className="text-xs text-slate-400">
+                {message.date ? new Date(message.date).toLocaleString("pt-BR") : ""}
+              </span>
+            </div>
           </div>
 
           {showSpamBox && !isSpamFolder && (
@@ -242,22 +265,6 @@ export function MailReaderPane({
                   </button>
                 )}
               </div>
-            </div>
-          )}
-
-          {message.attachments.length > 0 && (
-            <div className="flex flex-wrap gap-2 pb-2">
-              {message.attachments.map((att) => (
-                <a
-                  key={att.index}
-                  href={`/api/mail/message?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}&folder=${encodeURIComponent(folder)}&uid=${message.uid}&download=${att.index}`}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700"
-                >
-                  <Paperclip className="h-3.5 w-3.5 text-teal-600" />
-                  <span className="max-w-[200px] truncate">{att.filename}</span>
-                  <span className="text-[10px] text-slate-400">({Math.max(1, Math.round(att.size / 1024))} KB)</span>
-                </a>
-              ))}
             </div>
           )}
 
@@ -333,6 +340,28 @@ export function MailReaderPane({
             <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-800">
               {message.text || "(Mensagem sem conteúdo)"}
             </pre>
+          )}
+
+          {message.attachments.length > 0 && (
+            <div id="mhost-mail-attachments" className="pt-4 border-t border-slate-100 space-y-2">
+              <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <Paperclip className="h-3.5 w-3.5 text-teal-600" />
+                Anexos ({message.attachments.length})
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {message.attachments.map((att) => (
+                  <a
+                    key={att.index}
+                    href={`/api/mail/message?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}&folder=${encodeURIComponent(folder)}&uid=${message.uid}&download=${att.index}`}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700"
+                  >
+                    <Paperclip className="h-3.5 w-3.5 text-teal-600" />
+                    <span className="max-w-[240px] truncate">{att.filename}</span>
+                    <span className="text-[10px] text-slate-400">({Math.max(1, Math.round(att.size / 1024))} KB)</span>
+                  </a>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       </div>

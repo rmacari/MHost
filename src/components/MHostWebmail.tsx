@@ -99,6 +99,7 @@ export function MHostWebmail() {
   const [query, setQuery] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [searchScope, setSearchScope] = useState<"headers" | "all">("headers");
+  const [quickFilter, setQuickFilter] = useState<"all" | "unread" | "flagged" | "recent7d">("all");
   const listAbortRef = useRef<AbortController | null>(null);
   const [messages, setMessages] = useState<MailSummary[]>([]);
   const [selectedUid, setSelectedUid] = useState<number | null>(null);
@@ -117,8 +118,11 @@ export function MHostWebmail() {
     trashRetentionDays: 30,
     spamRetentionDays: 30,
     trustedImageSenders: [],
+    filterRules: [],
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"general" | "trusted" | "rules">("general");
+  const [prefillRule, setPrefillRule] = useState("");
   const [dragUid, setDragUid] = useState<number | null>(null);
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
   const [foldersWidth, setFoldersWidth] = useState(220);
@@ -151,39 +155,42 @@ export function MHostWebmail() {
     }
   }, [owner, domain, account, baseQs]);
 
-  const loadMessages = useCallback(async (fld = activeFolder, pg = page, q = query, scope = searchScope): Promise<MailSummary[]> => {
-    if (!owner || !domain || !account) return [];
-    listAbortRef.current?.abort();
-    const ac = new AbortController();
-    listAbortRef.current = ac;
-    setLoadingList(true);
-    try {
-      const res = await fetch(
-        `/api/mail/messages?${baseQs}&folder=${encodeURIComponent(fld)}&page=${pg}&q=${encodeURIComponent(q)}&scope=${scope}`,
-        { cache: "no-store", signal: ac.signal }
-      );
-      const j = await res.json();
-      if (res.ok) {
-        const list: MailSummary[] = j.messages || [];
-        setMessages(list);
-        setTotalMsgs(j.total || 0);
-        setTotalPages(j.totalPages || 1);
-        return list;
-      } else {
-        setNotice(j.error || "Erro ao carregar e-mails.");
+  const loadMessages = useCallback(
+    async (fld = activeFolder, pg = page, q = query, scope = searchScope, flt = quickFilter): Promise<MailSummary[]> => {
+      if (!owner || !domain || !account) return [];
+      listAbortRef.current?.abort();
+      const ac = new AbortController();
+      listAbortRef.current = ac;
+      setLoadingList(true);
+      try {
+        const res = await fetch(
+          `/api/mail/messages?${baseQs}&folder=${encodeURIComponent(fld)}&page=${pg}&q=${encodeURIComponent(q)}&scope=${scope}&filter=${flt}`,
+          { cache: "no-store", signal: ac.signal }
+        );
+        const j = await res.json();
+        if (res.ok) {
+          const list: MailSummary[] = j.messages || [];
+          setMessages(list);
+          setTotalMsgs(j.total || 0);
+          setTotalPages(j.totalPages || 1);
+          return list;
+        } else {
+          setNotice(j.error || "Erro ao carregar e-mails.");
+          return [];
+        }
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === "AbortError") return [];
+        setNotice("Erro ao carregar e-mails.");
         return [];
+      } finally {
+        if (listAbortRef.current === ac) setLoadingList(false);
       }
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError") return [];
-      setNotice("Erro ao carregar e-mails.");
-      return [];
-    } finally {
-      if (listAbortRef.current === ac) setLoadingList(false);
-    }
-  }, [owner, domain, account, baseQs, activeFolder, page, query, searchScope]);
+    },
+    [owner, domain, account, baseQs, activeFolder, page, query, searchScope, quickFilter]
+  );
 
   useEffect(() => { loadFolders(); }, [loadFolders]);
-  useEffect(() => { loadMessages(activeFolder, page, query, searchScope); }, [loadMessages, activeFolder, page, query, searchScope]);
+  useEffect(() => { loadMessages(activeFolder, page, query, searchScope, quickFilter); }, [loadMessages, activeFolder, page, query, searchScope, quickFilter]);
   useEffect(() => {
     if (!owner || !domain || !account) return;
     fetch(`/api/mail/settings?${baseQs}`, { cache: "no-store" })
@@ -568,7 +575,7 @@ export function MHostWebmail() {
           <ThemeToggle />
           <button
             type="button"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => { setSettingsTab("general"); setPrefillRule(""); setSettingsOpen(true); }}
             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
           >
             <Settings className="h-3.5 w-3.5 text-teal-600" />
@@ -690,6 +697,34 @@ export function MHostWebmail() {
             </div>
           </div>
 
+          {/* Quick filter pills */}
+          <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: "Todos" },
+                { id: "unread", label: "Não lidos" },
+                { id: "flagged", label: "★ Favoritos" },
+                { id: "recent7d", label: "7 dias" },
+              ] as const
+            ).map((pill) => {
+              const active = quickFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => { setQuickFilter(pill.id); setPage(1); }}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border transition ${
+                    active
+                      ? "bg-teal-50 border-teal-500/60 text-teal-700"
+                      : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
+
           {(loadingList || query) && (
             <div className="px-3.5 py-2 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
               {loadingList ? (
@@ -762,8 +797,21 @@ export function MHostWebmail() {
                         {!m.seen && <span className="h-2 w-2 rounded-full bg-teal-600 shrink-0" />}
                         <span className="truncate">{m.fromName}</span>
                       </span>
-                      <span className="text-[11px] text-slate-400 shrink-0 flex items-center gap-1">
-                        {m.flagged && <Star className="h-3 w-3 text-amber-400 fill-amber-400" />}
+                      <span className="text-[11px] text-slate-400 shrink-0 flex items-center gap-1.5">
+                        <span
+                          role="button"
+                          tabIndex={-1}
+                          title={m.flagged ? "Remover dos favoritos" : "Adicionar aos favoritos"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const nextFlag = !m.flagged;
+                            setMessages((prev) => prev.map((item) => (item.uid === m.uid ? { ...item, flagged: nextFlag } : item)));
+                            void runMailAction(m.uid, nextFlag ? "star" : "unstar");
+                          }}
+                          className="p-0.5 rounded hover:bg-amber-500/15"
+                        >
+                          <Star className={`h-3.5 w-3.5 ${m.flagged ? "text-amber-400 fill-amber-400" : "text-slate-300 hover:text-amber-400"}`} />
+                        </span>
                         {fmtShortDate(m.date)}
                       </span>
                     </div>
@@ -807,6 +855,11 @@ export function MHostWebmail() {
           onAction={handleAction}
           onTrustSender={trustImageSender}
           onSendReadReceipt={handleSendReadReceipt}
+          onCreateRule={(sender) => {
+            setPrefillRule(sender);
+            setSettingsTab("rules");
+            setSettingsOpen(true);
+          }}
           onReply={(m) =>
             setComposeState({
               open: true,
@@ -845,6 +898,9 @@ export function MHostWebmail() {
         <MailSettingsModal
           email={email}
           initial={prefs}
+          folders={folders.map((f) => ({ path: f.path, label: folderLabel(f) }))}
+          initialTab={settingsTab}
+          prefillRulePattern={prefillRule}
           busy={busy}
           onSave={savePrefs}
           onRunCleanup={runFolderCleanup}

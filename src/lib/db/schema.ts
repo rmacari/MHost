@@ -110,6 +110,7 @@ export const mailboxSettings = sqliteTable("mailbox_settings", {
   trashRetentionDays: integer("trash_retention_days").notNull().default(30),
   spamRetentionDays: integer("spam_retention_days").notNull().default(30),
   trustedImageSendersJson: text("trusted_image_senders_json").notNull().default("[]"),
+  filterRulesJson: text("filter_rules_json").notNull().default("[]"),
   updatedAt: text("updated_at").notNull(),
 });
 

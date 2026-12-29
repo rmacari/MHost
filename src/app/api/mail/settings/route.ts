@@ -1,10 +1,21 @@
 import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db, ensureDatabase } from "@/lib/db";
 import { mailboxSettings } from "@/lib/db/schema";
 import { authorizeMailbox } from "@/lib/mail-client";
+
+export interface MailFilterRule {
+  id: string;
+  field: "from" | "subject" | "to";
+  pattern: string;
+  action: "move" | "mark-read" | "star" | "read-and-move" | "discard";
+  targetFolder?: string;
+  enabled: boolean;
+}
 
 const execFileAsync = promisify(execFile);
 const ALLOWED_RETENTION = new Set([0, 7, 15, 30, 60, 90]);
@@ -14,6 +25,102 @@ const SPAM_RE = /^(INBOX[./])?(spam|junk)$/i;
 function normalizeRetention(v: unknown, fallback = 30): number {
   const n = Number(v);
   return ALLOWED_RETENTION.has(n) ? n : fallback;
+}
+
+function escapeSieveStr(s: string): string {
+  return s.replace(/[\r\n\0]/g, " ").replace(/\\/g, "\\\\").replace(/"/g, '\\"').trim();
+}
+
+function parseFilterRules(raw: string | undefined): MailFilterRule[] {
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    const out: MailFilterRule[] = [];
+    for (const r of arr) {
+      if (!r || typeof r !== "object") continue;
+      const field = r.field === "subject" || r.field === "to" ? r.field : "from";
+      const pattern = String(r.pattern || "").replace(/[\r\n\0]/g, "").trim().slice(0, 140);
+      if (!pattern) continue;
+      const action =
+        r.action === "mark-read" || r.action === "star" || r.action === "read-and-move" || r.action === "discard"
+          ? r.action
+          : "move";
+      const targetFolder = String(r.targetFolder || "").replace(/[\r\n\0]/g, "").trim().slice(0, 120);
+      if ((action === "move" || action === "read-and-move") && !targetFolder) continue;
+      out.push({
+        id: String(r.id || `rule-${out.length + 1}`).slice(0, 40),
+        field,
+        pattern,
+        action,
+        targetFolder: targetFolder || undefined,
+        enabled: r.enabled !== false,
+      });
+    }
+    return out.slice(0, 50);
+  } catch {
+    return [];
+  }
+}
+
+async function syncDovecotSieve(owner: string, domain: string, account: string, rules: MailFilterRule[]) {
+  const mailDir = `/home/${owner}/mail/${domain}/${account}`;
+  if (!fs.existsSync(mailDir)) return;
+  const sieveDir = path.join(mailDir, "sieve");
+  const scriptPath = path.join(sieveDir, "mhost.sieve");
+  const activeLink = path.join(mailDir, "dovecot.sieve");
+  const activeRules = rules.filter((r) => r.enabled);
+
+  if (activeRules.length === 0) {
+    try {
+      if (fs.existsSync(activeLink) && fs.lstatSync(activeLink).isSymbolicLink()) {
+        const target = fs.readlinkSync(activeLink);
+        if (target.includes("mhost.sieve")) fs.unlinkSync(activeLink);
+      }
+      if (fs.existsSync(scriptPath)) fs.unlinkSync(scriptPath);
+    } catch {
+      // ignore cleanup errors
+    }
+    return;
+  }
+
+  const lines = [
+    "# Managed by MHost Mail — Dovecot Sieve rules",
+    'require ["fileinto", "imap4flags", "mailbox"];',
+    "",
+  ];
+  for (const r of activeRules) {
+    const header = r.field === "subject" ? "Subject" : r.field === "to" ? "To" : "From";
+    const pat = escapeSieveStr(r.pattern);
+    lines.push(`if header :contains "${header}" "${pat}" {`);
+    if (r.action === "mark-read") {
+      lines.push('  addflag "\\\\Seen";');
+    } else if (r.action === "star") {
+      lines.push('  addflag "\\\\Flagged";');
+    } else if (r.action === "discard") {
+      lines.push("  discard;");
+      lines.push("  stop;");
+    } else if (r.action === "read-and-move" && r.targetFolder) {
+      lines.push('  addflag "\\\\Seen";');
+      lines.push(`  fileinto :create "${escapeSieveStr(r.targetFolder)}";`);
+      lines.push("  stop;");
+    } else if (r.action === "move" && r.targetFolder) {
+      lines.push(`  fileinto :create "${escapeSieveStr(r.targetFolder)}";`);
+      lines.push("  stop;");
+    }
+    lines.push("}", "");
+  }
+
+  fs.mkdirSync(sieveDir, { recursive: true });
+  fs.writeFileSync(scriptPath, lines.join("\n"), "utf8");
+  await execFileAsync("/usr/bin/sievec", [scriptPath], { timeout: 10000 });
+  try {
+    if (fs.existsSync(activeLink) || fs.lstatSync(activeLink).isSymbolicLink()) fs.unlinkSync(activeLink);
+  } catch {
+    // link doesn't exist
+  }
+  fs.symlinkSync("sieve/mhost.sieve", activeLink);
+  await execFileAsync("chown", ["-R", `${owner}:mail`, sieveDir, activeLink], { timeout: 5000 }).catch(() => {});
 }
 
 async function expungeMailboxFolders(email: string, trashDays: number, spamDays: number): Promise<number> {
@@ -66,6 +173,7 @@ function serializeSettings(row?: typeof mailboxSettings.$inferSelect) {
     trashRetentionDays: row ? normalizeRetention(row.trashRetentionDays, 30) : 30,
     spamRetentionDays: row ? normalizeRetention(row.spamRetentionDays, 30) : 30,
     trustedImageSenders: parseTrustedSenders(row?.trustedImageSendersJson),
+    filterRules: parseFilterRules(row?.filterRulesJson),
   };
 }
 
@@ -108,6 +216,7 @@ export async function POST(req: Request) {
       trashRetentionDays?: number;
       spamRetentionDays?: number;
       trustedImageSenders?: string[];
+      filterRules?: MailFilterRule[];
     };
 
     const access = await authorizeMailbox({ owner: body.owner, domain: body.domain, account: body.account });
@@ -157,6 +266,7 @@ export async function POST(req: Request) {
         trashRetentionDays: existing ? normalizeRetention(existing.trashRetentionDays, 30) : 30,
         spamRetentionDays: existing ? normalizeRetention(existing.spamRetentionDays, 30) : 30,
         trustedImageSendersJson: JSON.stringify(nextList),
+        filterRulesJson: existing?.filterRulesJson || "[]",
         updatedAt: now,
       };
       if (existing) {
@@ -178,6 +288,9 @@ export async function POST(req: Request) {
     const trustedList = Array.isArray(body.trustedImageSenders)
       ? parseTrustedSenders(JSON.stringify(body.trustedImageSenders))
       : parseTrustedSenders(existing?.trustedImageSendersJson);
+    const rulesList = Array.isArray(body.filterRules)
+      ? parseFilterRules(JSON.stringify(body.filterRules))
+      : parseFilterRules(existing?.filterRulesJson);
 
     const values = {
       email: access.email,
@@ -189,6 +302,7 @@ export async function POST(req: Request) {
       trashRetentionDays: normalizeRetention(body.trashRetentionDays ?? existing?.trashRetentionDays, 30),
       spamRetentionDays: normalizeRetention(body.spamRetentionDays ?? existing?.spamRetentionDays, 30),
       trustedImageSendersJson: JSON.stringify(trustedList),
+      filterRulesJson: JSON.stringify(rulesList),
       updatedAt: now,
     };
 
@@ -196,6 +310,10 @@ export async function POST(req: Request) {
       await db.update(mailboxSettings).set(values).where(eq(mailboxSettings.email, access.email));
     } else {
       await db.insert(mailboxSettings).values(values);
+    }
+
+    if (Array.isArray(body.filterRules)) {
+      await syncDovecotSieve(access.owner, access.domain, access.account, rulesList);
     }
 
     return NextResponse.json({

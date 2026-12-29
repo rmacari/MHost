@@ -1,9 +1,18 @@
 "use client";
 
-import { Plus, Save, Search, Settings, ShieldCheck, Trash2, Users, X } from "lucide-react";
+import { Filter, Plus, Save, Search, Settings, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { useState } from "react";
 
 export type ReadReceiptPolicy = "never" | "ask" | "auto";
+
+export interface MailFilterRule {
+  id: string;
+  field: "from" | "subject" | "to";
+  pattern: string;
+  action: "move" | "mark-read" | "star" | "read-and-move" | "discard";
+  targetFolder?: string;
+  enabled: boolean;
+}
 
 export interface MailboxPrefs {
   displayName: string;
@@ -14,11 +23,15 @@ export interface MailboxPrefs {
   trashRetentionDays: number;
   spamRetentionDays: number;
   trustedImageSenders: string[];
+  filterRules: MailFilterRule[];
 }
 
 interface Props {
   email: string;
   initial: MailboxPrefs;
+  folders: Array<{ path: string; label: string }>;
+  initialTab?: "general" | "trusted" | "rules";
+  prefillRulePattern?: string;
   busy: boolean;
   onSave: (prefs: MailboxPrefs) => Promise<void>;
   onRunCleanup: (trashDays: number, spamDays: number) => Promise<void>;
@@ -34,8 +47,18 @@ const RETENTION_OPTIONS = [
   { value: 90, label: "Após 90 dias" },
 ];
 
-export function MailSettingsModal({ email, initial, busy, onSave, onRunCleanup, onClose }: Props) {
-  const [tab, setTab] = useState<"general" | "trusted">("general");
+export function MailSettingsModal({
+  email,
+  initial,
+  folders,
+  initialTab = "general",
+  prefillRulePattern = "",
+  busy,
+  onSave,
+  onRunCleanup,
+  onClose,
+}: Props) {
+  const [tab, setTab] = useState<"general" | "trusted" | "rules">(initialTab);
   const [displayName, setDisplayName] = useState(initial.displayName);
   const [signature, setSignature] = useState(initial.signature);
   const [blockExternalImages, setBlockExternalImages] = useState(initial.blockExternalImages);
@@ -46,8 +69,34 @@ export function MailSettingsModal({ email, initial, busy, onSave, onRunCleanup, 
   const [trustedImageSenders, setTrustedImageSenders] = useState<string[]>(
     [...(initial.trustedImageSenders || [])].sort((a, b) => a.localeCompare(b))
   );
+  const [filterRules, setFilterRules] = useState<MailFilterRule[]>(initial.filterRules || []);
+  const [ruleField, setRuleField] = useState<MailFilterRule["field"]>("from");
+  const [rulePattern, setRulePattern] = useState(prefillRulePattern);
+  const [ruleAction, setRuleAction] = useState<MailFilterRule["action"]>("move");
+  const [ruleFolder, setRuleFolder] = useState(
+    folders.find((f) => f.path !== "INBOX")?.path || "Archive"
+  );
   const [filter, setFilter] = useState("");
   const [newSender, setNewSender] = useState("");
+
+  function addFilterRule() {
+    const pat = rulePattern.trim();
+    if (!pat) return;
+    const needsFolder = ruleAction === "move" || ruleAction === "read-and-move";
+    if (needsFolder && !ruleFolder) return;
+    setFilterRules((prev) => [
+      {
+        id: `rule-${Date.now()}`,
+        field: ruleField,
+        pattern: pat,
+        action: ruleAction,
+        targetFolder: needsFolder ? ruleFolder : undefined,
+        enabled: true,
+      },
+      ...prev,
+    ]);
+    setRulePattern("");
+  }
 
   function addTrustedSender() {
     const val = newSender.trim().toLowerCase();
@@ -73,6 +122,7 @@ export function MailSettingsModal({ email, initial, busy, onSave, onRunCleanup, 
       trashRetentionDays,
       spamRetentionDays,
       trustedImageSenders,
+      filterRules,
     });
   }
 
@@ -120,9 +170,23 @@ export function MailSettingsModal({ email, initial, busy, onSave, onRunCleanup, 
                 : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
-            <Users className="h-3.5 w-3.5" />Remetentes Confiáveis
+            <Users className="h-3.5 w-3.5" />Confiáveis
             <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
               {trustedImageSenders.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("rules")}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-semibold transition ${
+              tab === "rules"
+                ? "border-teal-600 text-teal-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Filter className="h-3.5 w-3.5" />Regras &amp; Filtros
+            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+              {filterRules.length}
             </span>
           </button>
         </div>
@@ -254,7 +318,7 @@ export function MailSettingsModal({ email, initial, busy, onSave, onRunCleanup, 
                 </div>
               </div>
             </>
-          ) : (
+          ) : tab === "trusted" ? (
             <div className="h-full flex flex-col gap-3">
               <p className="text-[11px] text-slate-500 shrink-0">
                 E-mails destes remetentes (ou domínios inteiros com <code className="font-mono">@dominio.com</code>) exibem imagens externas automaticamente.
@@ -327,6 +391,118 @@ export function MailSettingsModal({ email, initial, busy, onSave, onRunCleanup, 
                       </button>
                     </div>
                   ))
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="h-full flex flex-col gap-3">
+              <p className="text-[11px] text-slate-500 shrink-0">
+                Regras automáticas executadas no servidor (<strong>Dovecot Sieve</strong>) assim que cada novo e-mail chega — funcionam mesmo com o Webmail fechado.
+              </p>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5 shrink-0">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={ruleField}
+                    onChange={(e) => setRuleField(e.target.value as MailFilterRule["field"])}
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 outline-none focus:border-teal-500"
+                  >
+                    <option value="from">Se Remetente contém</option>
+                    <option value="subject">Se Assunto contém</option>
+                    <option value="to">Se Destinatário contém</option>
+                  </select>
+                  <input
+                    value={rulePattern}
+                    onChange={(e) => setRulePattern(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addFilterRule(); } }}
+                    placeholder="Ex: @millenniumbcp.pt ou fatura"
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={ruleAction}
+                    onChange={(e) => setRuleAction(e.target.value as MailFilterRule["action"])}
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 outline-none focus:border-teal-500"
+                  >
+                    <option value="move">Mover para pasta</option>
+                    <option value="read-and-move">Marcar como lido e mover</option>
+                    <option value="mark-read">Apenas marcar como lido</option>
+                    <option value="star">Adicionar aos favoritos (★)</option>
+                    <option value="discard">Descartar mensagem</option>
+                  </select>
+                  {(ruleAction === "move" || ruleAction === "read-and-move") && (
+                    <select
+                      value={ruleFolder}
+                      onChange={(e) => setRuleFolder(e.target.value)}
+                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 outline-none focus:border-teal-500"
+                    >
+                      {folders.map((f) => (
+                        <option key={f.path} value={f.path}>{f.label}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={addFilterRule}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2 text-xs font-semibold"
+                >
+                  <Plus className="h-3.5 w-3.5" />Adicionar regra automática (Sieve)
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 flex-1 min-h-0 overflow-y-auto">
+                {filterRules.length === 0 ? (
+                  <div className="p-6 text-center text-slate-400 text-xs">
+                    Nenhuma regra automática criada ainda. Clique em <strong>Salvar configurações</strong> após adicionar.
+                  </div>
+                ) : (
+                  filterRules.map((rule) => {
+                    const fieldLbl = rule.field === "subject" ? "Assunto" : rule.field === "to" ? "Destinatário" : "Remetente";
+                    const folderLbl = folders.find((f) => f.path === rule.targetFolder)?.label || rule.targetFolder || "";
+                    const actionLbl =
+                      rule.action === "move"
+                        ? `Mover para ${folderLbl}`
+                        : rule.action === "read-and-move"
+                          ? `Marcar como lido e mover para ${folderLbl}`
+                          : rule.action === "mark-read"
+                            ? "Marcar como lido"
+                            : rule.action === "star"
+                              ? "Favoritar (★)"
+                              : "Descartar mensagem";
+                    return (
+                      <div key={rule.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50">
+                        <div className="min-w-0">
+                          <div className={`text-xs font-semibold truncate ${rule.enabled ? "text-slate-800" : "text-slate-400 line-through"}`}>
+                            Se {fieldLbl} contém <code className="font-mono">{rule.pattern}</code>
+                          </div>
+                          <div className="text-[11px] text-teal-700 truncate">→ {actionLbl}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <input
+                            type="checkbox"
+                            checked={rule.enabled}
+                            title={rule.enabled ? "Desativar regra" : "Ativar regra"}
+                            onChange={(e) =>
+                              setFilterRules((prev) =>
+                                prev.map((r) => (r.id === rule.id ? { ...r, enabled: e.target.checked } : r))
+                              )
+                            }
+                            className="accent-teal-600"
+                          />
+                          <button
+                            type="button"
+                            title="Remover regra"
+                            onClick={() => setFilterRules((prev) => prev.filter((r) => r.id !== rule.id))}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
