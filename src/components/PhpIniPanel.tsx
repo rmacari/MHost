@@ -19,7 +19,17 @@ const TZ_OPTIONS = [
   "Europe/London",
 ];
 
-export function PhpIniPanel({ owner, domain, phpVersion }: { owner: string; domain: string; phpVersion: string }) {
+export function PhpIniPanel({
+  owner,
+  domain,
+  phpVersion,
+  onCancel,
+}: {
+  owner: string;
+  domain: string;
+  phpVersion: string;
+  onCancel?: () => void;
+}) {
   const { confirm } = useDialog();
   const [values, setValues] = useState<Record<string, string>>({
     memory_limit: "256M",
@@ -193,6 +203,16 @@ export function PhpIniPanel({ owner, domain, phpVersion }: { owner: string; doma
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="text-[11px] font-mono text-slate-400 break-all">{filePath}</span>
         <div className="flex items-center gap-2">
+          {onCancel && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onCancel}
+              className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+          )}
           <button
             type="button"
             disabled={busy}

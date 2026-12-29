@@ -33,7 +33,7 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [webmailClient, setWebmailClient] = useState<"cypht" | "roundcube">("cypht");
+  const [webmailClient, setWebmailClient] = useState<"mhost" | "roundcube">("mhost");
   const [quotaModal, setQuotaModal] = useState<{ address: string; local: string; value: string; unit: "MB" | "GB"; unlimited: boolean } | null>(null);
   const list = mails.filter((m) => m.domain === domain);
 
@@ -42,12 +42,12 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         if (j?.profile?.effectiveWebmailClient === "roundcube") setWebmailClient("roundcube");
-        else if (j?.profile?.effectiveWebmailClient === "cypht") setWebmailClient("cypht");
+        else setWebmailClient("mhost");
       })
       .catch(() => {});
   }, []);
 
-  async function selectWebmail(next: "cypht" | "roundcube") {
+  async function selectWebmail(next: "mhost" | "roundcube") {
     setWebmailClient(next);
     await fetch("/api/panel/profile", {
       method: "POST",
@@ -105,10 +105,10 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
           <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-semibold">
             <button
               type="button"
-              onClick={() => selectWebmail("cypht")}
-              className={`rounded-lg px-2.5 py-1 transition ${webmailClient === "cypht" ? "bg-white text-teal-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
+              onClick={() => selectWebmail("mhost")}
+              className={`rounded-lg px-2.5 py-1 transition ${webmailClient === "mhost" ? "bg-white text-teal-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
             >
-              Cypht
+              MHost Mail
             </button>
             <button
               type="button"
@@ -121,7 +121,7 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
           <a
             href={list.length > 0
               ? `/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(list[0].address.split("@")[0])}&client=${webmailClient}`
-              : `https://${hostname}/${webmailClient === "cypht" ? "cypht" : "webmail"}/`}
+              : webmailClient === "mhost" ? "/mail" : `https://${hostname}/webmail/`}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"

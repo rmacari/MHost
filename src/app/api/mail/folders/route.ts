@@ -1,0 +1,67 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { NextResponse } from "next/server";
+import { authorizeMailbox, withImap } from "@/lib/mail-client";
+
+const execFileAsync = promisify(execFile);
+
+const SPECIAL_ORDER: Record<string, number> = {
+  "\\Inbox": 0,
+  "\\Sent": 1,
+  "\\Drafts": 2,
+  "\\Junk": 3,
+  "\\Trash": 4,
+  "\\Archive": 5,
+};
+
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const owner = url.searchParams.get("owner") || "";
+  const domain = url.searchParams.get("domain") || "";
+  const account = url.searchParams.get("account") || "";
+
+  try {
+    const access = await authorizeMailbox({ owner, domain, account });
+
+    const [folders, quotaInfo] = await Promise.all([
+      withImap(access, async (client) => {
+        const list = await client.list({ statusQuery: { messages: true, unseen: true } });
+        return list
+          .filter((f) => !f.flags.has("\\Noselect") && f.name !== "]")
+          .map((f) => ({
+            path: f.path,
+            name: f.name,
+            specialUse: f.specialUse || (f.path.toUpperCase() === "INBOX" ? "\\Inbox" : ""),
+            messages: f.status?.messages ?? 0,
+            unseen: f.status?.unseen ?? 0,
+          }))
+          .sort((a, b) => {
+            const ao = SPECIAL_ORDER[a.specialUse] ?? 50;
+            const bo = SPECIAL_ORDER[b.specialUse] ?? 50;
+            if (ao !== bo) return ao - bo;
+            return a.path.localeCompare(b.path);
+          });
+      }),
+      execFileAsync("/usr/local/hestia/bin/v-list-mail-account", [access.owner, access.domain, access.account, "json"], { timeout: 6000 })
+        .then(({ stdout }) => {
+          const j = JSON.parse(stdout || "{}") as Record<string, { QUOTA?: string; U_DISK?: string }>;
+          const info = j[access.account] || Object.values(j)[0];
+          return {
+            quota: info?.QUOTA || "unlimited",
+            diskUsedMb: Number(info?.U_DISK || 0) || 0,
+          };
+        })
+        .catch(() => ({ quota: "unlimited", diskUsedMb: 0 })),
+    ]);
+
+    return NextResponse.json(
+      { email: access.email, role: access.ctx.effectiveRole, folders, quota: quotaInfo },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err: unknown) {
+    const m = err instanceof Error ? err.message : "Erro ao listar pastas";
+    if (m === "UNAUTHENTICATED") return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+    if (m === "FORBIDDEN") return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
+    return NextResponse.json({ error: m }, { status: 400 });
+  }
+}

@@ -31,8 +31,8 @@ export function ProfileAndNotificationsView({
   const { confirm } = useDialog();
   const { locale, setLocale, t } = useI18n();
   const [selectedLocale, setSelectedLocale] = useState<LocaleCode>(locale);
-  const [webmailClient, setWebmailClient] = useState<"" | "cypht" | "roundcube">("");
-  const [effectiveWebmail, setEffectiveWebmail] = useState<"cypht" | "roundcube">("cypht");
+  const [webmailClient, setWebmailClient] = useState<"" | "mhost" | "roundcube">("");
+  const [effectiveWebmail, setEffectiveWebmail] = useState<"mhost" | "roundcube">("mhost");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
@@ -128,8 +128,8 @@ export function ProfileAndNotificationsView({
         setSelectedLocale(loc);
         setLocale(loc);
       }
-      setWebmailClient((p.profile?.webmailClient || "") as "" | "cypht" | "roundcube");
-      setEffectiveWebmail(p.profile?.effectiveWebmailClient === "roundcube" ? "roundcube" : "cypht");
+      setWebmailClient((p.profile?.webmailClient || "") as "" | "mhost" | "roundcube");
+      setEffectiveWebmail(p.profile?.effectiveWebmailClient === "roundcube" ? "roundcube" : "mhost");
       setSubAdmins(p.subAdmins || []);
     }
     if (nRes.ok) {
@@ -260,7 +260,7 @@ export function ProfileAndNotificationsView({
               <select
                 value={webmailClient}
                 onChange={async (e) => {
-                  const next = e.target.value as "" | "cypht" | "roundcube";
+                  const next = e.target.value as "" | "mhost" | "roundcube";
                   setWebmailClient(next);
                   await callApi("/api/panel/profile", { action: "update-webmail", webmailClient: next });
                 }}
@@ -268,10 +268,10 @@ export function ProfileAndNotificationsView({
               >
                 {effectiveRole !== "admin" && (
                   <option value="">
-                    Seguir padrão {effectiveRole === "reseller" ? "do servidor" : "da revenda/servidor"} (atual: {effectiveWebmail === "cypht" ? "Cypht" : "Roundcube"})
+                    Seguir padrão {effectiveRole === "reseller" ? "do servidor" : "da revenda/servidor"} (atual: {effectiveWebmail === "mhost" ? "MHost Mail" : "Roundcube"})
                   </option>
                 )}
-                <option value="cypht">Cypht — Moderno &amp; Minimalista (Padrão)</option>
+                <option value="mhost">MHost Mail — Nativo + Anti-Spam Rspamd (Padrão)</option>
                 <option value="roundcube">Roundcube — Clássico Corporativo</option>
               </select>
               <span className="text-[11px] text-slate-400">

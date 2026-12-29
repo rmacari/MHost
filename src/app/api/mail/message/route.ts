@@ -1,0 +1,93 @@
+import { simpleParser } from "mailparser";
+import { NextResponse } from "next/server";
+import { authorizeMailbox, withImap } from "@/lib/mail-client";
+
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const owner = url.searchParams.get("owner") || "";
+  const domain = url.searchParams.get("domain") || "";
+  const account = url.searchParams.get("account") || "";
+  const folder = url.searchParams.get("folder") || "INBOX";
+  const uid = Number(url.searchParams.get("uid") || 0);
+  const downloadIdx = url.searchParams.get("download");
+
+  if (!Number.isInteger(uid) || uid <= 0) {
+    return NextResponse.json({ error: "UID inválido" }, { status: 400 });
+  }
+
+  try {
+    const access = await authorizeMailbox({ owner, domain, account });
+
+    const rawBuffer = await withImap(access, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        const dl = await client.download(String(uid), undefined, { uid: true });
+        const chunks: Buffer[] = [];
+        if (dl.content) {
+          for await (const chunk of dl.content) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+        }
+        // Mark as seen automatically on read (unless just downloading attachment)
+        if (downloadIdx === null) {
+          await client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true }).catch(() => {});
+        }
+        return Buffer.concat(chunks);
+      } finally {
+        lock.release();
+      }
+    });
+
+    const parsed = await simpleParser(rawBuffer);
+
+    if (downloadIdx !== null) {
+      const idx = Number(downloadIdx);
+      const att = parsed.attachments[idx];
+      if (!att) return NextResponse.json({ error: "Anexo não encontrado" }, { status: 404 });
+      const safeName = (att.filename || `anexo-${idx + 1}`).replace(/[^\w.-]/g, "_");
+      return new NextResponse(new Uint8Array(att.content), {
+        status: 200,
+        headers: {
+          "Content-Type": att.contentType || "application/octet-stream",
+          "Content-Disposition": `attachment; filename="${safeName}"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    const fromVal = parsed.from?.value?.[0];
+    const toList = Array.isArray(parsed.to)
+      ? parsed.to.flatMap((t) => t.value.map((v) => v.address || v.name))
+      : parsed.to?.value?.map((v) => v.address || v.name) || [];
+    const ccList = Array.isArray(parsed.cc)
+      ? parsed.cc.flatMap((t) => t.value.map((v) => v.address || v.name))
+      : parsed.cc?.value?.map((v) => v.address || v.name) || [];
+
+    return NextResponse.json(
+      {
+        uid,
+        messageId: parsed.messageId || "",
+        subject: parsed.subject || "(Sem assunto)",
+        fromName: fromVal?.name || fromVal?.address || "(Sem remetente)",
+        fromAddress: fromVal?.address || "",
+        to: toList.filter(Boolean),
+        cc: ccList.filter(Boolean),
+        date: parsed.date ? parsed.date.toISOString() : "",
+        html: typeof parsed.html === "string" ? parsed.html : "",
+        text: parsed.text || "",
+        attachments: parsed.attachments.map((a, idx) => ({
+          index: idx,
+          filename: a.filename || `anexo-${idx + 1}`,
+          contentType: a.contentType,
+          size: a.size,
+        })),
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err: unknown) {
+    const m = err instanceof Error ? err.message : "Erro ao abrir mensagem";
+    if (m === "UNAUTHENTICATED") return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+    if (m === "FORBIDDEN") return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
+    return NextResponse.json({ error: m }, { status: 400 });
+  }
+}

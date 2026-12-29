@@ -2,11 +2,11 @@ import { eq } from "drizzle-orm";
 import { db, ensureDatabase } from "@/lib/db";
 import { panelAccounts } from "@/lib/db/schema";
 
-export type WebmailClient = "cypht" | "roundcube";
+export type WebmailClient = "mhost" | "roundcube";
 
 export function normalizeWebmailClient(value?: string | null): WebmailClient | "" {
   const v = (value || "").trim().toLowerCase();
-  if (v === "cypht" || v === "roundcube") return v;
+  if (v === "mhost" || v === "roundcube") return v;
   return "";
 }
 
@@ -37,5 +37,5 @@ export async function resolveWebmailClient(username: string): Promise<WebmailCli
     if (admPref) return admPref;
   }
 
-  return "cypht";
+  return "mhost";
 }

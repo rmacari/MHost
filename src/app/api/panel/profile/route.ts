@@ -68,7 +68,7 @@ export async function POST(req: Request) {
       ok: true,
       webmailClient: nextClient,
       effectiveWebmailClient: effective,
-      message: `Webmail preferido atualizado (${effective === "cypht" ? "Cypht" : "Roundcube"})!`,
+      message: `Webmail preferido atualizado (${effective === "mhost" ? "MHost Mail" : "Roundcube"})!`,
     });
   }
 

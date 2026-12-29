@@ -312,7 +312,7 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
       {wsTab === "dns" && <DnsHubPanel domain={domain.domain} owner={domain.owner} effectiveRole={effectiveRole} />}
       {wsTab === "cron" && <CronPanel owner={domain.owner} />}
       {wsTab === "backups" && <BackupsPanel owner={domain.owner} />}
-      {wsTab === "phpini" && <PhpIniPanel owner={domain.owner} domain={domain.domain} phpVersion={domain.phpVersion} />}
+      {wsTab === "phpini" && <PhpIniPanel owner={domain.owner} domain={domain.domain} phpVersion={domain.phpVersion} onCancel={() => setWsTab("core")} />}
       {wsTab === "laravel" && <LaravelPanel owner={domain.owner} domain={domain.domain} />}
       {wsTab === "nodejs" && <RuntimePanel mode="pm2" defaultCwd={domain.docroot} effectiveRole={effectiveRole} />}
       {wsTab === "docker" && <RuntimePanel mode="docker" defaultCwd={domain.docroot} effectiveRole={effectiveRole} />}

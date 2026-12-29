@@ -83,13 +83,16 @@ export async function GET(req: Request) {
       ctx,
       action: "webmail-sso",
       target: email,
-      detail: `SSO ${client === "cypht" ? "Cypht" : "Roundcube"} para ${email}`,
+      detail: `SSO ${client === "mhost" ? "MHost Mail" : "Roundcube"} para ${email}`,
       ok: true,
     });
 
     const proto = req.headers.get("x-forwarded-proto") || "https";
     const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
-    const targetPath = client === "cypht" ? `/cypht/mhost-sso.php?token=${token}` : `/webmail/?_mhost_sso=${token}`;
+    const targetPath =
+      client === "mhost"
+        ? `/mail?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}`
+        : `/webmail/?_mhost_sso=${token}`;
     const location = host ? `${proto}://${host}${targetPath}` : targetPath;
     return new NextResponse(null, {
       status: 302,

@@ -1,0 +1,101 @@
+import { NextResponse } from "next/server";
+import { authorizeMailbox, withImap } from "@/lib/mail-client";
+
+const PAGE_SIZE = 30;
+
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const owner = url.searchParams.get("owner") || "";
+  const domain = url.searchParams.get("domain") || "";
+  const account = url.searchParams.get("account") || "";
+  const folder = url.searchParams.get("folder") || "INBOX";
+  const page = Math.max(1, Number(url.searchParams.get("page") || 1) || 1);
+  const q = (url.searchParams.get("q") || "").trim();
+
+  try {
+    const access = await authorizeMailbox({ owner, domain, account });
+
+    const result = await withImap(access, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        const total = client.mailbox && typeof client.mailbox !== "boolean" ? client.mailbox.exists : 0;
+        if (total === 0) {
+          return { total: 0, page: 1, totalPages: 1, messages: [] };
+        }
+
+        let uidsToFetch: number[] | null = null;
+        let effectiveTotal = total;
+
+        if (q) {
+          const found = await client.search({ or: [{ subject: q }, { from: q }, { body: q }] }, { uid: true });
+          const sorted = (Array.isArray(found) ? found : []).sort((a, b) => b - a);
+          effectiveTotal = sorted.length;
+          const startIdx = (page - 1) * PAGE_SIZE;
+          uidsToFetch = sorted.slice(startIdx, startIdx + PAGE_SIZE);
+          if (uidsToFetch.length === 0) {
+            return { total: effectiveTotal, page, totalPages: Math.max(1, Math.ceil(effectiveTotal / PAGE_SIZE)), messages: [] };
+          }
+        }
+
+        const messages: Array<{
+          uid: number;
+          fromName: string;
+          fromAddress: string;
+          subject: string;
+          date: string;
+          seen: boolean;
+          flagged: boolean;
+          answered: boolean;
+          size: number;
+        }> = [];
+
+        const range = uidsToFetch
+          ? uidsToFetch.join(",")
+          : (() => {
+              const end = Math.max(1, total - (page - 1) * PAGE_SIZE);
+              const start = Math.max(1, end - PAGE_SIZE + 1);
+              return `${start}:${end}`;
+            })();
+
+        for await (const msg of client.fetch(
+          range,
+          { uid: true, envelope: true, flags: true, size: true, internalDate: true },
+          { uid: Boolean(uidsToFetch) }
+        )) {
+          const from = msg.envelope?.from?.[0];
+          const fromAddress = from?.address || "";
+          const fromName = from?.name || fromAddress || "(Sem remetente)";
+          const rawDate = msg.envelope?.date || msg.internalDate;
+          messages.push({
+            uid: msg.uid,
+            fromName,
+            fromAddress,
+            subject: msg.envelope?.subject || "(Sem assunto)",
+            date: rawDate ? new Date(rawDate).toISOString() : "",
+            seen: msg.flags?.has("\\Seen") ?? false,
+            flagged: msg.flags?.has("\\Flagged") ?? false,
+            answered: msg.flags?.has("\\Answered") ?? false,
+            size: msg.size || 0,
+          });
+        }
+
+        messages.sort((a, b) => b.uid - a.uid);
+        return {
+          total: effectiveTotal,
+          page,
+          totalPages: Math.max(1, Math.ceil(effectiveTotal / PAGE_SIZE)),
+          messages,
+        };
+      } finally {
+        lock.release();
+      }
+    });
+
+    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+  } catch (err: unknown) {
+    const m = err instanceof Error ? err.message : "Erro ao listar mensagens";
+    if (m === "UNAUTHENTICATED") return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+    if (m === "FORBIDDEN") return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
+    return NextResponse.json({ error: m }, { status: 400 });
+  }
+}
