@@ -73,8 +73,15 @@ export async function GET(req: Request) {
       ok: true,
     });
 
-    const redirectUrl = new URL(`/webmail/?_mhost_sso=${token}`, req.url);
-    return NextResponse.redirect(redirectUrl, 302);
+    const proto = req.headers.get("x-forwarded-proto") || "https";
+    const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
+    const location = host
+      ? `${proto}://${host}/webmail/?_mhost_sso=${token}`
+      : `/webmail/?_mhost_sso=${token}`;
+    return new NextResponse(null, {
+      status: 302,
+      headers: { Location: location, "Cache-Control": "no-store" },
+    });
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Erro ao gerar sessão do Webmail." },
