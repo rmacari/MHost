@@ -116,6 +116,7 @@ export function MailReaderPane({
 }: Props) {
   const [showSpamBox, setShowSpamBox] = useState(false);
   const [showHamBox, setShowHamBox] = useState(false);
+  const [expandedAttUid, setExpandedAttUid] = useState<number | null>(null);
   const [allowImagesForUid, setAllowImagesForUid] = useState<number | null>(null);
   const [dismissedReceiptUid, setDismissedReceiptUid] = useState<number | null>(null);
   const [translating, setTranslating] = useState(false);
@@ -753,26 +754,60 @@ export function MailReaderPane({
         )}
       </div>
 
-      {/* Rodapé compacto de anexos (fixo embaixo quando houver anexos reais) */}
-      {message.attachments.length > 0 && (
-        <div className="px-5 py-2.5 border-t border-slate-200/80 bg-slate-50 flex flex-wrap items-center gap-2 shrink-0">
-          <span className="text-[11px] font-bold text-slate-600 inline-flex items-center gap-1 mr-1">
-            <Paperclip className="h-3.5 w-3.5 text-teal-600" />
-            Anexos ({message.attachments.length}):
-          </span>
-          {message.attachments.map((att) => (
-            <a
-              key={att.index}
-              href={`/api/mail/message?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}${extId ? `&extId=${encodeURIComponent(extId)}` : ""}&folder=${encodeURIComponent(folder)}&uid=${message.uid}&download=${att.index}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700"
-            >
-              <Paperclip className="h-3 w-3 text-teal-600 shrink-0" />
-              <span className="max-w-[220px] truncate">{att.filename}</span>
-              <span className="text-[10px] text-slate-400">({Math.max(1, Math.round(att.size / 1024))} KB)</span>
-            </a>
-          ))}
-        </div>
-      )}
+      {/* Rodapé compacto de anexos (1 linha por padrão; expansível quando > 3) */}
+      {message.attachments.length > 0 && (() => {
+        const hasMore = message.attachments.length > 3;
+        const expanded = expandedAttUid === message.uid;
+        const shown = expanded || !hasMore ? message.attachments : message.attachments.slice(0, 3);
+        return (
+          <div className="px-4 py-2 border-t border-slate-200/80 bg-slate-50 shrink-0 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto">
+                <span className="text-[11px] font-bold text-slate-600 inline-flex items-center gap-1 shrink-0 mr-1">
+                  <Paperclip className="h-3.5 w-3.5 text-teal-600" />
+                  Anexos ({message.attachments.length}):
+                </span>
+                {!expanded &&
+                  shown.map((att) => (
+                    <a
+                      key={att.index}
+                      href={`/api/mail/message?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}${extId ? `&extId=${encodeURIComponent(extId)}` : ""}&folder=${encodeURIComponent(folder)}&uid=${message.uid}&download=${att.index}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 shrink-0"
+                    >
+                      <Paperclip className="h-3 w-3 text-teal-600 shrink-0" />
+                      <span className="max-w-[160px] truncate">{att.filename}</span>
+                      <span className="text-[10px] text-slate-400">({Math.max(1, Math.round(att.size / 1024))} KB)</span>
+                    </a>
+                  ))}
+              </div>
+              {hasMore && (
+                <button
+                  type="button"
+                  onClick={() => setExpandedAttUid(expanded ? null : message.uid)}
+                  className="shrink-0 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 text-[11px] font-semibold text-teal-700"
+                >
+                  {expanded ? "Recolher ▴" : `Ver todos (${message.attachments.length}) ▾`}
+                </button>
+              )}
+            </div>
+            {expanded && (
+              <div className="flex flex-wrap items-center gap-1.5 max-h-36 overflow-y-auto pt-1.5 border-t border-slate-200/70">
+                {message.attachments.map((att) => (
+                  <a
+                    key={att.index}
+                    href={`/api/mail/message?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}${extId ? `&extId=${encodeURIComponent(extId)}` : ""}&folder=${encodeURIComponent(folder)}&uid=${message.uid}&download=${att.index}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                  >
+                    <Paperclip className="h-3 w-3 text-teal-600 shrink-0" />
+                    <span className="max-w-[200px] truncate">{att.filename}</span>
+                    <span className="text-[10px] text-slate-400">({Math.max(1, Math.round(att.size / 1024))} KB)</span>
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

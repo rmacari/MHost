@@ -79,14 +79,21 @@ export async function GET(req: Request) {
     }
 
     const htmlBody = typeof parsed.html === "string" ? parsed.html : "";
+    const htmlLower = htmlBody.toLowerCase();
     const visibleAttachments = parsed.attachments
       .map((a, idx) => ({ a, idx }))
       .filter(({ a }) => {
-        const isInlineImg =
-          a.contentDisposition === "inline" &&
-          (a.contentType || "").toLowerCase().startsWith("image/");
-        const hasCidInHtml = Boolean(a.cid && htmlBody && htmlBody.includes(a.cid));
-        return !(isInlineImg || hasCidInHtml);
+        const isImage = (a.contentType || "").toLowerCase().startsWith("image/");
+        const isInlineImg = a.contentDisposition === "inline" && isImage;
+        const cleanCid = (a.cid || "").replace(/^<|>$/g, "").trim().toLowerCase();
+        const cleanName = (a.filename || "").trim().toLowerCase();
+        const hasCidInHtml = Boolean(
+          htmlLower &&
+            ((cleanCid && (htmlLower.includes(`cid:${cleanCid}`) || htmlLower.includes(cleanCid))) ||
+              (isImage && cleanName && htmlLower.includes(`cid:${cleanName}`)))
+        );
+        const isRelatedImg = Boolean(a.related && isImage);
+        return !(isInlineImg || hasCidInHtml || isRelatedImg);
       })
       .map(({ a, idx }) => ({
         index: idx,
