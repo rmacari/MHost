@@ -17,6 +17,8 @@ interface ProviderInfo {
   smtpPort: number;
   smtpSecure: boolean;
   tip?: string;
+  tipUrl?: string;
+  tipLinkLabel?: string;
   detectedBy: "domain" | "mx" | "fallback";
 }
 
@@ -30,6 +32,8 @@ const KNOWN_DOMAINS: Record<string, Omit<ProviderInfo, "detectedBy">> = {
     smtpPort: 465,
     smtpSecure: true,
     tip: "No Gmail com 2FA ativo, gere uma Senha de App em Conta Google → Segurança.",
+    tipUrl: "https://myaccount.google.com/apppasswords",
+    tipLinkLabel: "Abrir página de Senhas de App no Google",
   },
   "googlemail.com": {
     provider: "Gmail",
@@ -40,6 +44,8 @@ const KNOWN_DOMAINS: Record<string, Omit<ProviderInfo, "detectedBy">> = {
     smtpPort: 465,
     smtpSecure: true,
     tip: "No Gmail com 2FA ativo, gere uma Senha de App em Conta Google → Segurança.",
+    tipUrl: "https://myaccount.google.com/apppasswords",
+    tipLinkLabel: "Abrir página de Senhas de App no Google",
   },
   "outlook.com": {
     provider: "Outlook / Microsoft 365",
@@ -50,6 +56,8 @@ const KNOWN_DOMAINS: Record<string, Omit<ProviderInfo, "detectedBy">> = {
     smtpPort: 587,
     smtpSecure: false,
     tip: "Certifique-se de que o acesso IMAP está ativado nas configurações da conta Microsoft.",
+    tipUrl: "https://account.live.com/proofs/manage/additional",
+    tipLinkLabel: "Abrir segurança da Conta Microsoft",
   },
   "hotmail.com": {
     provider: "Outlook / Hotmail",
@@ -59,6 +67,9 @@ const KNOWN_DOMAINS: Record<string, Omit<ProviderInfo, "detectedBy">> = {
     smtpHost: "smtp.office365.com",
     smtpPort: 587,
     smtpSecure: false,
+    tip: "Certifique-se de que o acesso IMAP está ativado nas configurações da conta Microsoft.",
+    tipUrl: "https://account.live.com/proofs/manage/additional",
+    tipLinkLabel: "Abrir segurança da Conta Microsoft",
   },
   "live.com": {
     provider: "Outlook / Live",
@@ -68,6 +79,8 @@ const KNOWN_DOMAINS: Record<string, Omit<ProviderInfo, "detectedBy">> = {
     smtpHost: "smtp.office365.com",
     smtpPort: 587,
     smtpSecure: false,
+    tipUrl: "https://account.live.com/proofs/manage/additional",
+    tipLinkLabel: "Abrir segurança da Conta Microsoft",
   },
   "icloud.com": {
     provider: "iCloud Mail",
@@ -78,6 +91,8 @@ const KNOWN_DOMAINS: Record<string, Omit<ProviderInfo, "detectedBy">> = {
     smtpPort: 587,
     smtpSecure: false,
     tip: "No iCloud, gere uma Senha Específica de App em appleid.apple.com.",
+    tipUrl: "https://account.apple.com/account/manage",
+    tipLinkLabel: "Gerar Senha Específica de App no iCloud",
   },
   "me.com": {
     provider: "iCloud Mail",
@@ -88,6 +103,8 @@ const KNOWN_DOMAINS: Record<string, Omit<ProviderInfo, "detectedBy">> = {
     smtpPort: 587,
     smtpSecure: false,
     tip: "No iCloud, gere uma Senha Específica de App em appleid.apple.com.",
+    tipUrl: "https://account.apple.com/account/manage",
+    tipLinkLabel: "Gerar Senha Específica de App no iCloud",
   },
   "yahoo.com": {
     provider: "Yahoo Mail",
@@ -98,6 +115,8 @@ const KNOWN_DOMAINS: Record<string, Omit<ProviderInfo, "detectedBy">> = {
     smtpPort: 465,
     smtpSecure: true,
     tip: "No Yahoo, utilize uma Senha de App gerada em Segurança da Conta.",
+    tipUrl: "https://login.yahoo.com/myaccount/security/app-password",
+    tipLinkLabel: "Gerar Senha de App no Yahoo",
   },
   "yahoo.com.br": {
     provider: "Yahoo Mail",
@@ -108,6 +127,8 @@ const KNOWN_DOMAINS: Record<string, Omit<ProviderInfo, "detectedBy">> = {
     smtpPort: 465,
     smtpSecure: true,
     tip: "No Yahoo, utilize uma Senha de App gerada em Segurança da Conta.",
+    tipUrl: "https://login.yahoo.com/myaccount/security/app-password",
+    tipLinkLabel: "Gerar Senha de App no Yahoo",
   },
   "uol.com.br": {
     provider: "UOL Mail",

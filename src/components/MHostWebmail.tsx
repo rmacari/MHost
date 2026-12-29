@@ -126,7 +126,7 @@ export function MHostWebmail() {
     filterRules: [],
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<"general" | "trusted" | "rules">("general");
+  const [settingsTab, setSettingsTab] = useState<"general" | "trusted" | "rules" | "accounts">("general");
   const [prefillRule, setPrefillRule] = useState("");
   const [dragUid, setDragUid] = useState<number | null>(null);
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
@@ -1126,14 +1126,20 @@ export function MHostWebmail() {
 
       {settingsOpen && (
         <MailSettingsModal
-          email={email}
+          email={primaryEmail || email}
           initial={prefs}
           folders={folders.map((f) => ({ path: f.path, label: folderLabel(f) }))}
+          externalAccounts={externalAccounts}
           initialTab={settingsTab}
           prefillRulePattern={prefillRule}
           busy={busy}
           onSave={savePrefs}
           onRunCleanup={runFolderCleanup}
+          onConnectExternal={() => {
+            setSettingsOpen(false);
+            setConnectOpen(true);
+          }}
+          onDisconnectExternal={disconnectExternalAccount}
           onClose={() => setSettingsOpen(false)}
         />
       )}

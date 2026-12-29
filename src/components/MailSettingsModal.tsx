@@ -1,7 +1,8 @@
 "use client";
 
-import { Filter, Plus, Save, Search, Settings, ShieldCheck, Trash2, Users, X } from "lucide-react";
+import { Filter, MailPlus, Plus, Save, Search, Settings, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { useState } from "react";
+import type { ExternalAccountSummary } from "./ExternalMailAccountModal";
 
 export type ReadReceiptPolicy = "never" | "ask" | "auto";
 
@@ -30,11 +31,14 @@ interface Props {
   email: string;
   initial: MailboxPrefs;
   folders: Array<{ path: string; label: string }>;
-  initialTab?: "general" | "trusted" | "rules";
+  externalAccounts?: ExternalAccountSummary[];
+  initialTab?: "general" | "trusted" | "rules" | "accounts";
   prefillRulePattern?: string;
   busy: boolean;
   onSave: (prefs: MailboxPrefs) => Promise<void>;
   onRunCleanup: (trashDays: number, spamDays: number) => Promise<void>;
+  onConnectExternal?: () => void;
+  onDisconnectExternal?: (extId: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -51,14 +55,17 @@ export function MailSettingsModal({
   email,
   initial,
   folders,
+  externalAccounts = [],
   initialTab = "general",
   prefillRulePattern = "",
   busy,
   onSave,
   onRunCleanup,
+  onConnectExternal,
+  onDisconnectExternal,
   onClose,
 }: Props) {
-  const [tab, setTab] = useState<"general" | "trusted" | "rules">(initialTab);
+  const [tab, setTab] = useState<"general" | "trusted" | "rules" | "accounts">(initialTab);
   const [displayName, setDisplayName] = useState(initial.displayName);
   const [signature, setSignature] = useState(initial.signature);
   const [blockExternalImages, setBlockExternalImages] = useState(initial.blockExternalImages);
@@ -184,9 +191,23 @@ export function MailSettingsModal({
                 : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
-            <Filter className="h-3.5 w-3.5" />Regras &amp; Filtros
+            <Filter className="h-3.5 w-3.5" />Regras
             <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
               {filterRules.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("accounts")}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-semibold transition ${
+              tab === "accounts"
+                ? "border-teal-600 text-teal-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <MailPlus className="h-3.5 w-3.5" />Contas
+            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+              {1 + externalAccounts.length}
             </span>
           </button>
         </div>
@@ -394,7 +415,7 @@ export function MailSettingsModal({
                 )}
               </div>
             </div>
-          ) : (
+          ) : tab === "rules" ? (
             <div className="h-full flex flex-col gap-3">
               <p className="text-[11px] text-slate-500 shrink-0">
                 Regras automáticas executadas no servidor (<strong>Dovecot Sieve</strong>) assim que cada novo e-mail chega — funcionam mesmo com o Webmail fechado.
@@ -504,6 +525,52 @@ export function MailSettingsModal({
                     );
                   })
                 )}
+              </div>
+            </div>
+          ) : (
+            <div className="h-full flex flex-col gap-3">
+              <p className="text-[11px] text-slate-500 shrink-0">
+                Conecte outras contas de e-mail via <strong>IMAP / SMTP</strong> (Gmail, Outlook, iCloud ou outro servidor) para centralizar leitura e envio no MHost Mail.
+              </p>
+              {onConnectExternal && (
+                <button
+                  type="button"
+                  onClick={onConnectExternal}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2.5 text-xs font-semibold shrink-0"
+                >
+                  <MailPlus className="h-4 w-4" />+ Conectar conta externa (IMAP / SMTP)
+                </button>
+              )}
+              <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 flex-1 min-h-0 overflow-y-auto">
+                <div className="px-3.5 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-mono text-xs font-bold text-slate-900 truncate">{email}</div>
+                    <div className="text-[11px] text-slate-500">Conta principal local · Dovecot / Rspamd / Sieve</div>
+                  </div>
+                  <span className="rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[10px] font-bold text-teal-700 shrink-0">
+                    Principal
+                  </span>
+                </div>
+                {externalAccounts.map((acc) => (
+                  <div key={acc.id} className="px-3.5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50">
+                    <div className="min-w-0">
+                      <div className="font-mono text-xs font-bold text-slate-900 truncate">{acc.email}</div>
+                      <div className="text-[11px] text-slate-500 font-mono truncate">
+                        {acc.label} · {acc.imapHost}:{acc.imapPort} · {acc.smtpHost}:{acc.smtpPort}
+                      </div>
+                    </div>
+                    {onDisconnectExternal && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void onDisconnectExternal(acc.id)}
+                        className="rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-[11px] font-semibold text-rose-700 shrink-0 disabled:opacity-50"
+                      >
+                        Desconectar
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, ChevronDown, ChevronRight, MailPlus, Plug, RefreshCw, X } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, ExternalLink, MailPlus, Plug, RefreshCw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export interface ExternalAccountSummary {
@@ -30,6 +30,8 @@ interface DetectedMeta {
   smtpPort: number;
   smtpSecure: boolean;
   tip?: string;
+  tipUrl?: string;
+  tipLinkLabel?: string;
   detectedBy: "domain" | "mx" | "fallback";
 }
 
@@ -133,6 +135,7 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
       <form
+        autoComplete="off"
         onSubmit={(e) => { e.preventDefault(); void runAction("add"); }}
         className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col"
       >
@@ -158,6 +161,11 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
             <span className="font-semibold text-slate-700">E-mail *</span>
             <input
               type="email"
+              name="ext-imap-email"
+              autoComplete="off"
+              data-bwignore="true"
+              data-1p-ignore="true"
+              data-lpignore="true"
               required
               autoFocus
               value={email}
@@ -201,6 +209,11 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
             <span className="font-semibold text-slate-700">Senha (ou Senha de App) *</span>
             <input
               type="password"
+              name="ext-imap-secret"
+              autoComplete="new-password"
+              data-bwignore="true"
+              data-1p-ignore="true"
+              data-lpignore="true"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -210,8 +223,19 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
           </label>
 
           {detected?.tip && (
-            <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-[11px] text-sky-900">
-              💡 {detected.tip}
+            <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-[11px] text-sky-900 space-y-1.5">
+              <div>💡 {detected.tip}</div>
+              {detected.tipUrl && (
+                <a
+                  href={detected.tipUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-bold text-teal-600 hover:text-teal-700 underline"
+                >
+                  {detected.tipLinkLabel || "Abrir configurações de segurança"}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
             </div>
           )}
 
@@ -281,6 +305,11 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
               <label className="block space-y-1">
                 <span className="text-[11px] font-semibold text-slate-600">Usuário de login (opcional, padrão: próprio e-mail)</span>
                 <input
+                  name="ext-imap-username"
+                  autoComplete="off"
+                  data-bwignore="true"
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder={email || "usuario@dominio.com"}
