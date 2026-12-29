@@ -11,6 +11,7 @@ import {
   MailOpen,
   Paperclip,
   Reply,
+  ScanSearch,
   ShieldAlert,
   ShieldCheck,
   Star,
@@ -337,14 +338,24 @@ export function MailReaderPane({
             type="button"
             disabled={inspecting}
             onClick={handleInspect}
-            title="Verificar autenticidade e risco de golpe (SPF, DKIM, DMARC e links)"
+            title="Inspecionar e-mail contra golpes, phishing, extorsão e falsificação"
             className={`inline-flex items-center justify-center rounded-xl border p-1.5 font-semibold transition shrink-0 disabled:opacity-50 ${
-              inspection
-                ? "border-teal-500/60 bg-teal-50 text-teal-700"
-                : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+              inspection?.verdict === "danger"
+                ? "border-rose-300 bg-rose-50 text-rose-600"
+                : inspection?.verdict === "warning"
+                  ? "border-amber-300 bg-amber-50 text-amber-600"
+                  : inspection?.verdict === "safe"
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-600"
+                    : "border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
             }`}
           >
-            <ShieldCheck className={`h-3.5 w-3.5 text-teal-600 ${inspecting ? "animate-pulse" : ""}`} />
+            {inspection?.verdict === "danger" || inspection?.verdict === "warning" ? (
+              <ShieldAlert className="h-3.5 w-3.5" />
+            ) : inspection?.verdict === "safe" ? (
+              <ShieldCheck className="h-3.5 w-3.5" />
+            ) : (
+              <ScanSearch className={`h-3.5 w-3.5 ${inspecting ? "animate-pulse text-teal-600" : ""}`} />
+            )}
           </button>
         </div>
 
@@ -621,12 +632,12 @@ export function MailReaderPane({
           const authFail = inspection.spf === "fail" || inspection.dkim === "fail" || inspection.dmarc === "fail";
           return (
             <div
-              className={`rounded-xl border p-3 space-y-2.5 text-xs ${
+              className={`rounded-xl border bg-slate-50 p-3 space-y-2.5 text-xs ${
                 inspection.verdict === "danger"
-                  ? "border-rose-300 bg-rose-50/40"
+                  ? "border-rose-300"
                   : inspection.verdict === "warning"
-                    ? "border-amber-300 bg-amber-50/40"
-                    : "border-slate-200 bg-slate-50"
+                    ? "border-amber-300"
+                    : "border-slate-200"
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">

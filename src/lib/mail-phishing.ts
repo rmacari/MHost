@@ -69,7 +69,29 @@ const LURE_PATTERNS: Array<{ re: RegExp; label: Record<InspectLocale, string> }>
   { re: /l[ií]mite\s+aprobado|invitaci[oó]n\s+exclusiva|ha\s+sido\s+seleccionado/i, label: { "pt-BR": "Isca de Crédito/Convite", en: "Credit/Invite Lure", es: "Límite/Invitación Exclusiva" } },
   { re: /cuenta\s+(ha\s+sido\s+)?(suspendida|bloqueada)|verifique\s+su\s+cuenta|evite\s+el\s+bloqueo/i, label: { "pt-BR": "Conta Suspensa", en: "Account Suspended", es: "Cuenta Suspendida/Bloqueada" } },
   { re: /acci[oó]n\s+urgente|actividad\s+inusual|factura\s+vencida/i, label: { "pt-BR": "Ação Urgente / Fatura", en: "Urgent Action / Invoice", es: "Acción Urgente / Factura" } },
+  // Customs, judicial, inheritance/lottery, BEC (PT / EN / ES)
+  { re: /encomenda\s+retida|taxa\s+alfandeg[aá]ria|package\s+held\s+at\s+customs|delivery\s+fee|paquete\s+retenido|arancel/i, label: { "pt-BR": "Golpe de Alfândega/Entrega", en: "Customs/Delivery Scam", es: "Estafa de Aduana/Envío" } },
+  { re: /intima[cç][aã]o\s+judicial|protesto\s+em\s+cart[oó]rio|court\s+summons|citaci[oó]n\s+judicial/i, label: { "pt-BR": "Intimação/Cobrança Falsa", en: "Fake Legal Summons", es: "Citación Judicial Falsa" } },
+  { re: /unclaimed\s+funds|lottery\s+winner|inheritance\s+fund|pr[eê]mio\s+n[aã]o\s+resgatado|ganador\s+de\s+loter[ií]a|double\s+your\s+bitcoin/i, label: { "pt-BR": "Golpe de Herança/Loteria", en: "Lottery/Inheritance Scam", es: "Estafa de Lotería/Herencia" } },
+  { re: /urgent\s+wire\s+transfer|updated\s+bank\s+details|buy\s+gift\s+cards|altera[cç][aã]o\s+de\s+dados\s+banc[aá]rios|cambio\s+de\s+cuenta\s+bancaria/i, label: { "pt-BR": "Fraude Financeira (BEC)", en: "BEC / Wire Transfer Fraud", es: "Fraude Bancario (BEC)" } },
 ];
+
+const EXTORTION_PATTERNS: RegExp[] = [
+  /gain(ed)?\s+(a\s+)?(total|full)\s+access\s+to\s+(all\s+)?your\s+devices/i,
+  /bought\s+(an?\s+)?exclusive\s+access\s+from\s+hackers/i,
+  /observing\s+your\s+internet\s+activities|under\s+close\s+monitoring/i,
+  /session\s+cookies.*(webcam|clip|video|bitcoin|btc)|nasty\s+clip|no\s+point\s+in\s+calling\s+police/i,
+  /recorded\s+(you|your\s+screen|your\s+webcam)|expose\s+your\s+(secrets|videos|contacts)/i,
+  /my\s+bitcoin\s+wallet|transactions?\s+with\s+bitcoins|countdown\s+begins\s+now/i,
+  /acesso\s+total\s+aos\s+seus\s+dispositivos|gravei\s+(voc[eê]|sua\s+webcam|sua\s+tela)|v[ií]deo\s+[ií]ntimo|divulgar\s+para\s+(todos\s+os\s+)?seus\s+contatos/i,
+  /acceso\s+total\s+a\s+tus\s+dispositivos|grab[eé]\s+tu\s+(c[aá]mara|webcam|pantalla)|video\s+[ií]ntimo|enviar\s+a\s+todos\s+tus\s+contactos/i,
+  /\bpegasus\b.*(bitcoin|btc|wallet|carteira|billetera|horas|hours)/i,
+];
+
+const CRYPTO_WALLET_RE = /\b(bc1[a-z0-9]{25,59}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[a-fA-F0-9]{40}|T[A-Za-z1-9]{33})\b/;
+const WEBMAIL_PHISH_RE = /(mailbox\s+is\s+(almost\s+)?full|quota\s+exceeded|password\s+(will\s+)?expire|validate\s+your\s+webmail|caixa\s+de\s+entrada\s+cheia|sua\s+senha\s+expira|buz[oó]n\s+lleno|contrase[nñ]a\s+expirar[aá])/i;
+const DANGEROUS_EXT_RE = /\.(html?|svg|iso|img|exe|scr|bat|cmd|js|vbs|hta|lnk|pif|msi)$/i;
+const HEX_SUBJECT_RE = /^\s*\[?[0-9A-F]{6,10}\]?\s*$/i;
 
 const GENERIC_SENDER_RE = /^(atendimento(\s+ao)?\s+cliente|central(\s+de\s+atendimento)?|suporte|financeiro|seguran[cç]a|notifica[cç][aã]o|customer\s+(service|support)|billing|security\s+team|atenci[oó]n\s+al\s+cliente|soporte|noreply|no-reply)$/i;
 const HIGH_RISK_TLDS = new Set(["top", "xyz", "click", "cfd", "icu", "buzz", "sbs", "loan", "work", "gq", "tk", "ml", "cf", "rest", "cam"]);
@@ -156,6 +178,8 @@ export interface ForensicInput {
   fromRoot: string;
   subject: string;
   plainText: string;
+  htmlBody?: string;
+  attachmentNames?: string[];
   returnPath: string;
   returnPathMatches: boolean;
   replyTo: string;
@@ -188,6 +212,8 @@ export function evaluateForensics(inp: ForensicInput) {
   if (inp.dmarc === "fail") {
     risk += 35;
     alerts.push(L === "en" ? "DMARC policy failed (likely sender spoofing)." : L === "es" ? "Política DMARC falló (posible suplantación de remitente)." : "Política DMARC falhou (possível falsificação de remetente).");
+  } else if (inp.dmarc === "none") {
+    risk += 10;
   }
   if (inp.spf === "none" && inp.dkim === "none") {
     risk += 20;
@@ -202,9 +228,123 @@ export function evaluateForensics(inp: ForensicInput) {
     alerts.push(L === "en" ? `Return-Path domain mismatch (${inp.returnPath}).` : L === "es" ? `Return-Path no coincide (${inp.returnPath}).` : `Return-Path divergente (${inp.returnPath}).`);
   }
 
-  // 2. Social engineering / financial lures
+  // 2. Extortion / Sextortion / Crypto wallet & Social engineering lures (scan up to 15k chars)
   const headText = `${inp.fromName} ${inp.subject}`;
-  const sampleBody = `${headText}\n${inp.plainText.slice(0, 3500)}`;
+  const fullSample = `${headText}\n${inp.plainText.slice(0, 15000)}`;
+  const extortionHits = EXTORTION_PATTERNS.filter((re) => re.test(fullSample)).length;
+  const walletMatch = fullSample.match(CRYPTO_WALLET_RE);
+  if (extortionHits > 0) {
+    risk += 65;
+    alerts.unshift(
+      L === "en"
+        ? "Digital extortion / sextortion scam detected (fake device compromise or blackmail threat)."
+        : L === "es"
+          ? "Estafa de extorsión / chantaje digital detectada (falsa invasión de dispositivos)."
+          : "Golpe de extorsão / chantagem digital detectado (falsa invasão de dispositivos ou ameaça)."
+    );
+  }
+  if (walletMatch && (extortionHits > 0 || /bitcoin|btc|usdt|crypto|wallet|carteira|billetera|transfer|hours|horas/i.test(fullSample))) {
+    risk += 35;
+    alerts.unshift(
+      L === "en"
+        ? `Cryptocurrency wallet address detected in payment/threat context (${walletMatch[1].slice(0, 14)}…).`
+        : L === "es"
+          ? `Dirección de billetera cripto detectada en contexto de amenaza/pago (${walletMatch[1].slice(0, 14)}…).`
+          : `Endereço de carteira cripto/Bitcoin detectado em contexto de ameaça ou pagamento (${walletMatch[1].slice(0, 14)}…).`
+    );
+  }
+
+  // Spoofed email inside display name
+  const displayEmailM = inp.fromName.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i);
+  if (displayEmailM && inp.fromEmail && displayEmailM[0].toLowerCase() !== inp.fromEmail) {
+    risk += 55;
+    alerts.unshift(
+      L === "en"
+        ? `Spoofed sender name contains a different email (${displayEmailM[0]}) than the actual sender (${inp.fromEmail}).`
+        : L === "es"
+          ? `El nombre visible contiene otro correo (${displayEmailM[0]}) distinto al remitente real (${inp.fromEmail}).`
+          : `Nome do remetente exibe outro e-mail (${displayEmailM[0]}) diferente do remetente real (${inp.fromEmail}).`
+    );
+  }
+
+  // Random hex subject (botnet obfuscation)
+  if (HEX_SUBJECT_RE.test(inp.subject)) {
+    risk += 15;
+    alerts.push(
+      L === "en"
+        ? `Random hexadecimal subject ("${inp.subject.trim()}") — common spam/extortion evasion pattern.`
+        : L === "es"
+          ? `Asunto hexadecimal aleatorio ("${inp.subject.trim()}") — patrón frecuente de evasión en spam/extorsión.`
+          : `Assunto hexadecimal aleatório ("${inp.subject.trim()}") — técnica comum para burlar filtros de spam/extorsão.`
+    );
+  }
+
+  // Webmail / mailbox quota phishing
+  if (WEBMAIL_PHISH_RE.test(fullSample) && inp.links.some((l) => l.status !== "official")) {
+    risk += 45;
+    alerts.push(
+      L === "en"
+        ? "Webmail / password-expiry phishing lure with external link."
+        : L === "es"
+          ? "Phishing de buzón lleno / vencimiento de contraseña con enlace externo."
+          : "Phishing de caixa cheia / senha expirando com link externo suspeito."
+    );
+  }
+
+  // Dangerous attachments
+  const badAtts = (inp.attachmentNames || []).filter((n) => DANGEROUS_EXT_RE.test(n.trim()));
+  if (badAtts.length > 0) {
+    risk += 45;
+    alerts.unshift(
+      L === "en"
+        ? `High-risk attachment type detected: ${badAtts.slice(0, 3).join(", ")}.`
+        : L === "es"
+          ? `Tipo de archivo adjunto de alto riesgo detectado: ${badAtts.slice(0, 3).join(", ")}.`
+          : `Anexo de alto risco detectado (${badAtts.slice(0, 3).join(", ")}) — formato comum em phishing/malware.`
+    );
+  }
+
+  // Mismatched href vs visible URL text in HTML
+  if (inp.htmlBody) {
+    const aRe = /<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = aRe.exec(inp.htmlBody)) !== null) {
+      const hrefUrl = m[1];
+      const visText = m[2].replace(/<[^>]+>/g, "").trim();
+      const visUrlM = visText.match(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/i);
+      if (visUrlM) {
+        try {
+          const realHost = new URL(hrefUrl).hostname.toLowerCase().replace(/^www\./, "");
+          const visHost = visUrlM[1].toLowerCase().replace(/^www\./, "");
+          if (realHost !== visHost && !realHost.endsWith(`.${visHost}`)) {
+            risk += 55;
+            alerts.unshift(
+              L === "en"
+                ? `Deceptive link detected: displays "${visHost}" but actually points to "${realHost}".`
+                : L === "es"
+                  ? `Enlace engañoso detectado: muestra "${visHost}" pero apunta realmente a "${realHost}".`
+                  : `Link camuflado detectado: exibe "${visHost}" mas aponta na prática para "${realHost}".`
+            );
+            break;
+          }
+        } catch { /* ignore */ }
+      }
+    }
+  }
+
+  // Punycode / Homograph attack
+  if (inp.fromDomain.includes("xn--") || inp.links.some((l) => l.domain.includes("xn--"))) {
+    risk += 45;
+    alerts.unshift(
+      L === "en"
+        ? "Internationalized Punycode domain (xn--) detected — possible lookalike homograph attack."
+        : L === "es"
+          ? "Dominio Punycode (xn--) detectado — posible ataque homográfico de suplantación."
+          : "Domínio Punycode (xn--) detectado — possível golpe de caracteres visuais falsificados."
+    );
+  }
+
+  const sampleBody = fullSample.slice(0, 4000);
   const matchedLures = LURE_PATTERNS.filter((p) => p.re.test(sampleBody)).map((p) => p.label[L]);
   const genericSender = GENERIC_SENDER_RE.test(inp.fromName.trim());
   if (matchedLures.length > 0) {

@@ -159,6 +159,9 @@ export async function GET(req: Request) {
     const domainAgeDays = ageRes.status === "fulfilled" ? ageRes.value : null;
     const dnsblHits = dblRes.status === "fulfilled" ? dblRes.value : [];
 
+    const htmlBody = typeof parsed.html === "string" ? parsed.html : "";
+    const attachmentNames = (parsed.attachments || []).map((a) => a.filename || "").filter(Boolean);
+
     const forensics = evaluateForensics({
       locale,
       fromName,
@@ -167,6 +170,8 @@ export async function GET(req: Request) {
       fromRoot,
       subject,
       plainText,
+      htmlBody,
+      attachmentNames,
       returnPath,
       returnPathMatches,
       replyTo,
