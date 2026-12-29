@@ -25,12 +25,27 @@ html.dark .bg-white {
 }
 
 html.dark .bg-slate-50,
+html.dark .bg-slate-50\/60,
 html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/80,
 html.dark .bg-slate-100,
 html.dark .bg-slate-200\/70,
 html.dark .bg-slate-200\/80,
 html.dark .bg-slate-900\/5 {
   background-color: #0e1620 !important;
+}
+
+html.dark .bg-sky-50 {
+  background-color: rgba(14, 165, 233, 0.16) !important;
+}
+
+html.dark .border-sky-200,
+html.dark .border-sky-300 {
+  border-color: rgba(56, 189, 248, 0.35) !important;
+}
+
+html.dark .text-sky-900 {
+  color: #bae6fd !important;
 }
 
 /* Borders & Tailwind v4 dividers */

@@ -715,7 +715,7 @@ export function MHostWebmail() {
                   onClick={() => { setQuickFilter(pill.id); setPage(1); }}
                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border transition ${
                     active
-                      ? "bg-teal-50 border-teal-500/60 text-teal-700"
+                      ? "bg-teal-600 border-teal-500 text-white"
                       : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
                   }`}
                 >
