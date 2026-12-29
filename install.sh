@@ -245,6 +245,45 @@ nginx -t && systemctl reload nginx
 
 bash "$APP_DIR/scripts/setup-sso.sh" || true
 
+# Configure Rspamd global blacklist/whitelist multimap if Rspamd is installed
+if [[ -d /etc/rspamd/local.d ]]; then
+  touch /etc/rspamd/local.d/mhost_blacklist.map /etc/rspamd/local.d/mhost_whitelist.map
+  cat > /etc/rspamd/local.d/multimap.conf <<'EOF'
+# MHost Global Blacklist / Whitelist maps
+MHOST_BLACKLIST_FROM {
+  type = "from";
+  map = "/etc/rspamd/local.d/mhost_blacklist.map";
+  action = "reject";
+  score = 20.0;
+  description = "MHost global blocked sender";
+}
+MHOST_BLACKLIST_DOMAIN {
+  type = "from";
+  filter = "email:domain";
+  map = "/etc/rspamd/local.d/mhost_blacklist.map";
+  action = "reject";
+  score = 20.0;
+  description = "MHost global blocked domain";
+}
+MHOST_WHITELIST_FROM {
+  type = "from";
+  map = "/etc/rspamd/local.d/mhost_whitelist.map";
+  action = "accept";
+  score = -20.0;
+  description = "MHost global allowed sender";
+}
+MHOST_WHITELIST_DOMAIN {
+  type = "from";
+  filter = "email:domain";
+  map = "/etc/rspamd/local.d/mhost_whitelist.map";
+  action = "accept";
+  score = -20.0;
+  description = "MHost global allowed domain";
+}
+EOF
+  systemctl reload rspamd 2>/dev/null || true
+fi
+
 # Send official MHost welcome email (replacing legacy HestiaCP email)
 if command -v sendmail >/dev/null 2>&1 && [[ -n "${MHOST_EMAIL:-}" && "$MHOST_EMAIL" != "noreply@${MHOST_HOSTNAME}" ]]; then
   case "$MHOST_LANG" in
