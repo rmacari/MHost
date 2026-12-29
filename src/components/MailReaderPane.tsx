@@ -2,6 +2,7 @@
 
 import {
   Archive,
+  Bug,
   CheckCircle2,
   Filter,
   Forward,
@@ -11,7 +12,6 @@ import {
   MailOpen,
   Paperclip,
   Reply,
-  ScanSearch,
   ShieldAlert,
   ShieldCheck,
   Star,
@@ -116,7 +116,6 @@ export function MailReaderPane({
   onForward,
 }: Props) {
   const [showSpamBox, setShowSpamBox] = useState(false);
-  const [showHamBox, setShowHamBox] = useState(false);
   const [expandedAttUid, setExpandedAttUid] = useState<number | null>(null);
   const [allowImagesForUid, setAllowImagesForUid] = useState<number | null>(null);
   const [dismissedReceiptUid, setDismissedReceiptUid] = useState<number | null>(null);
@@ -154,7 +153,6 @@ export function MailReaderPane({
 
   useEffect(() => {
     setShowSpamBox(false);
-    setShowHamBox(false);
     setAllowImagesForUid(null);
     setDismissedReceiptUid(null);
     setTranslation(null);
@@ -333,20 +331,22 @@ export function MailReaderPane({
               <Filter className="h-3.5 w-3.5 text-teal-600" />
             </button>
           )}
+        </div>
 
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             disabled={inspecting}
             onClick={handleInspect}
-            title="Inspecionar e-mail contra golpes, phishing, extorsão e falsificação"
-            className={`inline-flex items-center justify-center rounded-xl border p-1.5 font-semibold transition shrink-0 disabled:opacity-50 ${
+            title="Verificar e-mail contra golpes, phishing, extorsão e falsificação"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-semibold whitespace-nowrap transition shrink-0 disabled:opacity-50 ${
               inspection?.verdict === "danger"
                 ? "border-rose-300 bg-rose-50 text-rose-600"
                 : inspection?.verdict === "warning"
                   ? "border-amber-300 bg-amber-50 text-amber-600"
                   : inspection?.verdict === "safe"
                     ? "border-emerald-300 bg-emerald-50 text-emerald-600"
-                    : "border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+                    : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
             }`}
           >
             {inspection?.verdict === "danger" || inspection?.verdict === "warning" ? (
@@ -354,43 +354,29 @@ export function MailReaderPane({
             ) : inspection?.verdict === "safe" ? (
               <ShieldCheck className="h-3.5 w-3.5" />
             ) : (
-              <ScanSearch className={`h-3.5 w-3.5 ${inspecting ? "animate-pulse text-teal-600" : ""}`} />
+              <Bug className={`h-3.5 w-3.5 text-rose-500 ${inspecting ? "animate-pulse" : ""}`} />
             )}
+            <span>{inspecting ? "Verificando..." : "Verificar"}</span>
           </button>
-        </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
           {isSpamFolder ? (
             <button
               type="button"
               disabled={busy}
               onClick={() => onAction("mark-ham")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 font-semibold disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 font-semibold whitespace-nowrap disabled:opacity-50"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />Não é Spam
             </button>
           ) : (
-            <>
-              {!extId && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => { setShowHamBox((v) => !v); setShowSpamBox(false); }}
-                  title="Marcar como e-mail legítimo (treinar filtro do servidor / Whitelist)"
-                  className="inline-flex items-center justify-center rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 p-1.5 font-semibold disabled:opacity-50"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => { setShowSpamBox((v) => !v); setShowHamBox(false); }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 px-3 py-1.5 font-semibold whitespace-nowrap disabled:opacity-50"
-              >
-                <ShieldAlert className="h-3.5 w-3.5" />Spam / Scam
-              </button>
-            </>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setShowSpamBox((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 px-3 py-1.5 font-semibold whitespace-nowrap disabled:opacity-50"
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />Spam / Scam
+            </button>
           )}
         </div>
       </div>
@@ -462,52 +448,6 @@ export function MailReaderPane({
             </span>
           </div>
         </div>
-
-        {showHamBox && !isSpamFolder && !extId && (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 space-y-2 text-xs">
-            <div className="space-y-0.5">
-              <div className="font-bold text-emerald-800 flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4" />Marcar mensagem como Legítima
-              </div>
-              <p className="text-[11px] text-emerald-700/80">
-                Ensina o filtro anti-spam que este padrão de e-mail é confiável, mantendo a mensagem na pasta atual.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  setShowHamBox(false);
-                  await onAction("learn-ham");
-                }}
-                className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
-              >
-                Aprender como Legítimo
-              </button>
-              {canGlobalBlock && message.fromAddress && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    setShowHamBox(false);
-                    await onAction("learn-ham", { allowTarget: message.fromAddress });
-                  }}
-                  className="max-w-full truncate rounded-lg border border-emerald-300 bg-white hover:bg-emerald-100 text-emerald-800 px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
-                >
-                  + Liberar {message.fromAddress} (Whitelist)
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowHamBox(false)}
-                className="rounded-lg px-2 py-1.5 text-[11px] text-slate-500 hover:text-slate-700"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        )}
 
         {showSpamBox && !isSpamFolder && (
           <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 space-y-2 text-xs">
@@ -742,22 +682,52 @@ export function MailReaderPane({
                 </div>
               )}
 
-              {(inspection.hint || (inspection.verdict === "danger" && canGlobalBlock && senderDomain && !isSpamFolder)) && (
+              {(inspection.hint || !isSpamFolder) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70">
                   <span className="text-[11px] text-slate-500">{inspection.hint}</span>
-                  {inspection.verdict === "danger" && canGlobalBlock && senderDomain && !isSpamFolder && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        setInspection(null);
-                        await onAction("mark-spam", { blockTarget: senderDomain, purge: true });
-                      }}
-                      className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
-                    >
-                      {tr.blockDom}
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!extId && !isSpamFolder && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            await onAction("learn-ham");
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          {L === "en" ? "Mark as Legitimate" : "Marcar como Legítimo"}
+                        </button>
+                        {canGlobalBlock && message.fromAddress && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              await onAction("learn-ham", { allowTarget: message.fromAddress });
+                            }}
+                            title={`Liberar ${message.fromAddress} na Whitelist global`}
+                            className="rounded-lg border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                          >
+                            + Whitelist
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {inspection.verdict === "danger" && canGlobalBlock && senderDomain && !isSpamFolder && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setInspection(null);
+                          await onAction("mark-spam", { blockTarget: senderDomain, purge: true });
+                        }}
+                        className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                      >
+                        {tr.blockDom}
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
