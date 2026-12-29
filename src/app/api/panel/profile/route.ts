@@ -6,6 +6,7 @@ import { recordAudit } from "@/lib/audit";
 import { createSessionContextCookie, getSessionContext, hashPassword, verifyPassword } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { cloudflareAccounts, notificationSettings, panelAccounts } from "@/lib/db/schema";
+import { normalizeWebmailClient, resolveWebmailClient } from "@/lib/webmail";
 
 const SAFE_USER = /^[a-z0-9._-]{3,32}$/i;
 
@@ -27,6 +28,8 @@ export async function GET() {
         }))
       : [];
 
+  const effectiveWebmailClient = await resolveWebmailClient(ctx.effective);
+
   return NextResponse.json({
     profile: {
       username: me?.username || ctx.effective,
@@ -34,6 +37,8 @@ export async function GET() {
       email: me?.email || "",
       whatsapp: me?.whatsapp || "",
       locale: normalizeLocale(me?.locale || process.env.MHOST_DEFAULT_LANG),
+      webmailClient: normalizeWebmailClient(me?.webmailClient),
+      effectiveWebmailClient,
     },
     subAdmins,
   });
@@ -53,6 +58,18 @@ export async function POST(req: Request) {
     const res = NextResponse.json({ ok: true, locale: nextLocale, message: "Idioma atualizado com sucesso!" });
     res.cookies.set("mhost_locale", nextLocale, { path: "/", maxAge: 31536000, sameSite: "lax" });
     return res;
+  }
+
+  if (action === "update-webmail") {
+    const nextClient = normalizeWebmailClient(body.webmailClient);
+    await db.update(panelAccounts).set({ webmailClient: nextClient }).where(eq(panelAccounts.username, ctx.effective));
+    const effective = await resolveWebmailClient(ctx.effective);
+    return NextResponse.json({
+      ok: true,
+      webmailClient: nextClient,
+      effectiveWebmailClient: effective,
+      message: `Webmail preferido atualizado (${effective === "cypht" ? "Cypht" : "Roundcube"})!`,
+    });
   }
 
   if (action === "update-self") {

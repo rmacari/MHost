@@ -33,8 +33,28 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [webmailClient, setWebmailClient] = useState<"cypht" | "roundcube">("cypht");
   const [quotaModal, setQuotaModal] = useState<{ address: string; local: string; value: string; unit: "MB" | "GB"; unlimited: boolean } | null>(null);
   const list = mails.filter((m) => m.domain === domain);
+
+  useEffect(() => {
+    fetch("/api/panel/profile", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.profile?.effectiveWebmailClient === "roundcube") setWebmailClient("roundcube");
+        else if (j?.profile?.effectiveWebmailClient === "cypht") setWebmailClient("cypht");
+      })
+      .catch(() => {});
+  }, []);
+
+  async function selectWebmail(next: "cypht" | "roundcube") {
+    setWebmailClient(next);
+    await fetch("/api/panel/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "update-webmail", webmailClient: next }),
+    }).catch(() => {});
+  }
 
   function openQuotaModal(m: HostingOverview["mails"][number]) {
     const local = m.address.split("@")[0];
@@ -81,16 +101,34 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
     <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2"><Mail className="h-4 w-4 text-indigo-600" />Contas de E-mail (@{domain})</h3>
-        <a
-          href={list.length > 0
-            ? `/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(list[0].address.split("@")[0])}`
-            : `https://${hostname}/webmail/`}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <ExternalLink className="h-3.5 w-3.5" />Abrir Webmail
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => selectWebmail("cypht")}
+              className={`rounded-lg px-2.5 py-1 transition ${webmailClient === "cypht" ? "bg-white text-teal-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Cypht
+            </button>
+            <button
+              type="button"
+              onClick={() => selectWebmail("roundcube")}
+              className={`rounded-lg px-2.5 py-1 transition ${webmailClient === "roundcube" ? "bg-white text-teal-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Roundcube
+            </button>
+          </div>
+          <a
+            href={list.length > 0
+              ? `/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(list[0].address.split("@")[0])}&client=${webmailClient}`
+              : `https://${hostname}/${webmailClient === "cypht" ? "cypht" : "webmail"}/`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />Abrir Webmail
+          </a>
+        </div>
       </div>
 
       <form onSubmit={async (e) => { e.preventDefault(); if (!account.trim() || !password) return; setBusy(true); await onCreateMail(account.trim().toLowerCase(), password); setAccount(""); setPassword(""); setBusy(false); }} className="grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
@@ -114,7 +152,7 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <a href={`/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(local)}`} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50">Webmail</a>
+                <a href={`/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(local)}&client=${webmailClient}`} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50">Webmail</a>
                 <button type="button" onClick={() => onOpenSetup(m.address)} className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-700 px-2.5 py-1 font-medium"><SlidersHorizontal className="h-3 w-3" />Configurar</button>
                 <button type="button" disabled={busy} onClick={async () => { const p = await prompt({ title: `Alterar senha de ${m.address}`, inputType: "password", placeholder: "Nova senha forte", confirmLabel: "Salvar senha" }); if (p) run({ action: "mail-password", account: local, password: p }); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50"><KeyRound className="h-3 w-3" />Senha</button>
                 <button type="button" disabled={busy} onClick={async () => { const f = await prompt({ title: `Encaminhar e-mails de ${m.address}`, placeholder: "destino@seudominio.com", confirmLabel: "Salvar" }); if (f) run({ action: "mail-forward", account: local, forwardTo: f.trim() }); }} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Encaminhar</button>

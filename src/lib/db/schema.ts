@@ -49,6 +49,7 @@ export const panelAccounts = sqliteTable("panel_accounts", {
   email: text("email").notNull().default(""),
   whatsapp: text("whatsapp").notNull().default(""),
   locale: text("locale").notNull().default("pt-BR"),
+  webmailClient: text("webmail_client").notNull().default(""),
   passwordHash: text("password_hash").notNull(),
   maxClients: integer("max_clients").notNull().default(0),
   maxDiskMb: integer("max_disk_mb").notNull().default(0),

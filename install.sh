@@ -235,6 +235,7 @@ EOF
 nginx -t && systemctl reload nginx
 
 bash "$APP_DIR/scripts/setup-sso.sh" || true
+bash "$APP_DIR/scripts/setup-cypht.sh" || true
 
 echo ""
 echo "=========================================================="

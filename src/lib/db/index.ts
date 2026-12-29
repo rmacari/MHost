@@ -88,6 +88,7 @@ export async function ensureDatabase() {
 
   try { await client.execute(`ALTER TABLE panel_accounts ADD COLUMN email TEXT NOT NULL DEFAULT '';`); } catch { /* already exists */ }
   try { await client.execute(`ALTER TABLE panel_accounts ADD COLUMN whatsapp TEXT NOT NULL DEFAULT '';`); } catch { /* already exists */ }
+  try { await client.execute(`ALTER TABLE panel_accounts ADD COLUMN webmail_client TEXT NOT NULL DEFAULT '';`); } catch { /* already exists */ }
 
   await client.execute(`
     CREATE TABLE IF NOT EXISTS notification_settings (

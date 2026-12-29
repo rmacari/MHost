@@ -8,6 +8,7 @@ import { recordAudit } from "@/lib/audit";
 import { getSessionContext } from "@/lib/auth";
 import { safeToken } from "@/lib/panel/local-hestia";
 import { canAccessOwner } from "@/lib/rbac";
+import { normalizeWebmailClient, resolveWebmailClient } from "@/lib/webmail";
 
 const execFileAsync = promisify(execFile);
 const SSO_BASE = "/var/lib/hestiamail/mhost-sso";
@@ -66,19 +67,21 @@ export async function GET(req: Request) {
     fs.writeFileSync(tokenFile, payload, { mode: 0o660 });
     await execFileAsync("chgrp", ["hestiamail", tokenFile]).catch(() => {});
 
+    const requestedClient = normalizeWebmailClient(url.searchParams.get("client"));
+    const client = requestedClient || (await resolveWebmailClient(ctx.effective));
+
     await recordAudit({
       ctx,
       action: "webmail-sso",
       target: email,
-      detail: `SSO Roundcube para ${email}`,
+      detail: `SSO ${client === "cypht" ? "Cypht" : "Roundcube"} para ${email}`,
       ok: true,
     });
 
     const proto = req.headers.get("x-forwarded-proto") || "https";
     const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
-    const location = host
-      ? `${proto}://${host}/webmail/?_mhost_sso=${token}`
-      : `/webmail/?_mhost_sso=${token}`;
+    const targetPath = client === "cypht" ? `/cypht/mhost-sso.php?token=${token}` : `/webmail/?_mhost_sso=${token}`;
+    const location = host ? `${proto}://${host}${targetPath}` : targetPath;
     return new NextResponse(null, {
       status: 302,
       headers: { Location: location, "Cache-Control": "no-store" },

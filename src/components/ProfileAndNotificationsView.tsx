@@ -31,6 +31,8 @@ export function ProfileAndNotificationsView({
   const { confirm } = useDialog();
   const { locale, setLocale, t } = useI18n();
   const [selectedLocale, setSelectedLocale] = useState<LocaleCode>(locale);
+  const [webmailClient, setWebmailClient] = useState<"" | "cypht" | "roundcube">("");
+  const [effectiveWebmail, setEffectiveWebmail] = useState<"cypht" | "roundcube">("cypht");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
@@ -126,6 +128,8 @@ export function ProfileAndNotificationsView({
         setSelectedLocale(loc);
         setLocale(loc);
       }
+      setWebmailClient((p.profile?.webmailClient || "") as "" | "cypht" | "roundcube");
+      setEffectiveWebmail(p.profile?.effectiveWebmailClient === "roundcube" ? "roundcube" : "cypht");
       setSubAdmins(p.subAdmins || []);
     }
     if (nRes.ok) {
@@ -243,6 +247,38 @@ export function ProfileAndNotificationsView({
                 ))}
               </select>
               <span className="text-[11px] text-slate-400">{t("profile.languageHint")}</span>
+            </label>
+            <label className="sm:col-span-2 block space-y-1">
+              <span className="text-slate-500 font-medium inline-flex items-center gap-1.5">
+                <Mail className="h-3.5 w-3.5 text-teal-600" />
+                {effectiveRole === "admin"
+                  ? "Webmail padrão do servidor"
+                  : effectiveRole === "reseller"
+                    ? "Webmail padrão da revenda"
+                    : "Webmail preferido"}
+              </span>
+              <select
+                value={webmailClient}
+                onChange={async (e) => {
+                  const next = e.target.value as "" | "cypht" | "roundcube";
+                  setWebmailClient(next);
+                  await callApi("/api/panel/profile", { action: "update-webmail", webmailClient: next });
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium"
+              >
+                {effectiveRole !== "admin" && (
+                  <option value="">
+                    Seguir padrão {effectiveRole === "reseller" ? "do servidor" : "da revenda/servidor"} (atual: {effectiveWebmail === "cypht" ? "Cypht" : "Roundcube"})
+                  </option>
+                )}
+                <option value="cypht">Cypht — Moderno &amp; Minimalista (Padrão)</option>
+                <option value="roundcube">Roundcube — Clássico Corporativo</option>
+              </select>
+              <span className="text-[11px] text-slate-400">
+                {effectiveRole === "reseller"
+                  ? "Usado ao abrir o Webmail em 1 clique e herdado por padrão pelos clientes da sua revenda."
+                  : "Define qual cliente abre automaticamente ao clicar em Webmail (SSO em 1 clique)."}
+              </span>
             </label>
           </div>
           <button type="button" disabled={busy} onClick={() => { callApi("/api/panel/profile", { action: "update-self", newUsername: username, email, whatsapp, locale: selectedLocale, currentPassword, newPassword }); setCurrentPassword(""); setNewPassword(""); }} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-medium disabled:opacity-50">
