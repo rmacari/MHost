@@ -137,13 +137,14 @@ export async function GET(req: Request) {
     const links = Array.from(domainMap.values()).slice(0, 12);
     const returnPathMatches = Boolean(!returnDomain || !fromRoot || rootDomain(returnDomain) === fromRoot);
     const replyDomainMismatch = Boolean(replyDomain && fromRoot && rootDomain(replyDomain) !== fromRoot);
-    const plainText = (
-      (parsed.text || "") +
-      "\n" +
-      (typeof parsed.html === "string"
-        ? parsed.html.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")
-        : "")
-    )
+    const htmlBody = typeof parsed.html === "string" ? parsed.html : "";
+    const strippedHtml = htmlBody
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<\/?(span|b|i|u|strong|em|font|small|mark|sub|sup)\b[^>]*>/gi, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&shy;|[\u200B-\u200D\uFEFF\u00AD]/gi, "");
+    const plainText = `${(parsed.text || "").replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "")}\n${strippedHtml}`
       .replace(/\s+/g, " ")
       .trim();
 
@@ -159,8 +160,10 @@ export async function GET(req: Request) {
     const domainAgeDays = ageRes.status === "fulfilled" ? ageRes.value : null;
     const dnsblHits = dblRes.status === "fulfilled" ? dblRes.value : [];
 
-    const htmlBody = typeof parsed.html === "string" ? parsed.html : "";
     const attachmentNames = (parsed.attachments || []).map((a) => a.filename || "").filter(Boolean);
+    const inlineImageNames = (parsed.attachments || [])
+      .filter((a) => (a.contentType || "").toLowerCase().startsWith("image/") && (a.related || a.contentDisposition === "inline" || Boolean(a.cid)))
+      .map((a) => a.filename || a.cid || "inline-image");
 
     const forensics = evaluateForensics({
       locale,
@@ -172,6 +175,7 @@ export async function GET(req: Request) {
       plainText,
       htmlBody,
       attachmentNames,
+      inlineImageNames,
       returnPath,
       returnPathMatches,
       replyTo,

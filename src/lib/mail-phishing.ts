@@ -180,6 +180,7 @@ export interface ForensicInput {
   plainText: string;
   htmlBody?: string;
   attachmentNames?: string[];
+  inlineImageNames?: string[];
   returnPath: string;
   returnPathMatches: boolean;
   replyTo: string;
@@ -264,6 +265,21 @@ export function evaluateForensics(inp: ForensicInput) {
         : L === "es"
           ? `El nombre visible contiene otro correo (${displayEmailM[0]}) distinto al remitente real (${inp.fromEmail}).`
           : `Nome do remetente exibe outro e-mail (${displayEmailM[0]}) diferente do remetente real (${inp.fromEmail}).`
+    );
+  }
+
+  // Image-only scam / sextortion evasion (near-empty text + embedded inline image)
+  const cleanTextLen = inp.plainText.replace(/\s+/g, "").length;
+  const inlineImgs = inp.inlineImageNames || [];
+  if (cleanTextLen < 40 && inlineImgs.length > 0) {
+    const hasRandomHexImg = inlineImgs.some((n) => /^[a-f0-9]{8,}\.(png|jpe?g|gif|webp)$/i.test(n.trim()));
+    risk += hasRandomHexImg ? 55 : 40;
+    alerts.unshift(
+      L === "en"
+        ? `Image-only email with no real text (${inlineImgs[0]}) — classic sextortion/phishing technique used to evade spam filters.`
+        : L === "es"
+          ? `Correo sin texto real que contiene solo una imagen incrustada (${inlineImgs[0]}) — técnica clásica de sextorsión/phishing para evadir filtros.`
+          : `E-mail sem texto real contendo apenas imagem embutida (${inlineImgs[0]}) — técnica clássica usada por golpes/sextortion para burlar filtros anti-spam.`
     );
   }
 
