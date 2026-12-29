@@ -11,6 +11,7 @@ export async function GET(req: Request) {
   const folder = url.searchParams.get("folder") || "INBOX";
   const page = Math.max(1, Number(url.searchParams.get("page") || 1) || 1);
   const q = (url.searchParams.get("q") || "").trim();
+  const scope = url.searchParams.get("scope") === "all" ? "all" : "headers";
 
   try {
     const access = await authorizeMailbox({ owner, domain, account });
@@ -27,7 +28,11 @@ export async function GET(req: Request) {
         let effectiveTotal = total;
 
         if (q) {
-          const found = await client.search({ or: [{ subject: q }, { from: q }, { body: q }] }, { uid: true });
+          const criteria =
+            scope === "all"
+              ? { or: [{ subject: q }, { from: q }, { to: q }, { body: q }] }
+              : { or: [{ subject: q }, { from: q }, { to: q }] };
+          const found = await client.search(criteria, { uid: true });
           const sorted = (Array.isArray(found) ? found : []).sort((a, b) => b - a);
           effectiveTotal = sorted.length;
           const startIdx = (page - 1) * PAGE_SIZE;

@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MailComposeModal } from "./MailComposeModal";
 import { MailReaderPane, type FullMailMessage } from "./MailReaderPane";
 import { MailSettingsModal, type MailboxPrefs } from "./MailSettingsModal";
@@ -98,6 +98,8 @@ export function MHostWebmail() {
   const [totalMsgs, setTotalMsgs] = useState(0);
   const [query, setQuery] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [searchScope, setSearchScope] = useState<"headers" | "all">("headers");
+  const listAbortRef = useRef<AbortController | null>(null);
   const [messages, setMessages] = useState<MailSummary[]>([]);
   const [selectedUid, setSelectedUid] = useState<number | null>(null);
   const [activeMessage, setActiveMessage] = useState<FullMailMessage | null>(null);
@@ -149,13 +151,16 @@ export function MHostWebmail() {
     }
   }, [owner, domain, account, baseQs]);
 
-  const loadMessages = useCallback(async (fld = activeFolder, pg = page, q = query): Promise<MailSummary[]> => {
+  const loadMessages = useCallback(async (fld = activeFolder, pg = page, q = query, scope = searchScope): Promise<MailSummary[]> => {
     if (!owner || !domain || !account) return [];
+    listAbortRef.current?.abort();
+    const ac = new AbortController();
+    listAbortRef.current = ac;
     setLoadingList(true);
     try {
       const res = await fetch(
-        `/api/mail/messages?${baseQs}&folder=${encodeURIComponent(fld)}&page=${pg}&q=${encodeURIComponent(q)}`,
-        { cache: "no-store" }
+        `/api/mail/messages?${baseQs}&folder=${encodeURIComponent(fld)}&page=${pg}&q=${encodeURIComponent(q)}&scope=${scope}`,
+        { cache: "no-store", signal: ac.signal }
       );
       const j = await res.json();
       if (res.ok) {
@@ -168,13 +173,17 @@ export function MHostWebmail() {
         setNotice(j.error || "Erro ao carregar e-mails.");
         return [];
       }
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") return [];
+      setNotice("Erro ao carregar e-mails.");
+      return [];
     } finally {
-      setLoadingList(false);
+      if (listAbortRef.current === ac) setLoadingList(false);
     }
-  }, [owner, domain, account, baseQs, activeFolder, page, query]);
+  }, [owner, domain, account, baseQs, activeFolder, page, query, searchScope]);
 
   useEffect(() => { loadFolders(); }, [loadFolders]);
-  useEffect(() => { loadMessages(activeFolder, page, query); }, [loadMessages, activeFolder, page, query]);
+  useEffect(() => { loadMessages(activeFolder, page, query, searchScope); }, [loadMessages, activeFolder, page, query, searchScope]);
   useEffect(() => {
     if (!owner || !domain || !account) return;
     fetch(`/api/mail/settings?${baseQs}`, { cache: "no-store" })
@@ -489,18 +498,22 @@ export function MHostWebmail() {
         </div>
 
         <form
-          onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(searchInput.trim()); }}
+          onSubmit={(e) => { e.preventDefault(); setPage(1); setSearchScope("headers"); setQuery(searchInput.trim()); }}
           className="flex-1 max-w-md flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 text-xs"
         >
-          <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+          {loadingList && query ? (
+            <RefreshCw className="h-3.5 w-3.5 text-teal-600 animate-spin shrink-0" />
+          ) : (
+            <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+          )}
           <input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Buscar e-mails, remetentes ou assuntos..."
+            placeholder="Buscar assunto, remetente ou destinatário..."
             className="w-full bg-transparent outline-none text-slate-800"
           />
           {query && (
-            <button type="button" onClick={() => { setSearchInput(""); setQuery(""); setPage(1); }} className="text-slate-400 hover:text-slate-700 text-[11px]">
+            <button type="button" onClick={() => { setSearchInput(""); setQuery(""); setSearchScope("headers"); setPage(1); }} className="text-slate-400 hover:text-slate-700 text-[11px] shrink-0">
               Limpar
             </button>
           )}
@@ -677,7 +690,46 @@ export function MHostWebmail() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+          {(loadingList || query) && (
+            <div className="px-3.5 py-2 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              {loadingList ? (
+                <span className="inline-flex items-center gap-1.5 font-medium text-teal-700">
+                  <RefreshCw className="h-3 w-3 animate-spin shrink-0" />
+                  {query
+                    ? `Buscando "${query}"${searchScope === "all" ? " (incluindo corpo)" : ""}...`
+                    : "Carregando mensagens..."}
+                </span>
+              ) : (
+                <>
+                  <span className="text-slate-600 truncate">
+                    <strong>{totalMsgs}</strong> resultado(s) para <strong>&ldquo;{query}&rdquo;</strong>
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => { setPage(1); setSearchScope((s) => (s === "headers" ? "all" : "headers")); }}
+                      className={`rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition ${
+                        searchScope === "all"
+                          ? "border-teal-500/60 bg-teal-50 text-teal-700"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {searchScope === "all" ? "Só cabeçalhos" : "+ Incluir corpo"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setSearchInput(""); setQuery(""); setSearchScope("headers"); setPage(1); }}
+                      className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                    >
+                      Limpar
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className={`flex-1 overflow-y-auto divide-y divide-slate-100 transition-opacity ${loadingList ? "opacity-50 pointer-events-none" : ""}`}>
             {loadingList && messages.length === 0 ? (
               <p className="p-6 text-center text-xs text-slate-400">Carregando e-mails...</p>
             ) : messages.length === 0 ? (
