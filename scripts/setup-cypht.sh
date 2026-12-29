@@ -143,7 +143,7 @@ css = """
   margin-bottom: 6px;
 }
 .folder_list > .main > ul.folders > li.menu_compose > a {
-  background: #0d9488 !important;
+  background: var(--bs-primary, #3459e6) !important;
   color: #ffffff !important;
   border-radius: 10px !important;
   font-weight: 600 !important;
@@ -282,7 +282,7 @@ curl_close($ch2);
 foreach ($cookies as $c) {
     header('Set-Cookie: ' . $c, false);
 }
-header('Location: /cypht/?page=message_list&list_path=combined_inbox', true, 302);
+header('Location: /cypht/?page=message_list&list_path=imap_0_SU5CT1g%3D', true, 302);
 exit;
 EOF
 

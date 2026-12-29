@@ -359,7 +359,7 @@ export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: s
           <div className="px-3 py-2 flex justify-between"><span className="text-slate-500">Porta FTP / FTPS</span><span className="font-mono font-medium">21 (TLS)</span></div>
           <div className="px-3 py-2 flex justify-between gap-2"><span className="text-slate-500">Porta SFTP</span><span className="font-mono font-medium">22</span></div>
           <div className="px-3 py-2 flex justify-between gap-2"><span className="text-slate-500">Raiz do Usuário (SFTP)</span><span className="font-mono font-medium">/home/{owner}</span></div>
-          <div className="px-3 py-2 flex justify-between gap-2"><span className="text-slate-500">Pasta Pública do Site</span><span className="font-mono font-medium truncate">/home/{owner}/web/{domain}/public_html</span></div>
+          <div className="px-3 py-2 flex flex-col gap-0.5"><span className="text-slate-500">Pasta Pública do Site</span><span className="font-mono font-medium break-all text-slate-800">/home/{owner}/web/{domain}/public_html</span></div>
         </div>
       </div>
     </div>

@@ -45,17 +45,15 @@ echo ">>> [MHost SSO] Configurando phpMyAdmin Signon SSO..."
 mkdir -p /etc/phpmyadmin/conf.d
 cat << 'EOF' > /etc/phpmyadmin/conf.d/mhost-sso.php
 <?php
-// MHost 1-Click Signon Server (isolated per client)
-if (!isset($i)) {
-    $i = 1;
-}
-$i++;
+// MHost 1-Click Signon Server (isolated per client; $i is already incremented by config.inc.php -> server=2)
+$cfg['Servers'][$i]['verbose'] = 'MHost SSO';
 $cfg['Servers'][$i]['auth_type'] = 'signon';
 $cfg['Servers'][$i]['SignonSession'] = 'MHostPmaSignon';
 $cfg['Servers'][$i]['SignonURL'] = '/phpmyadmin/mhost-sso.php';
 $cfg['Servers'][$i]['host'] = 'localhost';
 $cfg['Servers'][$i]['compress'] = false;
 $cfg['Servers'][$i]['AllowNoPassword'] = false;
+$cfg['Servers'][$i]['hide_db'] = 'information_schema';
 EOF
 
 cat << 'EOF' > /usr/share/phpmyadmin/mhost-sso.php

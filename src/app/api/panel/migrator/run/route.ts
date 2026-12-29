@@ -234,7 +234,10 @@ export async function POST(req: Request) {
         const mailSrc = resolveMaildirSource(body.sourceType, srcOwner, safeMd, safeLocal);
         lines.push(
           `v-add-mail-account '${targetUser}' '${safeMd}' '${safeLocal}' "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" 2>/dev/null || true`,
-          `rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:${mailSrc}' '/home/${targetUser}/mail/${safeMd}/${safeLocal}/' 2>/dev/null || true`
+          `rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:${mailSrc}' '/home/${targetUser}/mail/${safeMd}/${safeLocal}/' 2>/dev/null || true`,
+          `chown -R '${targetUser}:mail' '/home/${targetUser}/mail/${safeMd}/${safeLocal}' 2>/dev/null || true`,
+          `chmod 0750 '/home/${targetUser}/mail/${safeMd}/${safeLocal}' 2>/dev/null || true`,
+          `find '/home/${targetUser}/mail/${safeMd}/${safeLocal}' -maxdepth 2 -name 'dovecot*.index*' -delete 2>/dev/null || true`
         );
       }
     }

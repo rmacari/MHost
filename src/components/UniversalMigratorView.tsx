@@ -4,6 +4,7 @@ import { ArrowRight, CheckCircle2, KeyRound, Lock, Play, RefreshCw, Trash2 } fro
 import { useCallback, useEffect, useState } from "react";
 import type { PanelInventory } from "@/lib/adapters/types";
 import type { HostingOverview } from "@/lib/panel/types";
+import { useDialog } from "./DialogProvider";
 import { MigrationCutoverCard } from "./MigrationCutoverCard";
 
 interface SavedProfile {
@@ -23,6 +24,7 @@ interface Props {
 }
 
 export function UniversalMigratorView({ data, onDone }: Props) {
+  const { confirm } = useDialog();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [authMode, setAuthMode] = useState<"password" | "key">("key");
   const [host, setHost] = useState("");
@@ -214,8 +216,8 @@ export function UniversalMigratorView({ data, onDone }: Props) {
     }
   }
 
-  async function handleRunMigration() {
-    if (!inventory || selected.length === 0) return;
+  async function executeMigration(domainsToRun: string[], isSync = false) {
+    if (!inventory || domainsToRun.length === 0) return;
     setLoading(true);
     setError(null);
     try {
@@ -229,17 +231,17 @@ export function UniversalMigratorView({ data, onDone }: Props) {
           sourceType: inventory.sourceType,
           mode: (inventory.accounts?.length || inventory.plans?.length) ? migMode : "single",
           targetUser,
-          includePlans,
-          includeAccounts,
+          includePlans: isSync ? false : includePlans,
+          includeAccounts: isSync ? false : includeAccounts,
           includeFiles,
           includeDbs,
           includeMails,
-          includeAntiSpam: Boolean((inventory.rspamdRulesCount || inventory.spamAssassinFiles?.length) && includeAntiSpam),
-          plans: inventory.plans ?? [],
-          accounts: inventory.accounts ?? [],
-          domains: inventory.sites.filter((s) => selected.includes(s.domain)),
-          databases: inventory.databases.filter((d) => selected.includes(d.domain)),
-          mails: inventory.mails.filter((m) => selected.includes(m.domain)),
+          includeAntiSpam: isSync ? false : Boolean((inventory.rspamdRulesCount || inventory.spamAssassinFiles?.length) && includeAntiSpam),
+          plans: isSync ? [] : (inventory.plans ?? []),
+          accounts: isSync ? [] : (inventory.accounts ?? []),
+          domains: inventory.sites.filter((s) => domainsToRun.includes(s.domain)),
+          databases: inventory.databases.filter((d) => domainsToRun.includes(d.domain)),
+          mails: inventory.mails.filter((m) => domainsToRun.includes(m.domain)),
         }),
       });
       const j = await res.json();
@@ -247,12 +249,32 @@ export function UniversalMigratorView({ data, onDone }: Props) {
         setError(j.error || "Falha ao iniciar migração.");
       } else {
         setJobId(j.jobId);
-        setJobState({ state: "running", percent: 5, step: "Iniciando migração...", log: "" });
+        setJobState({
+          state: "running",
+          percent: 5,
+          step: isSync ? `Sincronizando ${domainsToRun[0]}...` : "Iniciando migração...",
+          log: "",
+        });
         setStep(3);
       }
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleRunMigration() {
+    await executeMigration(selected, false);
+  }
+
+  async function handleSyncDomain(domainName: string) {
+    const ok = await confirm({
+      title: `Sincronizar ${domainName}?`,
+      message: "Vai atualizar arquivos, bancos e e-mails deste domínio a partir do servidor de origem sem recriar a conta nem alterar o plano.",
+      confirmLabel: "Sincronizar agora",
+      tone: "teal",
+    });
+    if (!ok) return;
+    await executeMigration([domainName], true);
   }
 
   const toggle = (d: string) =>
@@ -497,7 +519,23 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                       {s.resellerOwner ? `Revenda: ${s.resellerOwner} → ` : ""}{s.accountUser || s.owner} · Plano: <strong>{s.planName || "default"}</strong>
                     </div>
                   )}
-                  <div className="text-slate-500 pl-5">{dbCount} bancos · {mailCount} e-mails</div>
+                  <div className="flex items-center justify-between gap-2 pl-5 pt-0.5">
+                    <span className="text-slate-500">{dbCount} bancos · {mailCount} e-mails</span>
+                    {alreadyHere && (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleSyncDomain(s.domain);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-white hover:bg-teal-50 px-2 py-0.5 font-sans text-[11px] font-semibold text-teal-700 disabled:opacity-50"
+                      >
+                        <RefreshCw className="h-3 w-3" />Sincronizar
+                      </button>
+                    )}
+                  </div>
                 </label>
               );
             })}

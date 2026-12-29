@@ -18,6 +18,7 @@ import {
   Server,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useState } from "react";
 import type { PanelRole } from "@/lib/auth";
@@ -27,6 +28,7 @@ import { FileManagerPanel } from "./FileManagerPanel";
 import { LaravelPanel } from "./LaravelPanel";
 import { LogsView } from "./LogsView";
 import { MailSetupModal } from "./MailSetupModal";
+import { PhpIniPanel } from "./PhpIniPanel";
 import { RuntimePanel } from "./RuntimePanel";
 import { BackupsPanel, CronPanel, DatabasesManagerPanel, FtpPanel, MailManagerPanel } from "./WebToolsPanels";
 
@@ -40,7 +42,7 @@ interface Props {
   busy: boolean;
 }
 
-type WsTab = "core" | "files" | "mail" | "db" | "ftp" | "dns" | "cron" | "backups" | "laravel" | "nodejs" | "docker" | "logs";
+type WsTab = "core" | "files" | "mail" | "db" | "ftp" | "dns" | "cron" | "backups" | "phpini" | "laravel" | "nodejs" | "docker" | "logs";
 
 const TOOL_LABELS: Record<Exclude<WsTab, "core">, string> = {
   files: "Gerenciador de Arquivos",
@@ -50,6 +52,7 @@ const TOOL_LABELS: Record<Exclude<WsTab, "core">, string> = {
   dns: "DNS & Zonas (Cloudflare / Local)",
   cron: "Tarefas Agendadas (Cron)",
   backups: "Backups & Restauração",
+  phpini: "Configurações do PHP (php.ini)",
   laravel: "Laravel & Artisan",
   nodejs: "Node.js & PM2",
   docker: "Docker Local",
@@ -94,6 +97,7 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
     {
       title: "Ferramentas de Desenvolvedor",
       items: [
+        { id: "phpini", label: "Configurações do PHP", sub: "php.ini, memória & upload", icon: <SlidersHorizontal className="h-4 w-4 text-teal-600" /> },
         { id: "cron", label: "Tarefas (Cron)", sub: "Agendamentos Linux", icon: <Clock className="h-4 w-4 text-teal-600" /> },
         { id: "laravel", label: "Laravel", sub: "Deploy & Artisan", icon: <Code2 className="h-4 w-4 text-rose-600" /> },
         { id: "nodejs", label: "Node.js / PM2", sub: "Apps & Proxy Reverso", icon: <Server className="h-4 w-4 text-emerald-600" /> },
@@ -111,7 +115,11 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
             <Globe className="h-6 w-6" />
           </div>
           <div className="min-w-0">
-            <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-600 hover:underline">
+            <button
+              type="button"
+              onClick={onBack}
+              className="mb-1 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition"
+            >
               <ArrowLeft className="h-3 w-3" />Voltar para Meus Domínios
             </button>
             <h2 className="text-xl font-bold text-slate-900 truncate leading-tight">{domain.domain}</h2>
@@ -168,7 +176,7 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
           <button
             type="button"
             onClick={() => setWsTab("core")}
-            className="inline-flex items-center gap-1.5 font-semibold text-teal-600 hover:underline"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50/70 hover:bg-teal-100 px-3 py-1.5 font-semibold text-teal-700 transition"
           >
             <ArrowLeft className="h-3.5 w-3.5" />Voltar ao painel de {domain.domain}
           </button>
@@ -223,6 +231,13 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
               </div>
             </div>
             <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setWsTab("phpini")}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 py-2 text-xs font-semibold text-slate-700"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-teal-600" />Configurar PHP (php.ini)
+              </button>
               <button
                 type="button"
                 disabled={busy}
@@ -297,6 +312,7 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
       {wsTab === "dns" && <DnsHubPanel domain={domain.domain} owner={domain.owner} effectiveRole={effectiveRole} />}
       {wsTab === "cron" && <CronPanel owner={domain.owner} />}
       {wsTab === "backups" && <BackupsPanel owner={domain.owner} />}
+      {wsTab === "phpini" && <PhpIniPanel owner={domain.owner} domain={domain.domain} phpVersion={domain.phpVersion} />}
       {wsTab === "laravel" && <LaravelPanel owner={domain.owner} domain={domain.domain} />}
       {wsTab === "nodejs" && <RuntimePanel mode="pm2" defaultCwd={domain.docroot} effectiveRole={effectiveRole} />}
       {wsTab === "docker" && <RuntimePanel mode="docker" defaultCwd={domain.docroot} effectiveRole={effectiveRole} />}
