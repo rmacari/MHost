@@ -112,17 +112,57 @@ fi
 npm install -g pnpm >/dev/null 2>&1
 
 if [[ ! -d /usr/local/hestia ]]; then
-  echo ">>> [3/6] Instalando motor Linux de hospedagem (Nginx + Apache + PHP-FPM + MariaDB + Mail + Rspamd + ClamAV + Fail2ban)..."
+  echo ""
+  echo "============================================================"
+  echo "   __  __ _   _           _   "
+  echo "  |  \/  | | | | ___  ___| |_ "
+  echo "  | |\/| | |_| |/ _ \/ __| __|"
+  echo "  | |  | |  _  | (_) \__ \ |_ "
+  echo "  |_|  |_|_| |_|\___/|___/\__|"
+  echo ""
+  echo "  MHost — Linux Hosting Engine Setup (Ubuntu 24.04 LTS)"
+  echo "============================================================"
+  echo "  Componentes: Nginx · Apache2 · PHP-FPM · MariaDB · Exim4"
+  echo "               Dovecot + Sieve · ClamAV · Vsftpd · Fail2ban"
+  echo "  Log detalhado: /var/log/mhost-engine-install.log"
+  echo "============================================================"
+  echo ""
+  echo ">>> [3/6] Instalando motor Linux de hospedagem MHost (pode levar 5–10 min)..."
   ENGINE_PASS="$(openssl rand -base64 16 | tr -dc 'A-Za-z0-9' | head -c 16)"
-  curl -fsSL https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install.sh -o /tmp/hst-install.sh
-  bash /tmp/hst-install.sh \
+  ENGINE_LOG="/var/log/mhost-engine-install.log"
+  : > "$ENGINE_LOG"
+  curl -fsSL https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install.sh -o /tmp/mhost-engine-setup.sh
+  bash /tmp/mhost-engine-setup.sh \
     --apache yes --phpfpm yes --multiphp no --vsftpd yes --proftpd no \
     --named no --mysql yes --postgresql no --exim yes --dovecot yes \
     --sieve yes --clamav yes --spamassassin no --iptables yes --fail2ban yes \
     --quota no --api yes --interactive no --force \
     --hostname "$MHOST_HOSTNAME" --email "noreply@${MHOST_HOSTNAME}" \
-    --username mhostadmin --password "$ENGINE_PASS"
-  rm -f /tmp/hst-install.sh
+    --username mhostadmin --password "$ENGINE_PASS" >"$ENGINE_LOG" 2>&1 &
+  ENG_PID=$!
+  START_TS=$(date +%s)
+  LAST_STEP=""
+  while kill -0 "$ENG_PID" 2>/dev/null; do
+    ELAPSED=$(( $(date +%s) - START_TS ))
+    MINS=$(( ELAPSED / 60 ))
+    SECS=$(( ELAPSED % 60 ))
+    CUR_STEP="$(grep -E '^\[ \* \] ' "$ENGINE_LOG" 2>/dev/null | tail -n 1 | sed -E 's/Hestia(CP| Control Panel)?/MHost Engine/gi' || true)"
+    if [[ -n "$CUR_STEP" && "$CUR_STEP" != "$LAST_STEP" ]]; then
+      printf "\r\033[K  %s\n" "$CUR_STEP"
+      LAST_STEP="$CUR_STEP"
+    fi
+    printf "\r  [MHost] Instalando serviços do servidor... (%02dm %02ds) " "$MINS" "$SECS"
+    sleep 2
+  done
+  printf "\r\033[K"
+  if ! wait "$ENG_PID"; then
+    echo "ERRO: falha ao instalar o motor Linux de hospedagem. Últimas linhas do log ($ENGINE_LOG):" >&2
+    tail -n 25 "$ENGINE_LOG" | sed -E 's/Hestia(CP| Control Panel)?/MHost Engine/gi; s/www\.hestiacp\.com/github.com\/rmacari\/MHost/gi' >&2
+    rm -f /tmp/mhost-engine-setup.sh
+    exit 1
+  fi
+  rm -f /tmp/mhost-engine-setup.sh
+  echo "  ✓ Motor Linux de hospedagem instalado com sucesso!"
 fi
 
 # Rebrand system notifications from HestiaCP to MHost
