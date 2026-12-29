@@ -55,7 +55,7 @@ export async function POST(req: Request) {
       `HAD_OLD=0; if [ -f "$TARGET" ]; then cp -a "$TARGET" "$BK"; HAD_OLD=1; fi`,
       `echo '${b64}' | base64 -d > "$TARGET"`,
       `chmod 644 "$TARGET"`,
-      `if [ ! -f /etc/rspamd/local.d/spamassassin.conf ]; then printf 'ruleset = "${SA_DIR}/";\\nalpha = 0.5;\\n' > /etc/rspamd/local.d/spamassassin.conf; fi`,
+      `printf 'ruleset = "${SA_DIR}/*.cf";\\nalpha = 0.5;\\n' > /etc/rspamd/local.d/spamassassin.conf`,
       `OUT=$(rspamadm configtest 2>&1); RC=$?`,
       `if [ "$RC" -eq 0 ]; then systemctl reload rspamd 2>/dev/null || systemctl restart rspamd 2>/dev/null || true; rm -f "$BK"; echo "OK"; else if [ "$HAD_OLD" -eq 1 ]; then mv "$BK" "$TARGET"; else rm -f "$TARGET"; fi; echo "ERR:$OUT"; exit 1; fi`,
     ].join(" ; ");

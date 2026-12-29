@@ -270,7 +270,7 @@ export async function POST(req: Request) {
         `rsync -az --exclude='65_debian.cf' --exclude='*.bak*' --include='*.cf' --exclude='*' -e "ssh ${sshOpt}" '${sshUser}@${host}:/etc/spamassassin/' '/etc/rspamd/local.d/sa-migrated/' 2>/dev/null || true`,
         'SA_COUNT=$(ls -1 /etc/rspamd/local.d/sa-migrated/*.cf 2>/dev/null | wc -l || echo 0)',
         'if [ "$SA_COUNT" -gt 0 ]; then',
-        '  printf \'ruleset = "/etc/rspamd/local.d/sa-migrated/";\\nalpha = 0.5;\\n\' > /etc/rspamd/local.d/spamassassin.conf',
+        '  printf \'ruleset = "/etc/rspamd/local.d/sa-migrated/*.cf";\\nalpha = 0.5;\\n\' > /etc/rspamd/local.d/spamassassin.conf',
         '  echo ">>> Importados $SA_COUNT arquivo(s) SpamAssassin .cf para o módulo nativo do Rspamd."',
         'fi',
         'if rspamadm configtest >/dev/null 2>&1; then',
