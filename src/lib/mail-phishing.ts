@@ -181,6 +181,7 @@ export interface ForensicInput {
   htmlBody?: string;
   attachmentNames?: string[];
   inlineImageNames?: string[];
+  hiddenTextChars?: number;
   returnPath: string;
   returnPathMatches: boolean;
   replyTo: string;
@@ -265,6 +266,19 @@ export function evaluateForensics(inp: ForensicInput) {
         : L === "es"
           ? `El nombre visible contiene otro correo (${displayEmailM[0]}) distinto al remitente real (${inp.fromEmail}).`
           : `Nome do remetente exibe outro e-mail (${displayEmailM[0]}) diferente do remetente real (${inp.fromEmail}).`
+    );
+  }
+
+  // Hidden white-on-white / invisible HTML text (Bayes Poisoning / Hashbusting)
+  const hiddenChars = inp.hiddenTextChars || 0;
+  if (hiddenChars >= 300) {
+    risk += 65;
+    alerts.unshift(
+      L === "en"
+        ? `Hidden/invisible HTML text detected (${hiddenChars.toLocaleString("en-US")} chars) — Bayes Poisoning technique used to evade spam filters.`
+        : L === "es"
+          ? `Texto HTML oculto/invisible detectado (${hiddenChars.toLocaleString("es-ES")} caracteres) — técnica de Bayes Poisoning para evadir filtros.`
+          : `Texto oculto/invisível detectado no HTML (${hiddenChars.toLocaleString("pt-BR")} caracteres) — técnica de Bayes Poisoning usada por golpes para enganar filtros anti-spam.`
     );
   }
 

@@ -138,7 +138,22 @@ export async function GET(req: Request) {
     const returnPathMatches = Boolean(!returnDomain || !fromRoot || rootDomain(returnDomain) === fromRoot);
     const replyDomainMismatch = Boolean(replyDomain && fromRoot && rootDomain(replyDomain) !== fromRoot);
     const htmlBody = typeof parsed.html === "string" ? parsed.html : "";
-    const strippedHtml = htmlBody
+    let hiddenTextChars = 0;
+    const stripHidden = (s: string) =>
+      s
+        .replace(/<font\b[^>]*\bcolor\s*=\s*["']?\s*(?:#fff(?:fff)?|white)\b[^>]*>([\s\S]*?)<\/font>/gi, (_m, inner: string) => {
+          hiddenTextChars += inner.replace(/<[^>]+>/g, "").replace(/\s+/g, "").length;
+          return " ";
+        })
+        .replace(
+          /<(span|div|p|td|pre)\b[^>]*\bstyle\s*=\s*["'][^"']*(?:(?:^|[;\s])color\s*:\s*(?:#fff(?:fff)?\b|white\b|transparent\b|rgba\(\s*255\s*,\s*255\s*,\s*255)|display\s*:\s*none|opacity\s*:\s*0(?:\D|$)|font-size\s*:\s*0(?:px|pt|em|rem)?\b|visibility\s*:\s*hidden)[^"']*["'][^>]*>([\s\S]*?)<\/\1>/gi,
+          (_m, _tag: string, inner: string) => {
+            hiddenTextChars += inner.replace(/<[^>]+>/g, "").replace(/\s+/g, "").length;
+            return " ";
+          }
+        );
+    const visibleHtml = stripHidden(htmlBody);
+    const strippedHtml = visibleHtml
       .replace(/<style[\s\S]*?<\/style>/gi, " ")
       .replace(/<script[\s\S]*?<\/script>/gi, " ")
       .replace(/<\/?(span|b|i|u|strong|em|font|small|mark|sub|sup)\b[^>]*>/gi, "")
@@ -176,6 +191,7 @@ export async function GET(req: Request) {
       htmlBody,
       attachmentNames,
       inlineImageNames,
+      hiddenTextChars,
       returnPath,
       returnPathMatches,
       replyTo,
