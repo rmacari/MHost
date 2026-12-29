@@ -58,40 +58,64 @@ if [[ -z "$MHOST_HOSTNAME" || -z "$MHOST_EMAIL" ]]; then
     echo ""
   fi
 
+  case "$MHOST_LANG" in
+    en)
+      P_HOST="Panel hostname"; P_EMAIL="Administrator email (e.g. admin@yourdomain.com)"; P_EMAIL_ERR="  -> Please enter a valid email."
+      P_USER="Panel admin username"; P_PASS="Admin password (leave empty to auto-generate a strong one)"
+      P_SUM="Installation summary:"; L_HOST="Hostname"; L_EMAIL="Email"; L_USER="Username"; L_PASS="Password"
+      V_PASS_SET="(set by you)"; V_PASS_AUTO="(will be auto-generated)"
+      P_CONF="Confirm and start installation now? [Y/n]: "; P_CANCEL="Installation cancelled."
+      ;;
+    es)
+      P_HOST="Hostname del panel"; P_EMAIL="Correo del administrador (ej: admin@tudominio.com)"; P_EMAIL_ERR="  -> Ingrese un correo válido."
+      P_USER="Usuario administrador del panel"; P_PASS="Contraseña del administrador (deje vacío para generar una segura)"
+      P_SUM="Resumen de la instalación:"; L_HOST="Hostname"; L_EMAIL="Correo"; L_USER="Usuario"; L_PASS="Contraseña"
+      V_PASS_SET="(definida por usted)"; V_PASS_AUTO="(se generará automáticamente)"
+      P_CONF="¿Confirmar e iniciar la instalación ahora? [S/n]: "; P_CANCEL="Instalación cancelada."
+      ;;
+    *)
+      P_HOST="Hostname do painel"; P_EMAIL="E-mail do administrador (ex: admin@seudominio.com)"; P_EMAIL_ERR="  -> Informe um e-mail válido."
+      P_USER="Usuário administrador do painel"; P_PASS="Senha do administrador (deixe vazio para gerar forte automaticamente)"
+      P_SUM="Resumo da instalação:"; L_HOST="Hostname"; L_EMAIL="E-mail"; L_USER="Usuário"; L_PASS="Senha"
+      V_PASS_SET="(definida por você)"; V_PASS_AUTO="(será gerada automaticamente)"
+      P_CONF="Confirmar e iniciar instalação agora? [S/n]: "; P_CANCEL="Instalação cancelada."
+      ;;
+  esac
+
   while [[ -z "$MHOST_HOSTNAME" ]]; do
-    read -r -p "Hostname do painel [${DEFAULT_HOST}]: " INPUT_HOST </dev/tty
+    read -r -p "${P_HOST} [${DEFAULT_HOST}]: " INPUT_HOST </dev/tty
     MHOST_HOSTNAME="${INPUT_HOST:-$DEFAULT_HOST}"
   done
 
   while [[ -z "$MHOST_EMAIL" || "$MHOST_EMAIL" != *@*.* ]]; do
-    read -r -p "E-mail do administrador (ex: admin@seudominio.com): " MHOST_EMAIL </dev/tty
+    read -r -p "${P_EMAIL}: " MHOST_EMAIL </dev/tty
     if [[ "$MHOST_EMAIL" != *@*.* ]]; then
-      echo "  -> Informe um e-mail válido."
+      echo "$P_EMAIL_ERR"
     fi
   done
 
   if [[ -z "$MHOST_USER" ]]; then
-    read -r -p "Usuário administrador do painel [admin]: " INPUT_USER </dev/tty
+    read -r -p "${P_USER} [admin]: " INPUT_USER </dev/tty
     MHOST_USER="${INPUT_USER:-admin}"
   fi
 
   if [[ -z "$MHOST_PASS" ]]; then
-    read -r -s -p "Senha do administrador (deixe vazio para gerar forte automaticamente): " INPUT_PASS </dev/tty
+    read -r -s -p "${P_PASS}: " INPUT_PASS </dev/tty
     echo ""
     MHOST_PASS="${INPUT_PASS:-}"
   fi
 
   if [[ "$MHOST_YES" != "yes" ]]; then
     echo ""
-    echo "Resumo da instalação:"
-    echo "  Hostname : ${MHOST_HOSTNAME}"
-    echo "  E-mail   : ${MHOST_EMAIL}"
-    echo "  Usuário  : ${MHOST_USER}"
-    echo "  Senha    : ${MHOST_PASS:+(definida por você)}${MHOST_PASS:-(será gerada automaticamente)}"
+    echo "$P_SUM"
+    echo "  ${L_HOST} : ${MHOST_HOSTNAME}"
+    echo "  ${L_EMAIL}   : ${MHOST_EMAIL}"
+    echo "  ${L_USER}  : ${MHOST_USER}"
+    echo "  ${L_PASS}    : ${MHOST_PASS:+${V_PASS_SET}}${MHOST_PASS:-${V_PASS_AUTO}}"
     echo ""
-    read -r -p "Confirmar e iniciar instalação agora? [S/n]: " CONFIRM </dev/tty
+    read -r -p "$P_CONF" CONFIRM </dev/tty
     if [[ "${CONFIRM:-S}" =~ ^[Nn]$ ]]; then
-      echo "Instalação cancelada."
+      echo "$P_CANCEL"
       exit 0
     fi
   fi
@@ -99,14 +123,117 @@ fi
 
 MHOST_USER="${MHOST_USER:-admin}"
 
-echo ">>> [1/6] Atualizando pacotes base e instalando pré-requisitos..."
+case "$MHOST_LANG" in
+  en)
+    S1=">>> [1/6] Updating base packages and installing prerequisites..."
+    S2=">>> [2/6] Installing Node.js 22 LTS and pnpm..."
+    S3=">>> [3/6] Installing MHost Linux hosting engine (may take 5-10 min)..."
+    S3_SUB="  MHost — Linux Hosting Engine Setup (Ubuntu 24.04 LTS)"
+    S3_LOG="  Detailed log: /var/log/mhost-engine-install.log"
+    S3_RUN="  [MHost] Installing server services..."
+    S3_OK="  ✓ Linux hosting engine installed successfully!"
+    S3_ERR="ERROR: failed to install the Linux hosting engine. Last lines of log"
+    S4=">>> [4/6] Cloning and building MHost in /opt/mhost..."
+    S5=">>> [5/6] Configuring systemd service (mhost.service)..."
+    S6=">>> [6/6] Configuring Nginx Proxy (/phpmyadmin/, /webmail/ and Let's Encrypt SSL)..."
+    FIN_TITLE="  MHost installed successfully!"; FIN_USER="  User:    "; FIN_PASS="  Password: (saved in /opt/mhost/.env.local)"
+    ;;
+  es)
+    S1=">>> [1/6] Actualizando paquetes base e instalando requisitos..."
+    S2=">>> [2/6] Instalando Node.js 22 LTS y pnpm..."
+    S3=">>> [3/6] Instalando motor Linux de alojamiento MHost (puede tardar 5-10 min)..."
+    S3_SUB="  MHost — Instalación del Motor Linux (Ubuntu 24.04 LTS)"
+    S3_LOG="  Log detallado: /var/log/mhost-engine-install.log"
+    S3_RUN="  [MHost] Instalando servicios del servidor..."
+    S3_OK="  ✓ ¡Motor Linux de alojamiento instalado con éxito!"
+    S3_ERR="ERROR: fallo al instalar el motor Linux de alojamiento. Últimas líneas del log"
+    S4=">>> [4/6] Clonando y compilando MHost en /opt/mhost..."
+    S5=">>> [5/6] Configurando servicio systemd (mhost.service)..."
+    S6=">>> [6/6] Configurando Proxy Nginx (/phpmyadmin/, /webmail/ y SSL Let's Encrypt)..."
+    FIN_TITLE="  ¡MHost instalado con éxito!"; FIN_USER="  Usuario: "; FIN_PASS="  Contraseña: (guardada en /opt/mhost/.env.local)"
+    ;;
+  *)
+    S1=">>> [1/6] Atualizando pacotes base e instalando pré-requisitos..."
+    S2=">>> [2/6] Instalando Node.js 22 LTS e pnpm..."
+    S3=">>> [3/6] Instalando motor Linux de hospedagem MHost (pode levar 5–10 min)..."
+    S3_SUB="  MHost — Instalação do Motor Linux (Ubuntu 24.04 LTS)"
+    S3_LOG="  Log detalhado: /var/log/mhost-engine-install.log"
+    S3_RUN="  [MHost] Instalando serviços do servidor..."
+    S3_OK="  ✓ Motor Linux de hospedagem instalado com sucesso!"
+    S3_ERR="ERRO: falha ao instalar o motor Linux de hospedagem. Últimas linhas do log"
+    S4=">>> [4/6] Clonando e compilando MHost em /opt/mhost..."
+    S5=">>> [5/6] Configurando serviço systemd (mhost.service)..."
+    S6=">>> [6/6] Configurando Proxy Nginx (/phpmyadmin/, /webmail/ e SSL Let's Encrypt)..."
+    FIN_TITLE="  MHost instalado com sucesso!"; FIN_USER="  Usuário: "; FIN_PASS="  Senha:   (salva em /opt/mhost/.env.local)"
+    ;;
+esac
+
+translate_engine_step() {
+  local raw="$1"
+  raw="$(printf '%s' "$raw" | sed -E 's/Hestia(CP| Control Panel)?/MHost Engine/gi')"
+  if [[ "$MHOST_LANG" == "en" ]]; then
+    printf '%s' "$raw"
+    return
+  fi
+  if [[ "$MHOST_LANG" == "es" ]]; then
+    printf '%s' "$raw" | sed -E \
+      -e 's/Configuring system settings/Configurando ajustes del sistema/gi' \
+      -e 's/Configuring MHost Engine/Configurando motor MHost/gi' \
+      -e 's/Configuring OpenSSL to improve TLS performance/Configurando OpenSSL para rendimiento TLS/gi' \
+      -e 's/Generating default self-signed SSL certificate/Generando certificado SSL inicial/gi' \
+      -e 's/Adding SSL certificate to MHost Engine/Aplicando certificado SSL al motor MHost/gi' \
+      -e 's/Enabling SFTP jail/Activando aislamiento SFTP/gi' \
+      -e 's/Enabling SSH jail/Activando protección SSH/gi' \
+      -e 's/Creating default admin account/Creando cuenta administrativa base/gi' \
+      -e 's/Configuring NGINX/Configurando Nginx/gi' \
+      -e 's/Updating Cloudflare IP Ranges for Nginx/Actualizando rangos IP de Cloudflare en Nginx/gi' \
+      -e 's/Configuring Apache Web Server/Configurando servidor web Apache/gi' \
+      -e 's/Installing PHP/Instalando PHP/gi' \
+      -e 's/Configuring PHP-FPM/Configurando PHP-FPM/gi' \
+      -e 's/Configuring PHP/Configurando PHP/gi' \
+      -e 's/Configuring Vsftpd server/Configurando servidor FTP (Vsftpd)/gi' \
+      -e 's/Configuring MariaDB database server/Configurando base de datos MariaDB/gi' \
+      -e 's/Installing phpMyAdmin/Instalando phpMyAdmin/gi' \
+      -e 's/Configuring Exim mail server/Configurando servidor de correo Exim/gi' \
+      -e 's/Configuring Dovecot/Configurando servidor IMAP\/POP3 Dovecot/gi' \
+      -e 's/Configuring ClamAV/Configurando antivirus ClamAV/gi' \
+      -e 's/Configuring Fail2ban/Configurando firewall y Fail2ban/gi' \
+      -e 's/Installing Roundcube/Instalando webmail base/gi'
+    return
+  fi
+  printf '%s' "$raw" | sed -E \
+    -e 's/Configuring system settings/Configurando ajustes do sistema/gi' \
+    -e 's/Configuring MHost Engine/Configurando motor MHost/gi' \
+    -e 's/Configuring OpenSSL to improve TLS performance/Configurando OpenSSL para desempenho TLS/gi' \
+    -e 's/Generating default self-signed SSL certificate/Gerando certificado SSL inicial/gi' \
+    -e 's/Adding SSL certificate to MHost Engine/Aplicando certificado SSL ao motor MHost/gi' \
+    -e 's/Enabling SFTP jail/Ativando isolamento SFTP/gi' \
+    -e 's/Enabling SSH jail/Ativando proteção SSH/gi' \
+    -e 's/Creating default admin account/Criando conta administrativa base/gi' \
+    -e 's/Configuring NGINX/Configurando Nginx/gi' \
+    -e 's/Updating Cloudflare IP Ranges for Nginx/Atualizando faixas de IP Cloudflare no Nginx/gi' \
+    -e 's/Configuring Apache Web Server/Configurando servidor web Apache/gi' \
+    -e 's/Installing PHP/Instalando PHP/gi' \
+    -e 's/Configuring PHP-FPM/Configurando PHP-FPM/gi' \
+    -e 's/Configuring PHP/Configurando PHP/gi' \
+    -e 's/Configuring Vsftpd server/Configurando servidor FTP (Vsftpd)/gi' \
+    -e 's/Configuring MariaDB database server/Configurando banco de dados MariaDB/gi' \
+    -e 's/Installing phpMyAdmin/Instalando phpMyAdmin/gi' \
+    -e 's/Configuring Exim mail server/Configurando servidor de e-mail Exim/gi' \
+    -e 's/Configuring Dovecot/Configurando servidor IMAP\/POP3 Dovecot/gi' \
+    -e 's/Configuring ClamAV/Configurando antivírus ClamAV/gi' \
+    -e 's/Configuring Fail2ban/Configurando firewall e Fail2ban/gi' \
+    -e 's/Installing Roundcube/Instalando webmail base/gi'
+}
+
+echo "$S1"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq curl git ca-certificates gnupg sshpass unzip openssl
 
 if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | tr -d 'v' | cut -d. -f1)" -lt 22 ]]; then
-  echo ">>> [2/6] Instalando Node.js 22 LTS e pnpm..."
-  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  echo "$S2"
+  curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null 2>&1
   apt-get install -y -qq nodejs
 fi
 npm install -g pnpm >/dev/null 2>&1
@@ -120,14 +247,14 @@ if [[ ! -d /usr/local/hestia ]]; then
   echo "  | |  | |  _  | (_) \__ \ |_ "
   echo "  |_|  |_|_| |_|\___/|___/\__|"
   echo ""
-  echo "  MHost — Linux Hosting Engine Setup (Ubuntu 24.04 LTS)"
+  echo "$S3_SUB"
   echo "============================================================"
   echo "  Componentes: Nginx · Apache2 · PHP-FPM · MariaDB · Exim4"
   echo "               Dovecot + Sieve · ClamAV · Vsftpd · Fail2ban"
-  echo "  Log detalhado: /var/log/mhost-engine-install.log"
+  echo "$S3_LOG"
   echo "============================================================"
   echo ""
-  echo ">>> [3/6] Instalando motor Linux de hospedagem MHost (pode levar 5–10 min)..."
+  echo "$S3"
   ENGINE_PASS="$(openssl rand -base64 16 | tr -dc 'A-Za-z0-9' | head -c 16)"
   ENGINE_LOG="/var/log/mhost-engine-install.log"
   : > "$ENGINE_LOG"
@@ -146,23 +273,24 @@ if [[ ! -d /usr/local/hestia ]]; then
     ELAPSED=$(( $(date +%s) - START_TS ))
     MINS=$(( ELAPSED / 60 ))
     SECS=$(( ELAPSED % 60 ))
-    CUR_STEP="$(grep -E '^\[ \* \] ' "$ENGINE_LOG" 2>/dev/null | tail -n 1 | sed -E 's/Hestia(CP| Control Panel)?/MHost Engine/gi' || true)"
-    if [[ -n "$CUR_STEP" && "$CUR_STEP" != "$LAST_STEP" ]]; then
+    RAW_STEP="$(grep -E '^\[ \* \] ' "$ENGINE_LOG" 2>/dev/null | tail -n 1 || true)"
+    if [[ -n "$RAW_STEP" && "$RAW_STEP" != "$LAST_STEP" ]]; then
+      CUR_STEP="$(translate_engine_step "$RAW_STEP")"
       printf "\r\033[K  %s\n" "$CUR_STEP"
-      LAST_STEP="$CUR_STEP"
+      LAST_STEP="$RAW_STEP"
     fi
-    printf "\r  [MHost] Instalando serviços do servidor... (%02dm %02ds) " "$MINS" "$SECS"
+    printf "\r%s (%02dm %02ds) " "$S3_RUN" "$MINS" "$SECS"
     sleep 2
   done
   printf "\r\033[K"
   if ! wait "$ENG_PID"; then
-    echo "ERRO: falha ao instalar o motor Linux de hospedagem. Últimas linhas do log ($ENGINE_LOG):" >&2
+    echo "${S3_ERR} ($ENGINE_LOG):" >&2
     tail -n 25 "$ENGINE_LOG" | sed -E 's/Hestia(CP| Control Panel)?/MHost Engine/gi; s/www\.hestiacp\.com/github.com\/rmacari\/MHost/gi' >&2
     rm -f /tmp/mhost-engine-setup.sh
     exit 1
   fi
   rm -f /tmp/mhost-engine-setup.sh
-  echo "  ✓ Motor Linux de hospedagem instalado com sucesso!"
+  echo "$S3_OK"
 fi
 
 # Rebrand system notifications from HestiaCP to MHost
@@ -174,7 +302,7 @@ if [[ -f /usr/local/hestia/conf/hestia.conf ]]; then
   fi
 fi
 
-echo ">>> [4/6] Clonando e compilando MHost em /opt/mhost..."
+echo "$S4"
 if [[ ! -d /opt/mhost/.git ]]; then
   rm -rf /opt/mhost
   git clone --branch main "$MHOST_REPO" /opt/mhost
@@ -208,7 +336,7 @@ mkdir -p /opt/mhost/data && chmod 700 /opt/mhost/data
 pnpm install --no-frozen-lockfile --ignore-scripts || true
 ./node_modules/.bin/next build
 
-echo ">>> [5/6] Configurando serviço systemd (mhost.service)..."
+echo "$S5"
 cat > /etc/systemd/system/mhost.service <<'EOF'
 [Unit]
 Description=MHost Control Panel
@@ -231,7 +359,7 @@ EOF
 systemctl daemon-reload
 systemctl enable --now mhost.service
 
-echo ">>> [6/6] Configurando Proxy Nginx (/phpmyadmin/, /webmail/ e SSL Let's Encrypt)..."
+echo "$S6"
 cat > /usr/local/hestia/data/templates/web/nginx/mhost-proxy.tpl <<'EOF'
 server {
     listen      %ip%:%proxy_port%;
@@ -353,8 +481,8 @@ chmod +x /etc/cron.daily/mhost-mail-cleanup
 
 echo ""
 echo "=========================================================="
-echo "  MHost instalado com sucesso!"
+echo "$FIN_TITLE"
 echo "  URL:     https://${MHOST_HOSTNAME}"
-echo "  Usuário: ${MHOST_USER}"
-echo "  Senha:   (salva em /opt/mhost/.env.local)"
+echo "${FIN_USER}${MHOST_USER}"
+echo "$FIN_PASS"
 echo "=========================================================="
