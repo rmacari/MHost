@@ -173,7 +173,8 @@ export async function POST(req: Request) {
     for (const s of body.domains ?? []) {
       const dom = safeToken(s.domain, "Domínio");
       const targetUser = ownerForDomain(dom);
-      const php = safeToken(s.phpVersion || "8.3", "PHP").replace(".", "_");
+      const safePhp = safeToken(s.phpVersion || "8.3", "PHP");
+      const php = safePhp.replace(".", "_");
       if (!ensuredUsers.has(targetUser)) {
         ensuredUsers.add(targetUser);
         const autoPlan = safeToken(s.planName || "default", "Plano");
@@ -189,7 +190,7 @@ export async function POST(req: Request) {
         }
       }
       lines.push(
-        `echo ">>> Criando/verificando domínio ${dom} em ${targetUser} (PHP ${s.phpVersion})"`,
+        `echo '>>> Criando/verificando domínio ${dom} em ${targetUser} (PHP ${safePhp})'`,
         `v-add-web-domain '${targetUser}' '${dom}' 2>/dev/null || true`,
         `v-change-web-domain-backend-tpl '${targetUser}' '${dom}' 'PHP-${php}' 2>/dev/null || true`
       );

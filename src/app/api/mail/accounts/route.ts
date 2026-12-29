@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { encryptSecret } from "@/lib/crypto";
 import { db, ensureDatabase } from "@/lib/db";
 import { externalMailAccounts } from "@/lib/db/schema";
-import { authorizeMailbox, isSafeExternalHost } from "@/lib/mail-client";
+import { assertSafeExternalHost, authorizeMailbox, isSafeExternalHost } from "@/lib/mail-client";
 
 interface ProviderInfo {
   provider: string;
@@ -317,6 +317,8 @@ export async function POST(req: Request) {
     if (!isSafeExternalHost(imapHost) || !isSafeExternalHost(smtpHost)) {
       return NextResponse.json({ ok: false, error: "Host IMAP/SMTP inválido ou não permitido." }, { status: 400 });
     }
+    await assertSafeExternalHost(imapHost);
+    await assertSafeExternalHost(smtpHost);
     if (!password) {
       return NextResponse.json({ ok: false, error: "Informe a senha da conta." }, { status: 400 });
     }

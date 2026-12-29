@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -130,7 +130,24 @@ export async function POST(req: Request) {
       const tmp = path.join(os.tmpdir(), `mhost-imp-${Date.now()}.sql`);
       fs.writeFileSync(tmp, Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
       try {
-        await execFileAsync("bash", ["-c", `mysql "${dbName}" < "${tmp}"`], { timeout: 120000 });
+        await new Promise<void>((resolve, reject) => {
+          const child = spawn("mysql", [dbName], { stdio: ["pipe", "ignore", "pipe"] });
+          let errOut = "";
+          const timer = setTimeout(() => {
+            child.kill("SIGKILL");
+            reject(new Error("Tempo limite excedido ao importar SQL."));
+          }, 120000);
+          child.stderr.on("data", (d) => { errOut += String(d); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+          child.on("close", (code) => {
+            clearTimeout(timer);
+            if (code === 0) resolve();
+            else reject(new Error(errOut.trim() || `mysql saiu com código ${code}`));
+          });
+          const rs = fs.createReadStream(tmp);
+          rs.on("error", (e) => { clearTimeout(timer); child.kill("SIGKILL"); reject(e); });
+          rs.pipe(child.stdin);
+        });
       } finally {
         fs.rmSync(tmp, { force: true });
       }

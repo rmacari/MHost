@@ -23,13 +23,42 @@ function resolveConfined(owner: string, _domain: string, rel: string) {
   if (target !== baseReal && !target.startsWith(`${baseReal}${path.sep}`)) {
     throw new Error("Acesso fora do diretório do usuário bloqueado.");
   }
-  if (fs.existsSync(target)) {
-    const targetReal = fs.realpathSync(target);
-    if (targetReal !== baseReal && !targetReal.startsWith(`${baseReal}${path.sep}`)) {
+  // Walk up to the nearest existing ancestor to ensure no symlink escapes baseReal
+  let probe = target;
+  while (!fs.existsSync(probe) && probe !== baseReal && probe !== path.dirname(probe)) {
+    probe = path.dirname(probe);
+  }
+  if (fs.existsSync(probe)) {
+    const probeReal = fs.realpathSync(probe);
+    if (probeReal !== baseReal && !probeReal.startsWith(`${baseReal}${path.sep}`)) {
       throw new Error("Symlink fora do diretório do usuário bloqueado.");
     }
   }
   return { baseReal, target, safeOwner };
+}
+
+function purgeUnsafeSymlinks(dir: string, baseReal: string) {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const d of entries) {
+    const full = path.join(dir, d.name);
+    if (d.isSymbolicLink()) {
+      try {
+        const real = fs.realpathSync(full);
+        if (real !== baseReal && !real.startsWith(`${baseReal}${path.sep}`)) {
+          fs.unlinkSync(full);
+        }
+      } catch {
+        fs.unlinkSync(full);
+      }
+    } else if (d.isDirectory()) {
+      purgeUnsafeSymlinks(full, baseReal);
+    }
+  }
 }
 
 async function chownOwner(target: string, owner: string, recursive = false) {
@@ -132,10 +161,19 @@ export async function POST(req: Request) {
     }
 
     if (body.action === "unzip") {
-      const { target, safeOwner } = resolveConfined(body.owner, body.domain, body.path || "");
+      const { baseReal, target, safeOwner } = resolveConfined(body.owner, body.domain, body.path || "");
       if (!target.toLowerCase().endsWith(".zip")) return NextResponse.json({ ok: false, error: "Selecione um arquivo .zip." }, { status: 400 });
+      const { stdout: listOut } = await execFileAsync("unzip", ["-Z1", target], { timeout: 15000, maxBuffer: 5 * 1024 * 1024 });
+      for (const entry of listOut.split(/\r?\n/)) {
+        const e = entry.trim();
+        if (!e) continue;
+        if (e.startsWith("/") || e.split("/").includes("..")) {
+          return NextResponse.json({ ok: false, error: "Arquivo ZIP contém caminhos inválidos (Zip-Slip bloqueado)." }, { status: 400 });
+        }
+      }
       const destDir = path.dirname(target);
       await execFileAsync("unzip", ["-o", target, "-d", destDir], { timeout: 60000 });
+      purgeUnsafeSymlinks(destDir, baseReal);
       await chownOwner(destDir, safeOwner, true);
       await recordAudit({ ctx, action: "file-unzip", target: `${body.domain}/${body.path}`, detail: "ZIP extraído", ok: true });
       return NextResponse.json({ ok: true, message: "ZIP extraído com sucesso!" });

@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import { promisify } from "node:util";
 import { and, eq } from "drizzle-orm";
@@ -53,6 +55,45 @@ export function isSafeExternalHost(raw: string): boolean {
   return true;
 }
 
+function isPrivateIp(ip: string): boolean {
+  const clean = ip.trim().toLowerCase().replace(/^::ffff:/, "");
+  if (net.isIPv4(clean)) {
+    const [a, b] = clean.split(".").map(Number);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (net.isIPv6(clean)) {
+    if (clean === "::1" || clean === "::") return true;
+    if (/^(fc|fd|fe[89ab])/.test(clean)) return true;
+    return false;
+  }
+  return true;
+}
+
+export async function assertSafeExternalHost(raw: string): Promise<void> {
+  if (!isSafeExternalHost(raw)) {
+    throw new Error("Host IMAP/SMTP inválido ou não permitido.");
+  }
+  const host = raw.trim().toLowerCase();
+  if (net.isIP(host)) {
+    if (isPrivateIp(host)) throw new Error("Endereço IP privado/local não permitido.");
+    return;
+  }
+  let records: Array<{ address: string }>;
+  try {
+    records = await dns.lookup(host, { all: true });
+  } catch {
+    throw new Error(`Não foi possível resolver DNS para ${host}.`);
+  }
+  if (!records.length || records.some((r) => isPrivateIp(r.address))) {
+    throw new Error(`Host ${host} resolve para endereço interno/privado não permitido.`);
+  }
+}
+
 export async function authorizeMailbox(params: {
   owner: string;
   domain: string;
@@ -87,6 +128,8 @@ export async function authorizeMailbox(params: {
         .where(and(eq(externalMailAccounts.id, extId), eq(externalMailAccounts.ownerEmail, primaryEmail)))
     )[0];
     if (!ext) throw new Error("Conta externa não encontrada.");
+    await assertSafeExternalHost(ext.imapHost);
+    await assertSafeExternalHost(ext.smtpHost);
     const pass = decryptSecret(ext.passwordEnc);
     return {
       ctx,

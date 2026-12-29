@@ -1,4 +1,9 @@
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import { promisify } from "node:util";
 import { NextResponse } from "next/server";
+
+const execFileAsync = promisify(execFile);
 import { recordAudit } from "@/lib/audit";
 import { getSessionContext, type PanelRole } from "@/lib/auth";
 import { runOnHost, safeToken } from "@/lib/panel/local-hestia";
@@ -439,13 +444,34 @@ export async function POST(req: Request) {
       const target = safeToken(p.target, "Alvo");
       const ruleType = p.ruleType === "allow" ? "allow" : "block";
       const listFile = ruleType === "allow" ? "/etc/rspamd/local.d/mhost_whitelist.map" : "/etc/rspamd/local.d/mhost_blacklist.map";
-      cmd = `grep -vxF '${target}' ${listFile} > ${listFile}.tmp 2>/dev/null && mv ${listFile}.tmp ${listFile} || true; node -e 'const fs=require("fs"),p="/etc/rspamd/local.d/mhost-rules.json";if(fs.existsSync(p)){const a=JSON.parse(fs.readFileSync(p,"utf8")).filter(x=>!(x.target==="${target}"&&x.type==="${ruleType}"));fs.writeFileSync(p,JSON.stringify(a,null,2));}' && systemctl reload rspamd || true`;
+      const rulesFile = "/etc/rspamd/local.d/mhost-rules.json";
+      if (fs.existsSync(listFile)) {
+        const filtered = fs.readFileSync(listFile, "utf8").split(/\r?\n/).filter((l) => l && l !== target);
+        fs.writeFileSync(listFile, filtered.length ? `${filtered.join("\n")}\n` : "", "utf8");
+      }
+      if (fs.existsSync(rulesFile)) {
+        const arr = JSON.parse(fs.readFileSync(rulesFile, "utf8") || "[]") as Array<{ type: string; target: string }>;
+        fs.writeFileSync(rulesFile, JSON.stringify(arr.filter((x) => !(x.target === target && x.type === ruleType)), null, 2), "utf8");
+      }
+      await execFileAsync("systemctl", ["reload", "rspamd"], { timeout: 10000 }).catch(() => {});
+      await recordAudit({ ctx, action: body.action, target, detail: "Regra anti-spam removida", ok: true });
+      return NextResponse.json({ ok: true, message: "Regra anti-spam removida." });
     } else if (body.action === "antispam-rule") {
       const ruleType = p.ruleType === "allow" ? "allow" : "block";
       const target = safeToken(p.target, "Alvo");
       const listFile = ruleType === "allow" ? "/etc/rspamd/local.d/mhost_whitelist.map" : "/etc/rspamd/local.d/mhost_blacklist.map";
-      const entry = JSON.stringify({ type: ruleType, target, createdAt: new Date().toISOString() });
-      cmd = `touch ${listFile} && (grep -qxF '${target}' ${listFile} || echo '${target}' >> ${listFile}) && node -e 'const fs=require("fs"),p="/etc/rspamd/local.d/mhost-rules.json";const a=fs.existsSync(p)?JSON.parse(fs.readFileSync(p,"utf8")):[];a.unshift(${entry});fs.writeFileSync(p,JSON.stringify(a.slice(0,100),null,2));' && systemctl reload rspamd || true`;
+      const rulesFile = "/etc/rspamd/local.d/mhost-rules.json";
+      fs.mkdirSync("/etc/rspamd/local.d", { recursive: true });
+      const existing = fs.existsSync(listFile) ? fs.readFileSync(listFile, "utf8").split(/\r?\n/).filter(Boolean) : [];
+      if (!existing.includes(target)) fs.appendFileSync(listFile, `${target}\n`, "utf8");
+      const arr = fs.existsSync(rulesFile)
+        ? (JSON.parse(fs.readFileSync(rulesFile, "utf8") || "[]") as Array<{ type: string; target: string; createdAt: string }>)
+        : [];
+      arr.unshift({ type: ruleType, target, createdAt: new Date().toISOString() });
+      fs.writeFileSync(rulesFile, JSON.stringify(arr.slice(0, 200), null, 2), "utf8");
+      await execFileAsync("systemctl", ["reload", "rspamd"], { timeout: 10000 }).catch(() => {});
+      await recordAudit({ ctx, action: body.action, target, detail: `Regra anti-spam (${ruleType}) salva`, ok: true });
+      return NextResponse.json({ ok: true, message: "Regra anti-spam salva." });
     } else {
       return NextResponse.json({ ok: false, error: "Ação desconhecida" }, { status: 400 });
     }

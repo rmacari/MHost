@@ -41,8 +41,7 @@ export async function POST(req: Request) {
   if (acc && acc.status === "active" && verifyPassword(password, acc.passwordHash)) {
     clearLoginFailures(rlKey);
     await createSessionCookie(acc.username, acc.role as PanelRole);
-    recordLoginFailure(rlKey);
-  await recordAudit({
+    await recordAudit({
       actor: acc.username,
       effectiveUser: acc.username,
       role: acc.role,

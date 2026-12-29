@@ -29,7 +29,7 @@ function getTargetServer() {
 }
 
 export function safeToken(value: string, label: string): string {
-  if (!/^[a-zA-Z0-9._@:/,-]+$/.test(value)) {
+  if (!/^[a-zA-Z0-9._@:/,-]+$/.test(value) || value.includes("..")) {
     throw new Error(`${label} contém caracteres inválidos.`);
   }
   return value;

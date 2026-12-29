@@ -21,9 +21,11 @@ export async function POST(req: Request) {
     };
 
     const access = await authorizeMailbox({ owner: body.owner, domain: body.domain, account: body.account, extId: body.extId });
-    const to = (body.to || "").trim();
-    const cc = (body.cc || "").trim();
-    const subject = (body.subject || "").trim() || "(Sem assunto)";
+    const stripCrlf = (s: string) => s.replace(/[\r\n\0]+/g, " ").trim();
+    const to = stripCrlf(body.to || "");
+    const cc = stripCrlf(body.cc || "");
+    const subject = stripCrlf(body.subject || "") || "(Sem assunto)";
+    const inReplyTo = stripCrlf(body.inReplyTo || "");
     const text = String(body.text || "");
 
     if (!to || !to.includes("@")) {
@@ -34,7 +36,7 @@ export async function POST(req: Request) {
       host: access.smtpHost,
       port: access.smtpPort,
       secure: access.smtpSecure,
-      tls: { rejectUnauthorized: false },
+      tls: { rejectUnauthorized: access.isExternal },
       auth: { user: access.masterLogin, pass: access.masterSecret },
       connectionTimeout: 12000,
       greetingTimeout: 12000,
@@ -52,8 +54,8 @@ export async function POST(req: Request) {
       cc: cc || undefined,
       subject,
       text,
-      inReplyTo: body.inReplyTo || undefined,
-      references: body.inReplyTo || undefined,
+      inReplyTo: inReplyTo || undefined,
+      references: inReplyTo || undefined,
     };
 
     const info = await transporter.sendMail(mailOpts);
