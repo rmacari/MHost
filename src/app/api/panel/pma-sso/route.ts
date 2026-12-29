@@ -10,7 +10,8 @@ import { safeToken } from "@/lib/panel/local-hestia";
 import { canAccessOwner } from "@/lib/rbac";
 
 const execFileAsync = promisify(execFile);
-const SSO_DIR = "/run/mhost-sso/pma";
+const SSO_BASE = "/var/lib/hestiamail/mhost-sso";
+const SSO_DIR = `${SSO_BASE}/pma`;
 
 export async function GET(req: Request) {
   const ctx = await getSessionContext();
@@ -49,8 +50,8 @@ export async function GET(req: Request) {
     await execFileAsync("mysql", ["-u", "root", "-e", sql], { timeout: 10000 });
 
     fs.mkdirSync(SSO_DIR, { recursive: true, mode: 0o770 });
-    await execFileAsync("chgrp", ["hestiamail", "/run/mhost-sso", SSO_DIR]).catch(() => {});
-    fs.chmodSync("/run/mhost-sso", 0o770);
+    await execFileAsync("chgrp", ["hestiamail", SSO_BASE, SSO_DIR]).catch(() => {});
+    fs.chmodSync(SSO_BASE, 0o770);
     fs.chmodSync(SSO_DIR, 0o770);
 
     const token = randomBytes(32).toString("hex");

@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo ">>> [MHost SSO] Configurando diretórios efêmeros (/run/mhost-sso)..."
-cat << 'EOF' > /etc/tmpfiles.d/mhost-sso.conf
-d /run/mhost-sso 0770 root hestiamail -
-d /run/mhost-sso/pma 0770 root hestiamail -
-d /run/mhost-sso/rc 0770 root hestiamail -
-EOF
-systemd-tmpfiles --create /etc/tmpfiles.d/mhost-sso.conf || true
-mkdir -p /run/mhost-sso/pma /run/mhost-sso/rc
-chgrp -R hestiamail /run/mhost-sso
-chmod 0770 /run/mhost-sso /run/mhost-sso/pma /run/mhost-sso/rc
+echo ">>> [MHost SSO] Configurando diretórios de tokens SSO (/var/lib/hestiamail/mhost-sso)..."
+rm -rf /run/mhost-sso /etc/tmpfiles.d/mhost-sso.conf
+mkdir -p /var/lib/hestiamail/mhost-sso/pma /var/lib/hestiamail/mhost-sso/rc
+chown -R root:hestiamail /var/lib/hestiamail/mhost-sso
+chmod 0770 /var/lib/hestiamail/mhost-sso /var/lib/hestiamail/mhost-sso/pma /var/lib/hestiamail/mhost-sso/rc
 
 echo ">>> [MHost SSO] Corrigindo PATH_INFO do Roundcube (/webmail/static.php/...) no Nginx..."
 patch_nginx_webmail() {
@@ -74,7 +69,7 @@ if (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/', $token)) {
     exit;
 }
 
-$file = '/run/mhost-sso/pma/' . $token . '.json';
+$file = '/var/lib/hestiamail/mhost-sso/pma/' . $token . '.json';
 if (!is_file($file)) {
     http_response_code(410);
     echo 'Sessão SSO expirada ou já utilizada. Clique novamente em "Abrir phpMyAdmin" no MHost.';
@@ -177,7 +172,7 @@ class mhost_sso extends rcube_plugin
             return $args;
         }
 
-        $file = '/run/mhost-sso/rc/' . $token . '.json';
+        $file = '/var/lib/hestiamail/mhost-sso/rc/' . $token . '.json';
         if (!is_file($file)) {
             return $args;
         }

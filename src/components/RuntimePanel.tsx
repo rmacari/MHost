@@ -2,6 +2,7 @@
 
 import { Box, Download, Play, RotateCw, Square, Terminal, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { InlineNotice } from "./InlineNotice";
 
 import type { PanelRole } from "@/lib/auth";
 
@@ -77,14 +78,14 @@ export function RuntimePanel({ mode, defaultCwd, effectiveRole = "admin" }: Prop
             Este módulo global ainda não foi habilitado pelo administrador do servidor. Solicite a ativação ao suporte para criar apps {mode === "pm2" ? "Node.js/PM2" : "Docker"}.
           </div>
         )}
-        {msg && <p className="text-xs font-mono text-slate-600">{msg}</p>}
+        <InlineNotice message={msg} onClose={() => setMsg(null)} mono />
       </div>
     );
   }
 
   return (
     <div className="space-y-5">
-      {msg && <div className="rounded-xl bg-slate-100 px-4 py-2.5 text-xs font-mono text-slate-700">{msg}</div>}
+      <InlineNotice message={msg} onClose={() => setMsg(null)} mono />
 
       <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-3">
         <div className="font-semibold text-sm text-slate-900">

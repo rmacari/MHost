@@ -2,6 +2,7 @@
 
 import { Cloud, ExternalLink, Flame, Pencil, Plus, RefreshCw, Server, ShieldAlert, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { InlineNotice } from "./InlineNotice";
 
 interface CfRecord {
   id: string;
@@ -81,7 +82,7 @@ export function CloudflarePanel({ domain, owner }: { domain: string; owner: stri
             Criar token na Cloudflare <ExternalLink className="h-3 w-3" />
           </a>
         </div>
-        {msg && <p className="text-xs text-slate-600">{msg}</p>}
+        <InlineNotice message={msg} onClose={() => setMsg(null)} />
       </div>
     );
   }
@@ -112,7 +113,7 @@ export function CloudflarePanel({ domain, owner }: { domain: string; owner: stri
         </div>
       </div>
 
-      {msg && <div className="rounded-xl bg-slate-100 px-4 py-2.5 text-xs text-slate-700">{msg}</div>}
+      <InlineNotice message={msg} onClose={() => setMsg(null)} />
 
       <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-4">
         <div className="flex items-center justify-between">

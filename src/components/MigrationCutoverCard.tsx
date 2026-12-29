@@ -3,6 +3,7 @@
 import { Cloud, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { CloudflareAccountCard } from "./CloudflareAccountCard";
+import { InlineNotice } from "./InlineNotice";
 
 interface CfZone {
   id: string;
@@ -118,7 +119,7 @@ export function MigrationCutoverCard({ migratedDomains }: { migratedDomains: str
             </div>
           </div>
 
-          {msg && <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700">{msg}</div>}
+          <InlineNotice message={msg} onClose={() => setMsg(null)} />
           {results.length > 0 && (
             <div className="space-y-1 text-xs font-mono">
               {results.map((r) => (

@@ -4,6 +4,7 @@ import { Clock, Database, Download, ExternalLink, HardDrive, KeyRound, Mail, Plu
 import { useCallback, useEffect, useState } from "react";
 import type { HostingOverview } from "@/lib/panel/types";
 import { useDialog } from "./DialogProvider";
+import { InlineNotice } from "./InlineNotice";
 
 function fmtMailQuota(q?: string) {
   if (!q || q === "unlimited") return "Ilimitada";
@@ -98,7 +99,7 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
         <button type="submit" disabled={busy} className="inline-flex items-center justify-center gap-1 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 font-medium disabled:opacity-50"><Plus className="h-3.5 w-3.5" />Criar caixa</button>
       </form>
 
-      {msg && <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700">{msg}</div>}
+      <InlineNotice message={msg} onClose={() => setMsg(null)} />
 
       <div className="divide-y divide-slate-100 text-xs">
         {list.length === 0 ? <p className="text-slate-400 py-4">Nenhuma caixa de e-mail criada neste domínio.</p> : list.map((m) => {
@@ -238,7 +239,7 @@ export function DatabasesManagerPanel({ owner, hostname, databases, onCreateDb, 
         <button type="submit" disabled={busy} className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-900 text-white px-4 py-2 font-medium disabled:opacity-50"><Plus className="h-3.5 w-3.5" />Criar banco</button>
       </form>
 
-      {msg && <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700">{msg}</div>}
+      <InlineNotice message={msg} onClose={() => setMsg(null)} />
 
       <div className="divide-y divide-slate-100 text-xs">
         {list.length === 0 ? <p className="text-slate-400 py-4">Nenhum banco de dados nesta conta.</p> : list.map((db) => (
@@ -302,7 +303,7 @@ export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: s
           <input value={ftpPath} onChange={(e) => setFtpPath(e.target.value)} placeholder="subpasta (opcional)" className="rounded-xl border border-slate-200 px-3 py-2 font-mono" />
           <button type="button" disabled={busy || !ftpUser.trim() || !password} onClick={() => { run({ action: "ftp-add", ftpUser: ftpUser.trim(), password, ftpPath }); setFtpUser(""); setPassword(""); setFtpPath(""); }} className="inline-flex items-center justify-center gap-1 rounded-xl bg-teal-600 text-white px-3 py-2 font-medium disabled:opacity-50"><Plus className="h-3.5 w-3.5" />Criar FTP</button>
         </div>
-        {msg && <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700">{msg}</div>}
+        <InlineNotice message={msg} onClose={() => setMsg(null)} />
         <div className="divide-y divide-slate-100 text-xs font-mono">
           {accounts.length === 0 ? <p className="text-slate-400 font-sans py-3">Nenhuma conta FTP adicional criada.</p> : accounts.map((a) => (
             <div key={a.user} className="py-2 flex items-center justify-between gap-2">
@@ -366,7 +367,7 @@ export function CronPanel({ owner }: { owner: string }) {
         <input value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="php /home/.../artisan schedule:run" className="md:col-span-3 rounded-xl border border-slate-200 px-3 py-2 font-mono" />
         <button type="button" disabled={busy || !cmd.trim()} onClick={() => { run({ action: "cron-add", schedule, cmd }); setCmd(""); }} className="inline-flex items-center justify-center gap-1 rounded-xl bg-teal-600 text-white px-3 py-2 font-medium disabled:opacity-50"><Plus className="h-3.5 w-3.5" />Agendar</button>
       </div>
-      {msg && <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700">{msg}</div>}
+      <InlineNotice message={msg} onClose={() => setMsg(null)} />
       <div className="divide-y divide-slate-100 text-xs font-mono">
         {jobs.length === 0 ? <p className="text-slate-400 font-sans py-3">Nenhuma tarefa agendada para esta conta.</p> : jobs.map((j) => (
           <div key={j.id} className="py-2 flex items-center justify-between gap-2">
@@ -412,7 +413,7 @@ export function BackupsPanel({ owner }: { owner: string }) {
           <Plus className="h-3.5 w-3.5" />{busy ? "Processando..." : "Gerar Backup Agora"}
         </button>
       </div>
-      {msg && <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700">{msg}</div>}
+      <InlineNotice message={msg} onClose={() => setMsg(null)} />
       <div className="divide-y divide-slate-100 text-xs font-mono">
         {backups.length === 0 ? <p className="text-slate-400 font-sans py-4">Nenhum backup encontrado. Clique em "Gerar Backup Agora".</p> : backups.map((b) => (
           <div key={b.name} className="py-2.5 flex flex-wrap items-center justify-between gap-2">

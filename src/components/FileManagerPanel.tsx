@@ -3,6 +3,7 @@
 import { ArrowUp, FileCode, FilePlus, Folder, FolderPlus, PackageOpen, Save, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useDialog } from "./DialogProvider";
+import { InlineNotice } from "./InlineNotice";
 
 interface FileEntry {
   name: string;
@@ -144,7 +145,7 @@ export function FileManagerPanel({ owner, domain }: { owner: string; domain: str
         </div>
       </div>
 
-      {msg && <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-xs text-slate-700">{msg}</div>}
+      <InlineNotice message={msg} onClose={() => setMsg(null)} />
 
       {editingPath && (
         <div className="rounded-xl border border-teal-500/40 bg-slate-50 p-4 space-y-2.5">

@@ -2,6 +2,7 @@
 
 import { Download, Play, Save, Terminal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { InlineNotice } from "./InlineNotice";
 
 export function LaravelPanel({ owner, domain }: { owner: string; domain: string }) {
   const [detected, setDetected] = useState(false);
@@ -44,7 +45,7 @@ export function LaravelPanel({ owner, domain }: { owner: string; domain: string 
 
   return (
     <div className="space-y-5">
-      {msg && <div className="rounded-xl bg-slate-100 border border-slate-200 px-4 py-2.5 text-xs font-mono text-slate-700 whitespace-pre-wrap">{msg}</div>}
+      <InlineNotice message={msg} onClose={() => setMsg(null)} mono />
 
       {!detected ? (
         <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-3">

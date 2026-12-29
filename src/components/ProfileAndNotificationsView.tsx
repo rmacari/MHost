@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
 import type { HostingOverview } from "@/lib/panel/types";
 import { useDialog } from "./DialogProvider";
+import { InlineNotice } from "./InlineNotice";
 
 interface SubAdmin {
   username: string;
@@ -205,7 +206,7 @@ export function ProfileAndNotificationsView({
 
   return (
     <div className="space-y-5">
-      {msg && <div className="rounded-2xl bg-slate-100 border border-slate-200 px-4 py-3 text-xs text-slate-800">{msg}</div>}
+      <InlineNotice message={msg} onClose={() => setMsg(null)} className="rounded-2xl bg-slate-100 px-4 py-3 text-slate-800" />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Perfil & Sub-Admins */}

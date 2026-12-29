@@ -2,6 +2,7 @@
 
 import { Cloud, ExternalLink, RefreshCw, Unlink } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { InlineNotice } from "./InlineNotice";
 
 interface CfAccountState {
   connected: boolean;
@@ -115,7 +116,7 @@ export function CloudflareAccountCard({ onChanged }: { onChanged?: () => void })
           </div>
         </div>
       )}
-      {msg && <div className="text-xs text-slate-600">{msg}</div>}
+      <InlineNotice message={msg} onClose={() => setMsg(null)} />
     </div>
   );
 }
