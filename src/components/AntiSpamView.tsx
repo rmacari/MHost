@@ -3,6 +3,7 @@
 import { Ban, CheckCircle2, FileCode2, Pencil, Plus, RefreshCw, Save, ShieldCheck, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import type { HostingOverview } from "@/lib/panel/types";
+import { AntiSpamScannerCard } from "./AntiSpamScannerCard";
 import { useDialog } from "./DialogProvider";
 
 interface Props {
@@ -279,6 +280,8 @@ export function AntiSpamView({ data, onAction, onReload, busy }: Props) {
           </div>
         )}
       </div>
+
+      <AntiSpamScannerCard defaultThreshold={data.antispamConfig.addHeader} onReload={onReload} />
 
       {editingFile && (
         <div
