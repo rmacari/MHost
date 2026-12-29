@@ -177,7 +177,7 @@ export function MailReaderPane({
 
       {/* Message card */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 lg:p-6">
-        <div className="max-w-4xl mx-auto w-full min-w-0 rounded-2xl bg-white border border-slate-200/80 shadow-xs p-5 lg:p-6 space-y-4">
+        <div className="max-w-5xl mx-auto w-full min-w-0 rounded-2xl bg-white border border-slate-200/80 shadow-xs p-5 lg:p-6 space-y-4">
           <h2 className="text-lg font-bold text-slate-900 leading-snug break-words">{message.subject}</h2>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">

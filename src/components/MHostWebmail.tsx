@@ -5,9 +5,14 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Columns2,
   FileText,
   Folder,
   Inbox,
+  Maximize2,
+  Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenSquare,
   RefreshCw,
   Search,
@@ -114,6 +119,12 @@ export function MHostWebmail() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragUid, setDragUid] = useState<number | null>(null);
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
+  const [foldersWidth, setFoldersWidth] = useState(220);
+  const [listWidth, setListWidth] = useState(340);
+  const [hideFolders, setHideFolders] = useState(false);
+  const [hideList, setHideList] = useState(false);
+  const [resizing, setResizing] = useState<"folders" | "list" | null>(null);
+  const [layoutReady, setLayoutReady] = useState(false);
   const [composeState, setComposeState] = useState<{
     open: boolean;
     to?: string;
@@ -171,6 +182,60 @@ export function MHostWebmail() {
       .then((j) => { if (j?.settings) setPrefs(j.settings); })
       .catch(() => {});
   }, [owner, domain, account, baseQs]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("mhost_mail_layout_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { fw?: number; lw?: number; hf?: boolean; hl?: boolean };
+        if (typeof parsed.fw === "number") setFoldersWidth(Math.min(340, Math.max(170, parsed.fw)));
+        if (typeof parsed.lw === "number") setListWidth(Math.min(560, Math.max(260, parsed.lw)));
+        if (typeof parsed.hf === "boolean") setHideFolders(parsed.hf);
+        if (typeof parsed.hl === "boolean") setHideList(parsed.hl);
+      }
+    } catch {
+      // ignore storage errors
+    } finally {
+      setLayoutReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!layoutReady) return;
+    try {
+      localStorage.setItem(
+        "mhost_mail_layout_v1",
+        JSON.stringify({ fw: foldersWidth, lw: listWidth, hf: hideFolders, hl: hideList })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [layoutReady, foldersWidth, listWidth, hideFolders, hideList]);
+
+  function startResize(which: "folders" | "list", e: React.MouseEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = which === "folders" ? foldersWidth : listWidth;
+    setResizing(which);
+    document.body.style.cursor = "col-resize";
+
+    const onMove = (ev: MouseEvent) => {
+      const delta = ev.clientX - startX;
+      if (which === "folders") {
+        setFoldersWidth(Math.min(340, Math.max(170, startW + delta)));
+      } else {
+        setListWidth(Math.min(560, Math.max(260, startW + delta)));
+      }
+    };
+    const onUp = () => {
+      setResizing(null);
+      document.body.style.cursor = "";
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
 
   useEffect(() => {
     if (!notice) return;
@@ -441,7 +506,52 @@ export function MHostWebmail() {
           )}
         </form>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="hidden lg:flex items-center gap-1 mr-1">
+            <button
+              type="button"
+              onClick={() => setHideFolders((v) => !v)}
+              title={hideFolders ? "Mostrar coluna de Pastas" : "Ocultar coluna de Pastas"}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+                hideFolders
+                  ? "border-teal-500/60 bg-teal-50 text-teal-700"
+                  : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+              }`}
+            >
+              {hideFolders ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
+              <span className="hidden xl:inline">Pastas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHideList((v) => !v)}
+              title={hideList ? "Mostrar lista de E-mails" : "Ocultar lista de E-mails"}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+                hideList
+                  ? "border-teal-500/60 bg-teal-50 text-teal-700"
+                  : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+              }`}
+            >
+              <Columns2 className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Lista</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const focus = !(hideFolders && hideList);
+                setHideFolders(focus);
+                setHideList(focus);
+              }}
+              title={hideFolders && hideList ? "Sair do Modo Leitura" : "Modo Leitura (ocultar pastas e lista)"}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+                hideFolders && hideList
+                  ? "border-teal-500/60 bg-teal-50 text-teal-700"
+                  : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+              }`}
+            >
+              {hideFolders && hideList ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              <span className="hidden 2xl:inline">Leitura</span>
+            </button>
+          </div>
           <ThemeToggle />
           <button
             type="button"
@@ -469,10 +579,15 @@ export function MHostWebmail() {
         </div>
       </header>
 
-      {/* 3-Column Shell */}
-      <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-[220px_340px_minmax(0,1fr)]">
+      {/* 3-Column Shell (Resizable & Collapsible) */}
+      <div className="flex-1 min-h-0 overflow-hidden flex">
         {/* Col 1: Pastas */}
-        <aside className="hidden lg:flex flex-col bg-white border-r border-slate-200/80 p-3 gap-3 overflow-y-auto">
+        {!hideFolders && (
+          <>
+            <aside
+              style={{ width: foldersWidth }}
+              className="hidden lg:flex flex-col shrink-0 bg-white p-3 gap-3 overflow-y-auto"
+            >
           <button
             type="button"
             onClick={() => setComposeState({ open: true, body: sigBlock })}
@@ -526,10 +641,27 @@ export function MHostWebmail() {
               Cota: {quota.quota === "unlimited" ? "Ilimitada" : `${quota.quota} MB`}
             </div>
           </div>
-        </aside>
+            </aside>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              title="Arraste para redimensionar Pastas (duplo clique restaura)"
+              onMouseDown={(e) => startResize("folders", e)}
+              onDoubleClick={() => setFoldersWidth(220)}
+              className={`hidden lg:block w-1.5 shrink-0 cursor-col-resize transition ${
+                resizing === "folders" ? "bg-teal-500" : "bg-slate-200/80 hover:bg-teal-500/80"
+              }`}
+            />
+          </>
+        )}
 
         {/* Col 2: Lista de E-mails */}
-        <section className="flex flex-col min-h-0 bg-white border-r border-slate-200/80">
+        {!hideList && (
+          <>
+            <section
+              style={{ width: listWidth }}
+              className="flex flex-col min-h-0 shrink-0 w-full lg:w-auto bg-white"
+            >
           <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 text-xs">
             <span className="font-bold text-slate-900 truncate">
               {currentFolderObj ? folderLabel(currentFolderObj) : activeFolder} ({totalMsgs})
@@ -591,9 +723,22 @@ export function MHostWebmail() {
               })
             )}
           </div>
-        </section>
+            </section>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              title="Arraste para redimensionar Lista (duplo clique restaura)"
+              onMouseDown={(e) => startResize("list", e)}
+              onDoubleClick={() => setListWidth(340)}
+              className={`hidden lg:block w-1.5 shrink-0 cursor-col-resize transition ${
+                resizing === "list" ? "bg-teal-500" : "bg-slate-200/80 hover:bg-teal-500/80"
+              }`}
+            />
+          </>
+        )}
 
         {/* Col 3: Leitor */}
+        <div className={`flex-1 min-w-0 min-h-0 flex flex-col ${resizing ? "pointer-events-none select-none" : ""}`}>
         <MailReaderPane
           owner={owner}
           domain={domain}
@@ -628,6 +773,7 @@ export function MHostWebmail() {
             })
           }
         />
+        </div>
       </div>
 
       {composeState.open && (

@@ -80,7 +80,7 @@ export function MailSettingsModal({ email, initial, busy, onSave, onRunCleanup, 
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-xl rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        className="w-full max-w-xl rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col h-[680px] max-h-[88vh]"
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
@@ -255,8 +255,8 @@ export function MailSettingsModal({ email, initial, busy, onSave, onRunCleanup, 
               </div>
             </>
           ) : (
-            <div className="space-y-3">
-              <p className="text-[11px] text-slate-500">
+            <div className="h-full flex flex-col gap-3">
+              <p className="text-[11px] text-slate-500 shrink-0">
                 E-mails destes remetentes (ou domínios inteiros com <code className="font-mono">@dominio.com</code>) exibem imagens externas automaticamente.
               </p>
 
@@ -301,7 +301,7 @@ export function MailSettingsModal({ email, initial, busy, onSave, onRunCleanup, 
               )}
 
               {/* Clean alphabetical vertical list */}
-              <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 max-h-64 overflow-y-auto">
+              <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 flex-1 min-h-0 overflow-y-auto">
                 {filteredSenders.length === 0 ? (
                   <div className="p-6 text-center text-slate-400 text-xs">
                     {trustedImageSenders.length === 0
