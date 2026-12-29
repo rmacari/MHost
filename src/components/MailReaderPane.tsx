@@ -12,6 +12,7 @@ import {
   Paperclip,
   Reply,
   ShieldAlert,
+  Star,
   Trash2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -39,6 +40,8 @@ interface Props {
   folder: string;
   isSpamFolder: boolean;
   canGlobalBlock: boolean;
+  isStarred: boolean;
+  isVipSender: boolean;
   blockExternalImages: boolean;
   readReceiptPolicy: ReadReceiptPolicy;
   trustedImageSenders: string[];
@@ -46,6 +49,8 @@ interface Props {
   loading: boolean;
   busy: boolean;
   onAction: (action: string, extra?: { blockTarget?: string }) => Promise<void>;
+  onToggleStar: () => Promise<void>;
+  onToggleVip: (sender: string) => Promise<void>;
   onTrustSender: (sender: string) => Promise<void>;
   onSendReadReceipt: (msg: FullMailMessage) => Promise<void>;
   onCreateRule: (sender: string) => void;
@@ -88,6 +93,8 @@ export function MailReaderPane({
   folder,
   isSpamFolder,
   canGlobalBlock,
+  isStarred,
+  isVipSender,
   blockExternalImages,
   readReceiptPolicy,
   trustedImageSenders,
@@ -95,6 +102,8 @@ export function MailReaderPane({
   loading,
   busy,
   onAction,
+  onToggleStar,
+  onToggleVip,
   onTrustSender,
   onSendReadReceipt,
   onCreateRule,
@@ -307,6 +316,19 @@ export function MailReaderPane({
             {translation ? translation.subject : message.subject}
           </h2>
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onToggleStar}
+              title={isStarred ? "Remover mensagem dos favoritos" : "Adicionar mensagem aos favoritos"}
+              className={`inline-flex items-center justify-center rounded-lg border px-2 py-1 cursor-pointer transition disabled:opacity-50 ${
+                isStarred
+                  ? "border-amber-300 bg-amber-50 text-amber-500"
+                  : "border-slate-200 bg-white text-slate-400 hover:text-amber-500 hover:bg-amber-50/60"
+              }`}
+            >
+              <Star className={`h-3.5 w-3.5 ${isStarred ? "fill-amber-400 text-amber-400" : ""}`} />
+            </button>
             {message.attachments.length > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200/80 px-2 py-0.5 text-[11px] font-semibold text-teal-700">
                 <Paperclip className="h-3 w-3" />{message.attachments.length}
@@ -322,10 +344,30 @@ export function MailReaderPane({
           <div className="h-8 w-8 rounded-lg bg-teal-50 border border-teal-200/80 text-teal-700 font-bold text-[11px] flex items-center justify-center shrink-0">
             {initials(message.fromName)}
           </div>
-          <div className="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-2">
+          <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-xs font-bold text-slate-900 truncate" title={message.fromName}>
               {message.fromName}
             </span>
+            {senderEmail.includes("@") && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onToggleVip(senderEmail)}
+                title={
+                  isVipSender
+                    ? "Remetente VIP ativo (clique para remover regra automática)"
+                    : "Marcar remetente como VIP (favoritar todos os futuros e-mails automaticamente)"
+                }
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold cursor-pointer transition shrink-0 disabled:opacity-50 ${
+                  isVipSender
+                    ? "border-amber-300 bg-amber-50 text-amber-800"
+                    : "border-slate-200 bg-slate-50 text-slate-500 hover:border-amber-300 hover:text-amber-700"
+                }`}
+              >
+                <Star className={`h-2.5 w-2.5 ${isVipSender ? "fill-amber-400 text-amber-400" : ""}`} />
+                VIP
+              </button>
+            )}
             <span
               className="text-[11px] font-mono text-slate-500 truncate"
               title={`${message.fromAddress} → ${message.to.join(", ") || `${account}@${domain}`}`}

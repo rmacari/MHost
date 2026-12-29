@@ -298,6 +298,58 @@ export function MHostWebmail() {
     }
   }
 
+  async function toggleVipSender(senderRaw: string) {
+    const sender = senderRaw.trim().toLowerCase();
+    if (!sender.includes("@")) return;
+    const currentRules = prefs.filterRules || [];
+    const exists = currentRules.some(
+      (r) => r.enabled && r.field === "from" && r.action === "star" && r.pattern.toLowerCase() === sender
+    );
+    const nextRules = exists
+      ? currentRules.filter(
+          (r) => !(r.field === "from" && r.action === "star" && r.pattern.toLowerCase() === sender)
+        )
+      : [
+          {
+            id: `vip-${Date.now()}`,
+            field: "from" as const,
+            pattern: sender,
+            action: "star" as const,
+            enabled: true,
+          },
+          ...currentRules,
+        ];
+
+    setBusy(true);
+    try {
+      const res = await fetch("/api/mail/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ owner, domain, account, ...prefs, filterRules: nextRules }),
+      });
+      const j = await res.json();
+      if (j.ok) {
+        setPrefs(j.settings || { ...prefs, filterRules: nextRules });
+        setNotice(
+          exists
+            ? `${sender} removido dos remetentes VIP.`
+            : `${sender} marcado como VIP (futuros e-mails serão favoritados automaticamente)!`
+        );
+        if (!exists && selectedUid) {
+          const cur = messages.find((m) => m.uid === selectedUid);
+          if (cur && !cur.flagged) {
+            setMessages((prev) => prev.map((item) => (item.uid === selectedUid ? { ...item, flagged: true } : item)));
+            await runMailAction(selectedUid, "star");
+          }
+        }
+      } else {
+        setNotice(j.error || "Erro ao atualizar remetente VIP.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const handleSendReadReceipt = useCallback(
     async (msg: FullMailMessage) => {
       if (!msg.readReceiptTo) return;
@@ -801,14 +853,16 @@ export function MHostWebmail() {
                         <span
                           role="button"
                           tabIndex={-1}
+                          draggable={false}
                           title={m.flagged ? "Remover dos favoritos" : "Adicionar aos favoritos"}
+                          onMouseDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
                             const nextFlag = !m.flagged;
                             setMessages((prev) => prev.map((item) => (item.uid === m.uid ? { ...item, flagged: nextFlag } : item)));
                             void runMailAction(m.uid, nextFlag ? "star" : "unstar");
                           }}
-                          className="p-0.5 rounded hover:bg-amber-500/15"
+                          className="p-0.5 rounded cursor-pointer hover:bg-amber-500/15"
                         >
                           <Star className={`h-3.5 w-3.5 ${m.flagged ? "text-amber-400 fill-amber-400" : "text-slate-300 hover:text-amber-400"}`} />
                         </span>
@@ -846,6 +900,17 @@ export function MHostWebmail() {
           folder={activeFolder}
           isSpamFolder={isSpamFolder}
           canGlobalBlock={canGlobalBlock}
+          isStarred={Boolean(messages.find((m) => m.uid === activeMessage?.uid)?.flagged)}
+          isVipSender={Boolean(
+            activeMessage?.fromAddress &&
+              (prefs.filterRules || []).some(
+                (r) =>
+                  r.enabled &&
+                  r.field === "from" &&
+                  r.action === "star" &&
+                  r.pattern.toLowerCase() === activeMessage.fromAddress.trim().toLowerCase()
+              )
+          )}
           blockExternalImages={prefs.blockExternalImages}
           readReceiptPolicy={prefs.readReceiptPolicy}
           trustedImageSenders={prefs.trustedImageSenders}
@@ -853,6 +918,14 @@ export function MHostWebmail() {
           loading={loadingMsg}
           busy={busy}
           onAction={handleAction}
+          onToggleStar={async () => {
+            if (!selectedUid) return;
+            const cur = messages.find((m) => m.uid === selectedUid);
+            const nextFlag = !(cur?.flagged ?? false);
+            setMessages((prev) => prev.map((item) => (item.uid === selectedUid ? { ...item, flagged: nextFlag } : item)));
+            await runMailAction(selectedUid, nextFlag ? "star" : "unstar");
+          }}
+          onToggleVip={toggleVipSender}
           onTrustSender={trustImageSender}
           onSendReadReceipt={handleSendReadReceipt}
           onCreateRule={(sender) => {
