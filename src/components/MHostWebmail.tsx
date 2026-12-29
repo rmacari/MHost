@@ -506,7 +506,7 @@ export function MHostWebmail() {
   async function runMailAction(
     uid: number,
     action: string,
-    extra?: { blockTarget?: string; targetFolder?: string; purge?: boolean },
+    extra?: { blockTarget?: string; allowTarget?: string; targetFolder?: string; purge?: boolean },
     msgExtId?: string
   ) {
     const targetExt = msgExtId !== undefined ? msgExtId : effectiveExtId;
@@ -531,6 +531,9 @@ export function MHostWebmail() {
       const j = await res.json();
       setNotice(j.message || j.error || "Concluído.");
       if (j.ok) {
+        if (action === "learn-ham") {
+          return;
+        }
         if (action === "mark-read" || action === "mark-unread") {
           const nextSeen = action === "mark-read";
           setMessages((prev) =>

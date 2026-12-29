@@ -204,7 +204,7 @@ export async function POST(req: Request) {
       days?: number;
       minScore?: number;
       query?: string;
-      mode?: "learn-block-delete" | "learn-move-spam" | "delete";
+      mode?: "learn-block-delete" | "learn-move-spam" | "delete" | "learn-ham";
       blockScope?: "email" | "domain";
       items?: Array<{ owner: string; domain: string; account: string; email: string; subdir: "new" | "cur"; fileName: string; from: string }>;
     };
@@ -308,6 +308,14 @@ export async function POST(req: Request) {
           const { filePath, mailDir } = resolveMessageFile(it.owner, it.domain, it.account, it.subdir, it.fileName);
           if (!fs.existsSync(filePath)) continue;
 
+          if (mode === "learn-ham") {
+            const buf = fs.readFileSync(filePath);
+            const r = await learnRspamd("learn_ham", buf);
+            if (r.ok) learned++;
+            processed++;
+            continue;
+          }
+
           if (mode === "learn-block-delete" || mode === "learn-move-spam") {
             const buf = fs.readFileSync(filePath);
             const r = await learnRspamd("learn_spam", buf);
@@ -364,11 +372,13 @@ export async function POST(req: Request) {
         learned,
         blockedCount,
         message:
-          mode === "learn-block-delete"
-            ? `${processed} mensagem(ns) apagada(s), ${learned} aprendida(s) pelo Rspamd e ${blockedCount} novo(s) bloqueio(s) global(is)!`
-            : mode === "learn-move-spam"
-              ? `${processed} mensagem(ns) movida(s) para Spam e ${learned} aprendida(s) pelo Rspamd!`
-              : `${processed} mensagem(ns) apagada(s) definitivamente!`,
+          mode === "learn-ham"
+            ? `${learned} de ${processed} mensagem(ns) aprendida(s) como legítimas (BAYES_HAM) sem mover nem apagar!`
+            : mode === "learn-block-delete"
+              ? `${processed} mensagem(ns) apagada(s), ${learned} aprendida(s) pelo Rspamd e ${blockedCount} novo(s) bloqueio(s) global(is)!`
+              : mode === "learn-move-spam"
+                ? `${processed} mensagem(ns) movida(s) para Spam e ${learned} aprendida(s) pelo Rspamd!`
+                : `${processed} mensagem(ns) apagada(s) definitivamente!`,
       });
     }
 

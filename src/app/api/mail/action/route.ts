@@ -8,9 +8,9 @@ import { safeToken } from "@/lib/panel/local-hestia";
 
 const execFileAsync = promisify(execFile);
 
-async function addGlobalBlacklist(targetRaw: string): Promise<string> {
+async function addGlobalRule(targetRaw: string, type: "block" | "allow"): Promise<string> {
   const target = safeToken(targetRaw.trim().toLowerCase(), "Alvo");
-  const listFile = "/etc/rspamd/local.d/mhost_blacklist.map";
+  const listFile = type === "allow" ? "/etc/rspamd/local.d/mhost_whitelist.map" : "/etc/rspamd/local.d/mhost_blacklist.map";
   const rulesFile = "/etc/rspamd/local.d/mhost-rules.json";
 
   fs.mkdirSync("/etc/rspamd/local.d", { recursive: true });
@@ -21,9 +21,9 @@ async function addGlobalBlacklist(targetRaw: string): Promise<string> {
   const rules: Array<{ type: string; target: string; createdAt: string }> = fs.existsSync(rulesFile)
     ? JSON.parse(fs.readFileSync(rulesFile, "utf8") || "[]")
     : [];
-  if (!rules.some((r) => r.type === "block" && r.target === target)) {
-    rules.unshift({ type: "block", target, createdAt: new Date().toISOString() });
-    fs.writeFileSync(rulesFile, JSON.stringify(rules.slice(0, 200), null, 2), "utf8");
+  if (!rules.some((r) => r.type === type && r.target === target)) {
+    rules.unshift({ type, target, createdAt: new Date().toISOString() });
+    fs.writeFileSync(rulesFile, JSON.stringify(rules.slice(0, 300), null, 2), "utf8");
   }
   await execFileAsync("systemctl", ["reload", "rspamd"], { timeout: 10000 }).catch(() => {});
   return target;
@@ -38,9 +38,10 @@ export async function POST(req: Request) {
       extId?: string;
       folder: string;
       uid: number;
-      action: "mark-read" | "mark-unread" | "star" | "unstar" | "archive" | "delete" | "mark-spam" | "mark-ham" | "move";
+      action: "mark-read" | "mark-unread" | "star" | "unstar" | "archive" | "delete" | "mark-spam" | "mark-ham" | "learn-ham" | "move";
       targetFolder?: string;
       blockTarget?: string;
+      allowTarget?: string;
       purge?: boolean;
     };
 
@@ -109,7 +110,7 @@ export async function POST(req: Request) {
             let blockNote = "";
             const willBlock = Boolean(body.blockTarget?.trim() && canGlobalBlock);
             if (willBlock && body.blockTarget) {
-              const blocked = await addGlobalBlacklist(body.blockTarget);
+              const blocked = await addGlobalRule(body.blockTarget, "block");
               blockNote = ` + "${blocked}" bloqueado no global`;
             }
 
@@ -126,6 +127,27 @@ export async function POST(req: Request) {
                 ? `Marcado como Spam/Scam e aprendido pelo Rspamd${blockNote}!`
                 : `Movido para Spam${blockNote} (Rspamd: ${learned.detail}).`;
             }
+          }
+        } else if (body.action === "learn-ham") {
+          if (access.isExternal) {
+            message = "Treinamento de e-mail legítimo disponível apenas para contas locais.";
+          } else {
+            const dl = await client.download(String(uid), undefined, { uid: true });
+            const chunks: Buffer[] = [];
+            if (dl.content) {
+              for await (const c of dl.content) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+            }
+            const rawBuf = Buffer.concat(chunks);
+            const learned = await learnRspamd("learn_ham", rawBuf);
+            const canGlobalAllow = access.ctx.effectiveRole === "admin" || access.ctx.actorRole === "admin";
+            let allowNote = "";
+            if (body.allowTarget?.trim() && canGlobalAllow) {
+              const allowed = await addGlobalRule(body.allowTarget, "allow");
+              allowNote = ` + "${allowed}" liberado na Whitelist`;
+            }
+            message = learned.ok
+              ? `Marcado como legítimo e aprendido pelo servidor${allowNote}!`
+              : `Ação concluída${allowNote} (${learned.detail}).`;
           }
         } else if (body.action === "mark-ham") {
           if (access.isExternal) {

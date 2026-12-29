@@ -1,6 +1,6 @@
 "use client";
 
-import { Inbox, Loader2, Search, ShieldAlert, Trash2 } from "lucide-react";
+import { CheckCircle2, Inbox, Loader2, Search, ShieldAlert, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useDialog } from "./DialogProvider";
 
@@ -85,22 +85,26 @@ export function AntiSpamScannerCard({ defaultThreshold, onReload }: Props) {
     }
   }
 
-  async function runBulk(mode: "learn-block-delete" | "learn-move-spam" | "delete") {
+  async function runBulk(mode: "learn-block-delete" | "learn-move-spam" | "delete" | "learn-ham") {
     const items = hits.filter((h) => selected.has(h.id));
     if (items.length === 0) return;
     const title =
-      mode === "learn-block-delete"
-        ? `Aprender, bloquear e apagar ${items.length} mensagem(ns)?`
-        : mode === "learn-move-spam"
-          ? `Aprender e mover ${items.length} mensagem(ns) para Spam?`
-          : `Apagar permanentemente ${items.length} mensagem(ns)?`;
+      mode === "learn-ham"
+        ? `Aprender ${items.length} mensagem(ns) como legítimas?`
+        : mode === "learn-block-delete"
+          ? `Aprender, bloquear e apagar ${items.length} mensagem(ns)?`
+          : mode === "learn-move-spam"
+            ? `Aprender e mover ${items.length} mensagem(ns) para Spam?`
+            : `Apagar permanentemente ${items.length} mensagem(ns)?`;
     const msg =
-      mode === "learn-block-delete"
-        ? `O Rspamd aprenderá cada mensagem como Spam, adicionará os ${blockScope === "domain" ? "domínios" : "remetentes"} na lista global de bloqueio e apagará os e-mails das caixas.`
-        : mode === "learn-move-spam"
-          ? "As mensagens serão usadas para treinar o Rspamd e movidas da Inbox para a pasta Spam."
-          : "Esta ação remove os arquivos definitivamente das Inboxes selecionadas.";
-    if (!(await confirm({ title, message: msg, confirmLabel: "Executar em massa", tone: mode === "learn-move-spam" ? "teal" : "danger" }))) {
+      mode === "learn-ham"
+        ? "As mensagens selecionadas serão usadas para treinar o filtro de e-mails legítimos (BAYES_HAM) sem mover nem apagar nada."
+        : mode === "learn-block-delete"
+          ? `O Rspamd aprenderá cada mensagem como Spam, adicionará os ${blockScope === "domain" ? "domínios" : "remetentes"} na lista global de bloqueio e apagará os e-mails das caixas.`
+          : mode === "learn-move-spam"
+            ? "As mensagens serão usadas para treinar o Rspamd e movidas da Inbox para a pasta Spam."
+            : "Esta ação remove os arquivos definitivamente das Inboxes selecionadas.";
+    if (!(await confirm({ title, message: msg, confirmLabel: "Executar em massa", tone: mode === "learn-move-spam" || mode === "learn-ham" ? "teal" : "danger" }))) {
       return;
     }
 
@@ -115,8 +119,10 @@ export function AntiSpamScannerCard({ defaultThreshold, onReload }: Props) {
       const j = await res.json();
       setFeedback({ ok: Boolean(j.ok), text: j.message || j.error || "Concluído." });
       if (j.ok) {
-        const doneIds = new Set(items.map((i) => i.id));
-        setHits((prev) => prev.filter((h) => !doneIds.has(h.id)));
+        if (mode !== "learn-ham") {
+          const doneIds = new Set(items.map((i) => i.id));
+          setHits((prev) => prev.filter((h) => !doneIds.has(h.id)));
+        }
         setSelected(new Set());
         if (mode === "learn-block-delete") await onReload?.();
       }
@@ -275,6 +281,14 @@ export function AntiSpamScannerCard({ defaultThreshold, onReload }: Props) {
                 Bloquear domínio
               </button>
             </div>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => runBulk("learn-ham")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />Aprender como Legítimo
+            </button>
             <button
               type="button"
               disabled={bulkBusy}
