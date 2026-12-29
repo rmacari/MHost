@@ -288,10 +288,9 @@ export function MailReaderPane({
             disabled={busy}
             onClick={() => onAction("delete")}
             title="Apagar (Delete)"
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 px-2 py-1.5 font-medium text-slate-700 disabled:opacity-50 shrink-0"
+            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 p-1.5 font-medium text-slate-700 disabled:opacity-50 shrink-0"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Apagar</span>
           </button>
 
           <span className="h-5 w-px bg-slate-200 mx-0.5 shrink-0" />
@@ -301,14 +300,13 @@ export function MailReaderPane({
             disabled={translating}
             onClick={handleTranslate}
             title={translation ? "Voltar para o idioma original" : "Traduzir e-mail para Português"}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-semibold transition shrink-0 disabled:opacity-50 ${
+            className={`inline-flex items-center justify-center rounded-xl border p-1.5 font-semibold transition shrink-0 disabled:opacity-50 ${
               translation
                 ? "border-teal-500/60 bg-teal-50 text-teal-700"
                 : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
             }`}
           >
-            <Languages className="h-3.5 w-3.5 text-teal-600" />
-            <span>{translating ? "Traduzindo..." : translation ? "Original" : "Traduzir"}</span>
+            <Languages className={`h-3.5 w-3.5 text-teal-600 ${translating ? "animate-pulse" : ""}`} />
           </button>
 
           {message.fromAddress && (
@@ -316,7 +314,7 @@ export function MailReaderPane({
               type="button"
               onClick={() => onCreateRule(message.fromAddress)}
               title="Criar filtro automático para este remetente"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2 py-1.5 font-medium text-slate-700 shrink-0"
+              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 p-1.5 font-medium text-slate-700 shrink-0"
             >
               <Filter className="h-3.5 w-3.5 text-teal-600" />
             </button>
@@ -327,14 +325,13 @@ export function MailReaderPane({
             disabled={inspecting}
             onClick={handleInspect}
             title="Verificar autenticidade e risco de golpe (SPF, DKIM, DMARC e links)"
-            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-semibold transition shrink-0 disabled:opacity-50 ${
+            className={`inline-flex items-center justify-center rounded-xl border p-1.5 font-semibold transition shrink-0 disabled:opacity-50 ${
               inspection
                 ? "border-teal-500/60 bg-teal-50 text-teal-700"
                 : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
             }`}
           >
-            <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />
-            <span className="hidden xl:inline">{inspecting ? "Verificando..." : "Verificar"}</span>
+            <ShieldCheck className={`h-3.5 w-3.5 text-teal-600 ${inspecting ? "animate-pulse" : ""}`} />
           </button>
         </div>
 
@@ -355,11 +352,10 @@ export function MailReaderPane({
                   type="button"
                   disabled={busy}
                   onClick={() => { setShowHamBox((v) => !v); setShowSpamBox(false); }}
-                  title="Marcar como e-mail legítimo (treinar filtro do servidor)"
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1.5 font-semibold whitespace-nowrap disabled:opacity-50"
+                  title="Marcar como e-mail legítimo (treinar filtro do servidor / Whitelist)"
+                  className="inline-flex items-center justify-center rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 p-1.5 font-semibold disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span className="hidden lg:inline">Legítimo</span>
                 </button>
               )}
               <button
