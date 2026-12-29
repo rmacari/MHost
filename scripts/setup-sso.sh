@@ -45,15 +45,15 @@ echo ">>> [MHost SSO] Configurando phpMyAdmin Signon SSO..."
 mkdir -p /etc/phpmyadmin/conf.d
 cat << 'EOF' > /etc/phpmyadmin/conf.d/mhost-sso.php
 <?php
-// MHost 1-Click Signon Server (isolated per client; $i is already incremented by config.inc.php -> server=2)
-$cfg['Servers'][$i]['verbose'] = 'MHost SSO';
-$cfg['Servers'][$i]['auth_type'] = 'signon';
-$cfg['Servers'][$i]['SignonSession'] = 'MHostPmaSignon';
-$cfg['Servers'][$i]['SignonURL'] = '/phpmyadmin/mhost-sso.php';
-$cfg['Servers'][$i]['host'] = 'localhost';
-$cfg['Servers'][$i]['compress'] = false;
-$cfg['Servers'][$i]['AllowNoPassword'] = false;
-$cfg['Servers'][$i]['hide_db'] = 'information_schema';
+// MHost 1-Click Signon Server (fixed index 99 to never collide with other conf.d files)
+$cfg['Servers'][99]['verbose'] = 'MHost SSO';
+$cfg['Servers'][99]['auth_type'] = 'signon';
+$cfg['Servers'][99]['SignonSession'] = 'MHostPmaSignon';
+$cfg['Servers'][99]['SignonURL'] = '/phpmyadmin/mhost-sso.php';
+$cfg['Servers'][99]['host'] = 'localhost';
+$cfg['Servers'][99]['compress'] = false;
+$cfg['Servers'][99]['AllowNoPassword'] = false;
+$cfg['Servers'][99]['hide_db'] = 'information_schema';
 EOF
 
 cat << 'EOF' > /usr/share/phpmyadmin/mhost-sso.php
@@ -99,7 +99,7 @@ $_SESSION['PMA_single_signon_host'] = 'localhost';
 $_SESSION['PMA_single_signon_HMAC_secret'] = hash('sha1', uniqid((string)random_int(0, PHP_INT_MAX), true));
 session_write_close();
 
-$dest = '/phpmyadmin/index.php?server=2';
+$dest = '/phpmyadmin/index.php?server=99';
 if (!empty($data['db']) && preg_match('/^[a-zA-Z0-9_]+$/', (string)$data['db'])) {
     $dest .= '&route=/database/structure&db=' . rawurlencode((string)$data['db']);
 }
