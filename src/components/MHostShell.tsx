@@ -35,6 +35,7 @@ import { FirewallView } from "./FirewallView";
 import { LoginView } from "./LoginView";
 import { LogsView } from "./LogsView";
 import { MHostFooter } from "./MHostFooter";
+import { MHostLogoMark } from "./MHostLogo";
 import { NotificationBell } from "./NotificationBell";
 import { OverviewSnapshot } from "./OverviewSnapshot";
 import { PlansView, ServerToolsView } from "./PlansAndServicesView";
@@ -259,11 +260,11 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
         <div className="p-4 pb-3 border-b border-slate-100 space-y-2.5 shrink-0">
           <div className="flex items-center justify-between px-1 pt-0.5">
             <div className="flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 text-white font-bold text-base flex items-center justify-center shadow-sm">
-                M
+              <div className="h-9 w-9 rounded-xl bg-slate-900/5 border border-slate-200/80 flex items-center justify-center shadow-2xs">
+                <MHostLogoMark size={28} />
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-slate-900 text-base tracking-tight">MHost</span>
+                <span className="font-extrabold text-slate-900 text-[17px] tracking-tight">M<span className="text-teal-600">Host</span></span>
                 <span className="rounded-md bg-teal-50 border border-teal-200/80 text-teal-700 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
                   {effectiveRole === "admin" ? t("roles.admin") : effectiveRole === "reseller" ? t("roles.reseller") : t("roles.client")}
                 </span>

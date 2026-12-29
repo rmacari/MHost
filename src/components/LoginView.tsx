@@ -1,10 +1,11 @@
 "use client";
 
-import { Globe, Lock, Server } from "lucide-react";
+import { Globe, Lock } from "lucide-react";
 import { useState } from "react";
 import { SUPPORTED_LOCALES } from "@/i18n";
 import { useI18n } from "@/i18n/context";
 import { MHostFooter } from "./MHostFooter";
+import { MHostLogoMark } from "./MHostLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface Props {
@@ -61,8 +62,8 @@ export function LoginView({ onSuccess }: Props) {
       </div>
       <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200/80 shadow-sm p-8">
         <div className="flex items-center gap-3 mb-6">
-          <div className="h-11 w-11 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
-            <Server className="h-5 w-5" />
+          <div className="h-11 w-11 rounded-xl bg-slate-900/5 border border-slate-200/80 flex items-center justify-center shadow-2xs">
+            <MHostLogoMark size={32} />
           </div>
           <div>
             <h1 className="text-xl font-semibold text-slate-900">MHost</h1>

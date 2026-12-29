@@ -187,6 +187,13 @@ class mhost_sso extends rcube_plugin
         }
 
         $this->pending_secret = (string)$data['secret'];
+        $rawLocale = (string)($data['locale'] ?? 'pt-BR');
+        $rcLang = match ($rawLocale) {
+            'en', 'en-US', 'en_US' => 'en_US',
+            'es', 'es-ES', 'es_ES' => 'es_ES',
+            default => 'pt_BR',
+        };
+        $_SESSION['language'] = $rcLang;
         $args['user'] = (string)$data['email'];
         $args['pass'] = 'MHOST_SSO:' . $this->pending_secret;
         $args['host'] = 'localhost';

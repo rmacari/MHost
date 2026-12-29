@@ -32,6 +32,13 @@ CYPHT_DB_PASS="$(cat /etc/mhost/cypht-db.secret)"
 
 mysql -u root -e "CREATE DATABASE IF NOT EXISTS mhost_cypht CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER IF NOT EXISTS 'mhost_cypht'@'localhost' IDENTIFIED BY '${CYPHT_DB_PASS}'; ALTER USER 'mhost_cypht'@'localhost' IDENTIFIED BY '${CYPHT_DB_PASS}'; GRANT ALL PRIVILEGES ON mhost_cypht.* TO 'mhost_cypht'@'localhost'; FLUSH PRIVILEGES;"
 
+DEFAULT_LANG_RAW="${MHOST_DEFAULT_LANG:-pt-BR}"
+case "$DEFAULT_LANG_RAW" in
+  en|en-US|en_US) CYPHT_DEFAULT_LANG="en" ;;
+  es|es-ES|es_ES) CYPHT_DEFAULT_LANG="es" ;;
+  *) CYPHT_DEFAULT_LANG="pt-BR" ;;
+esac
+
 # Generate .env configuration
 cat << EOF > "$CYPHT_DIR/.env"
 SESSION_TYPE=PHP
@@ -61,11 +68,87 @@ APP_DATA_DIR=${CYPHT_DATA}/app_data
 DISABLE_ORIGIN_CHECK=true
 DISABLE_FINGERPRINT=true
 ALLOW_LONG_SESSION=true
-DEFAULT_SETTING_LANGUAGE=pt_BR
+DEFAULT_LANGUAGE=${CYPHT_DEFAULT_LANG}
+DEFAULT_SETTING_LANGUAGE=${CYPHT_DEFAULT_LANG}
 DEFAULT_SETTING_TIMEZONE=America/Sao_Paulo
 DEFAULT_SETTING_DEFAULT_SORT_ORDER=arrival
 CYPHT_MODULES=core,contacts,local_contacts,carddav_contacts,imap,smtp,account,idle_timer,calendar,themes,nux,history,saved_searches,advanced_search,highlights,profiles,inline_message,imap_folders,keyboard_shortcuts,tags,brute_force,desktop_notifications,scheduled_sends,sievefilters,pgp
 EOF
+
+# Patch IMAP & SMTP authenticate() to translate MHOST_SSO: prefix into Dovecot Master User transparently
+# (keeps the real email address clean across Cypht UI, profiles, and user settings DB)
+python3 - "$CYPHT_DIR/modules/imap/hm-imap.php" "$CYPHT_DIR/modules/smtp/hm-smtp.php" << 'PY'
+import sys
+
+snippet = """            if (is_string($password) && str_starts_with($password, 'MHOST_SSO:')) {
+                if (!str_contains((string)$username, '*mhost_master')) {
+                    $username = $username . '*mhost_master';
+                }
+                $password = substr($password, 10);
+            }
+"""
+
+imap_file, smtp_file = sys.argv[1], sys.argv[2]
+
+s = open(imap_file).read()
+if 'MHOST_SSO:' not in s:
+    target = "        public function authenticate($username, $password) {\n"
+    if target in s:
+        s = s.replace(target, target + snippet, 1)
+        open(imap_file, 'w').write(s)
+
+s2 = open(smtp_file).read()
+if 'MHOST_SSO:' not in s2:
+    target2 = "    function authenticate($username, $password, $mech) {\n"
+    if target2 in s2:
+        s2 = s2.replace(target2, target2 + snippet, 1)
+        open(smtp_file, 'w').write(s2)
+PY
+
+# Inject clean MHost sidebar ordering CSS into Cypht (Email/INBOX first, Compose highlighted, secondary links below)
+MHOST_CSS_MARKER="/* MHOST_SIDEBAR_ORDER */"
+if ! grep -q "$MHOST_CSS_MARKER" "$CYPHT_DIR/modules/core/site.css" 2>/dev/null; then
+  cat << 'CSSEOF' >> "$CYPHT_DIR/modules/core/site.css"
+
+/* MHOST_SIDEBAR_ORDER */
+.folder_list {
+  display: flex !important;
+  flex-direction: column !important;
+}
+.folder_list > .menu_home { order: 1; }
+.folder_list > form, .folder_list > .search_terms { order: 2; }
+.folder_list > .src_name:has(+ .email_folders) { order: 3; }
+.folder_list > .email_folders { order: 4; display: block !important; }
+.folder_list > .main {
+  order: 5;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+}
+.folder_list > .main > ul.folders {
+  display: flex;
+  flex-direction: column;
+}
+.folder_list > .main > ul.folders > li.menu_compose {
+  order: -10;
+  margin-bottom: 6px;
+}
+.folder_list > .main > ul.folders > li.menu_compose > a {
+  background: #0d9488 !important;
+  color: #ffffff !important;
+  border-radius: 10px !important;
+  font-weight: 600 !important;
+  padding: 8px 12px !important;
+}
+.folder_list > .main > ul.folders > li.menu_compose > a i {
+  color: #ffffff !important;
+}
+.folder_list > .src_name, .folder_list > div { order: 10; }
+CSSEOF
+fi
+
+# Remove legacy *mhost_master rows from Cypht DB if any
+mysql -u root mhost_cypht -e "DELETE FROM hm_user_settings WHERE username LIKE '%*mhost_master';" 2>/dev/null || true
 
 if [ -f "$CYPHT_DIR/scripts/setup_database.php" ]; then
   (cd "$CYPHT_DIR" && "$PHP_BIN" scripts/setup_database.php >/dev/null 2>&1 || true)
@@ -103,13 +186,20 @@ $raw = @file_get_contents($file);
 @unlink($file);
 
 $data = is_string($raw) ? json_decode($raw, true) : null;
-if (!is_array($data) || empty($data['login']) || empty($data['secret']) || (int)($data['exp'] ?? 0) < time()) {
+if (!is_array($data) || empty($data['email']) || empty($data['secret']) || (int)($data['exp'] ?? 0) < time()) {
     http_response_code(410);
     echo 'Sessão SSO expirada. Clique novamente em "Webmail" no MHost.';
     exit;
 }
 
-// 2-step server-side login (GET hm_page_key + POST credentials) so secret never reaches the browser
+$rawLocale = (string)($data['locale'] ?? 'pt-BR');
+$cyphtLang = match ($rawLocale) {
+    'en', 'en-US', 'en_US' => 'en',
+    'es', 'es-ES', 'es_ES' => 'es',
+    default => 'pt-BR',
+};
+
+// 2-step server-side login with clean email + MHOST_SSO: prefix (translated transparently in IMAP/SMTP)
 $hostHeader = $_SERVER['HTTP_HOST'] ?? 'localhost';
 $serverIp = $_SERVER['SERVER_ADDR'] ?? '127.0.0.1';
 $resolveOpt = [$hostHeader . ':443:' . $serverIp];
@@ -136,6 +226,7 @@ curl_setopt_array($ch1, [
     CURLOPT_SSL_VERIFYHOST => false,
     CURLOPT_RESOLVE => $resolveOpt,
     CURLOPT_USERAGENT => $ua,
+    CURLOPT_HTTPHEADER => ['Accept-Language: ' . $cyphtLang],
     CURLOPT_COOKIEJAR => $jar,
     CURLOPT_COOKIEFILE => $jar,
     CURLOPT_TIMEOUT => 10,
@@ -154,8 +245,8 @@ curl_setopt_array($ch2, [
     CURLOPT_POST => true,
     CURLOPT_POSTFIELDS => http_build_query([
         'hm_page_key' => $pageKey,
-        'username' => (string)$data['login'],
-        'password' => (string)$data['secret'],
+        'username' => (string)$data['email'],
+        'password' => 'MHOST_SSO:' . (string)$data['secret'],
         'stay_logged_in' => '1',
     ]),
     CURLOPT_RETURNTRANSFER => true,
@@ -164,6 +255,7 @@ curl_setopt_array($ch2, [
     CURLOPT_SSL_VERIFYHOST => false,
     CURLOPT_RESOLVE => $resolveOpt,
     CURLOPT_USERAGENT => $ua,
+    CURLOPT_HTTPHEADER => ['Accept-Language: ' . $cyphtLang],
     CURLOPT_COOKIEJAR => $jar,
     CURLOPT_COOKIEFILE => $jar,
     CURLOPT_TIMEOUT => 15,
@@ -176,7 +268,7 @@ curl_close($ch2);
 foreach ($cookies as $c) {
     header('Set-Cookie: ' . $c, false);
 }
-header('Location: /cypht/', true, 302);
+header('Location: /cypht/?page=message_list&list_path=combined_inbox', true, 302);
 exit;
 EOF
 

@@ -3,9 +3,13 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { normalizeLocale } from "@/i18n";
 import { recordAudit } from "@/lib/audit";
 import { getSessionContext } from "@/lib/auth";
+import { db, ensureDatabase } from "@/lib/db";
+import { panelAccounts } from "@/lib/db/schema";
 import { safeToken } from "@/lib/panel/local-hestia";
 import { canAccessOwner } from "@/lib/rbac";
 import { normalizeWebmailClient, resolveWebmailClient } from "@/lib/webmail";
@@ -55,6 +59,10 @@ export async function GET(req: Request) {
     fs.chmodSync(SSO_BASE, 0o770);
     fs.chmodSync(SSO_DIR, 0o770);
 
+    await ensureDatabase();
+    const accRows = await db.select().from(panelAccounts).where(eq(panelAccounts.username, ctx.effective));
+    const userLocale = normalizeLocale(accRows[0]?.locale || process.env.MHOST_DEFAULT_LANG);
+
     const token = randomBytes(32).toString("hex");
     const tokenFile = path.join(SSO_DIR, `${token}.json`);
     const email = `${account}@${domain}`;
@@ -62,6 +70,7 @@ export async function GET(req: Request) {
       email,
       login: `${email}*mhost_master`,
       secret: masterSecret,
+      locale: userLocale,
       exp: Math.floor(Date.now() / 1000) + 30,
     });
     fs.writeFileSync(tokenFile, payload, { mode: 0o660 });
