@@ -4,6 +4,10 @@ import { db, ensureDatabase } from "@/lib/db";
 import { mailboxSettings } from "@/lib/db/schema";
 import { authorizeMailbox } from "@/lib/mail-client";
 
+function normalizeReceiptPolicy(v: unknown): "never" | "ask" | "auto" {
+  return v === "ask" || v === "auto" ? v : "never";
+}
+
 function parseTrustedSenders(raw: string | undefined): string[] {
   if (!raw) return [];
   try {
@@ -15,7 +19,9 @@ function parseTrustedSenders(raw: string | undefined): string[] {
           .map((s) => String(s || "").trim().toLowerCase())
           .filter((s) => s.includes("@") && s.length <= 160)
       )
-    ).slice(0, 200);
+    )
+      .sort((a, b) => a.localeCompare(b))
+      .slice(0, 200);
   } catch {
     return [];
   }
@@ -27,6 +33,7 @@ function serializeSettings(row?: typeof mailboxSettings.$inferSelect) {
     signature: row?.signature || "",
     blockExternalImages: row ? row.blockExternalImages === 1 : true,
     autoMarkRead: row ? row.autoMarkRead === 1 : true,
+    readReceiptPolicy: normalizeReceiptPolicy(row?.readReceiptPolicy),
     trustedImageSenders: parseTrustedSenders(row?.trustedImageSendersJson),
   };
 }
@@ -66,6 +73,7 @@ export async function POST(req: Request) {
       signature?: string;
       blockExternalImages?: boolean;
       autoMarkRead?: boolean;
+      readReceiptPolicy?: "never" | "ask" | "auto";
       trustedImageSenders?: string[];
     };
 
@@ -92,6 +100,7 @@ export async function POST(req: Request) {
         signature: existing?.signature || "",
         blockExternalImages: existing ? existing.blockExternalImages : 1,
         autoMarkRead: existing ? existing.autoMarkRead : 1,
+        readReceiptPolicy: normalizeReceiptPolicy(existing?.readReceiptPolicy),
         trustedImageSendersJson: JSON.stringify(nextList),
         updatedAt: now,
       };
@@ -121,6 +130,7 @@ export async function POST(req: Request) {
       signature: String(body.signature || "").slice(0, 2000),
       blockExternalImages: body.blockExternalImages === false ? 0 : 1,
       autoMarkRead: body.autoMarkRead === false ? 0 : 1,
+      readReceiptPolicy: normalizeReceiptPolicy(body.readReceiptPolicy ?? existing?.readReceiptPolicy),
       trustedImageSendersJson: JSON.stringify(trustedList),
       updatedAt: now,
     };

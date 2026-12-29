@@ -152,6 +152,7 @@ export async function ensureDatabase() {
       signature TEXT NOT NULL DEFAULT '',
       block_external_images INTEGER NOT NULL DEFAULT 1,
       auto_mark_read INTEGER NOT NULL DEFAULT 1,
+      read_receipt_policy TEXT NOT NULL DEFAULT 'never',
       trusted_image_senders_json TEXT NOT NULL DEFAULT '[]',
       updated_at TEXT NOT NULL
     );
@@ -159,6 +160,12 @@ export async function ensureDatabase() {
 
   try {
     await client.execute("ALTER TABLE mailbox_settings ADD COLUMN trusted_image_senders_json TEXT NOT NULL DEFAULT '[]';");
+  } catch {
+    // column already exists
+  }
+
+  try {
+    await client.execute("ALTER TABLE mailbox_settings ADD COLUMN read_receipt_policy TEXT NOT NULL DEFAULT 'never';");
   } catch {
     // column already exists
   }

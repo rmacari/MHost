@@ -11,7 +11,8 @@ import {
   ShieldAlert,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReadReceiptPolicy } from "./MailSettingsModal";
 
 export interface FullMailMessage {
   uid: number;
@@ -19,6 +20,7 @@ export interface FullMailMessage {
   subject: string;
   fromName: string;
   fromAddress: string;
+  readReceiptTo?: string;
   to: string[];
   cc: string[];
   date: string;
@@ -35,12 +37,14 @@ interface Props {
   isSpamFolder: boolean;
   canGlobalBlock: boolean;
   blockExternalImages: boolean;
+  readReceiptPolicy: ReadReceiptPolicy;
   trustedImageSenders: string[];
   message: FullMailMessage | null;
   loading: boolean;
   busy: boolean;
   onAction: (action: string, extra?: { blockTarget?: string }) => Promise<void>;
   onTrustSender: (sender: string) => Promise<void>;
+  onSendReadReceipt: (msg: FullMailMessage) => Promise<void>;
   onReply: (msg: FullMailMessage) => void;
   onForward: (msg: FullMailMessage) => void;
 }
@@ -65,22 +69,39 @@ export function MailReaderPane({
   isSpamFolder,
   canGlobalBlock,
   blockExternalImages,
+  readReceiptPolicy,
   trustedImageSenders,
   message,
   loading,
   busy,
   onAction,
   onTrustSender,
+  onSendReadReceipt,
   onReply,
   onForward,
 }: Props) {
   const [showSpamBox, setShowSpamBox] = useState(false);
   const [allowImagesForUid, setAllowImagesForUid] = useState<number | null>(null);
+  const [dismissedReceiptUid, setDismissedReceiptUid] = useState<number | null>(null);
+  const autoSentReceipts = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     setShowSpamBox(false);
     setAllowImagesForUid(null);
+    setDismissedReceiptUid(null);
   }, [message?.uid]);
+
+  useEffect(() => {
+    if (
+      readReceiptPolicy === "auto" &&
+      message?.uid &&
+      message.readReceiptTo &&
+      !autoSentReceipts.current.has(message.uid)
+    ) {
+      autoSentReceipts.current.add(message.uid);
+      onSendReadReceipt(message).catch(() => {});
+    }
+  }, [readReceiptPolicy, message, onSendReadReceipt]);
 
   if (loading) {
     return (
@@ -102,7 +123,11 @@ export function MailReaderPane({
 
   const senderEmail = message.fromAddress.trim().toLowerCase();
   const senderDomain = senderEmail.includes("@") ? senderEmail.split("@")[1] : "";
-  const isTrustedSender = Boolean(senderEmail && trustedImageSenders.includes(senderEmail));
+  const isTrustedSender = Boolean(
+    senderEmail &&
+      (trustedImageSenders.includes(senderEmail) ||
+        (senderDomain && trustedImageSenders.includes(`@${senderDomain}`)))
+  );
   const shouldBlockImages = blockExternalImages && !isTrustedSender && allowImagesForUid !== message.uid;
 
   return (
@@ -233,6 +258,34 @@ export function MailReaderPane({
                   <span className="text-[10px] text-slate-400">({Math.max(1, Math.round(att.size / 1024))} KB)</span>
                 </a>
               ))}
+            </div>
+          )}
+
+          {readReceiptPolicy === "ask" && message.readReceiptTo && dismissedReceiptUid !== message.uid && (
+            <div className="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-900">
+              <span className="truncate">
+                O remetente solicitou confirmação de leitura (<code className="font-mono">{message.readReceiptTo}</code>).
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDismissedReceiptUid(message.uid)}
+                  className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
+                >
+                  Ignorar
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setDismissedReceiptUid(message.uid);
+                    await onSendReadReceipt(message);
+                  }}
+                  className="rounded-lg bg-sky-600 hover:bg-sky-700 text-white px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50"
+                >
+                  Enviar confirmação
+                </button>
+              </div>
             </div>
           )}
 

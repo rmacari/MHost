@@ -12,6 +12,10 @@ export interface ClientAccount {
   packageName: string;
   suspended: boolean;
   diskUsedMb: number;
+  diskQuotaMb?: string;
+  diskWebMb?: number;
+  diskMailMb?: number;
+  diskDbMb?: number;
   webDomains: number;
   mailDomains: number;
   databases: number;

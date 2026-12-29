@@ -200,6 +200,20 @@ export async function POST(req: Request) {
           `chown -R '${targetUser}:${targetUser}' '/home/${targetUser}/web/${dom}/public_html'`
         );
       }
+      lines.push(
+        `echo ">>> Verificando certificado SSL de ${dom} na origem..."`,
+        `( umask 077; SSL_TMP="/tmp/mhost-ssl-${dom}-$$"; mkdir -p "$SSL_TMP"; trap 'rm -rf "$SSL_TMP"' EXIT; ` +
+          `ssh ${sshOpt} '${sshUser}@${host}' "CERT=\\$(grep -m1 -E 'ssl_certificate[[:space:]]' /var/www/vhosts/system/${dom}/conf/nginx.conf /var/www/vhosts/system/${dom}/conf/httpd.conf 2>/dev/null | head -n1 | awk '{print \\$2}' | tr -d '\\\";'); [ -n \\"\\$CERT\\" ] && [ -f \\"\\$CERT\\" ] && cat \\"\\$CERT\\" || true" > "$SSL_TMP/bundle.pem"; ` +
+          `if [ -s "$SSL_TMP/bundle.pem" ] && grep -q "BEGIN .*PRIVATE KEY" "$SSL_TMP/bundle.pem" && grep -q "BEGIN CERTIFICATE" "$SSL_TMP/bundle.pem"; then ` +
+          `node -e 'const fs=require("fs"),p=process.argv[1],d=process.argv[2],raw=fs.readFileSync(p+"/bundle.pem","utf8");` +
+          `const key=raw.match(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----/);` +
+          `const certs=raw.match(/-----BEGIN CERTIFICATE-----[\\s\\S]*?-----END CERTIFICATE-----/g)||[];` +
+          `if(key&&certs.length>0){fs.writeFileSync(p+"/"+d+".key",key[0]+"\\n");fs.writeFileSync(p+"/"+d+".crt",certs[0]+"\\n");if(certs.length>1)fs.writeFileSync(p+"/"+d+".ca",certs.slice(1).join("\\n")+"\\n");}' "$SSL_TMP" '${dom}'; ` +
+          `if [ -s "$SSL_TMP/${dom}.key" ] && [ -s "$SSL_TMP/${dom}.crt" ] && openssl x509 -in "$SSL_TMP/${dom}.crt" -noout -checkend 0 >/dev/null 2>&1; then ` +
+          `v-delete-web-domain-ssl '${targetUser}' '${dom}' 2>/dev/null || true; ` +
+          `v-add-web-domain-ssl '${targetUser}' '${dom}' "$SSL_TMP" && echo ">>> Certificado SSL de ${dom} transferido e ativado!" || echo ">>> Aviso: falha ao instalar SSL de ${dom}"; ` +
+          `fi; fi ) || true`
+      );
     }
 
     if (body.includeDbs !== false && (body.databases ?? []).length > 0) {

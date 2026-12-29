@@ -64,6 +64,16 @@ export async function GET(req: Request) {
       ? parsed.cc.flatMap((t) => t.value.map((v) => v.address || v.name))
       : parsed.cc?.value?.map((v) => v.address || v.name) || [];
 
+    const mdnHeader = parsed.headers.get("disposition-notification-to") || parsed.headers.get("return-receipt-to");
+    let readReceiptTo = "";
+    if (typeof mdnHeader === "string") {
+      const m = mdnHeader.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i);
+      readReceiptTo = m ? m[0].toLowerCase() : "";
+    } else if (mdnHeader && typeof mdnHeader === "object" && "value" in mdnHeader) {
+      const vals = (mdnHeader as { value?: Array<{ address?: string }> }).value;
+      readReceiptTo = (vals?.[0]?.address || "").toLowerCase();
+    }
+
     return NextResponse.json(
       {
         uid,
@@ -71,6 +81,7 @@ export async function GET(req: Request) {
         subject: parsed.subject || "(Sem assunto)",
         fromName: fromVal?.name || fromVal?.address || "(Sem remetente)",
         fromAddress: fromVal?.address || "",
+        readReceiptTo,
         to: toList.filter(Boolean),
         cc: ccList.filter(Boolean),
         date: parsed.date ? parsed.date.toISOString() : "",

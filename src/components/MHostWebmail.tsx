@@ -16,11 +16,11 @@ import {
   ShieldAlert,
   Star,
   Trash2,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { InlineNotice } from "./InlineNotice";
 import { MailComposeModal } from "./MailComposeModal";
 import { MailReaderPane, type FullMailMessage } from "./MailReaderPane";
 import { MailSettingsModal, type MailboxPrefs } from "./MailSettingsModal";
@@ -106,6 +106,7 @@ export function MHostWebmail() {
     signature: "",
     blockExternalImages: true,
     autoMarkRead: true,
+    readReceiptPolicy: "never",
     trustedImageSenders: [],
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -169,6 +170,12 @@ export function MHostWebmail() {
       .catch(() => {});
   }, [owner, domain, account, baseQs]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
   async function savePrefs(next: MailboxPrefs) {
     setBusy(true);
     setNotice(null);
@@ -207,6 +214,28 @@ export function MHostWebmail() {
       setBusy(false);
     }
   }
+
+  const handleSendReadReceipt = useCallback(
+    async (msg: FullMailMessage) => {
+      if (!msg.readReceiptTo) return;
+      const res = await fetch("/api/mail/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          owner,
+          domain,
+          account,
+          to: msg.readReceiptTo,
+          subject: `Lido: ${msg.subject}`,
+          text: `Confirmação de leitura enviada por ${email} em ${new Date().toLocaleString("pt-BR")}.`,
+          inReplyTo: msg.messageId || undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({ ok: false }));
+      setNotice(j.ok ? `Confirmação de leitura enviada para ${msg.readReceiptTo}.` : (j.error || "Erro ao enviar recibo."));
+    },
+    [owner, domain, account, email]
+  );
 
   async function openMessage(uid: number) {
     setSelectedUid(uid);
@@ -391,12 +420,6 @@ export function MHostWebmail() {
         </div>
       </header>
 
-      {notice && (
-        <div className="px-4 py-2 bg-white border-b border-slate-200/80">
-          <InlineNotice message={notice} onClose={() => setNotice(null)} />
-        </div>
-      )}
-
       {/* 3-Column Shell */}
       <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-[220px_340px_minmax(0,1fr)]">
         {/* Col 1: Pastas */}
@@ -530,12 +553,14 @@ export function MHostWebmail() {
           isSpamFolder={isSpamFolder}
           canGlobalBlock={canGlobalBlock}
           blockExternalImages={prefs.blockExternalImages}
+          readReceiptPolicy={prefs.readReceiptPolicy}
           trustedImageSenders={prefs.trustedImageSenders}
           message={activeMessage}
           loading={loadingMsg}
           busy={busy}
           onAction={handleAction}
           onTrustSender={trustImageSender}
+          onSendReadReceipt={handleSendReadReceipt}
           onReply={(m) =>
             setComposeState({
               open: true,
@@ -577,6 +602,24 @@ export function MHostWebmail() {
           onSave={savePrefs}
           onClose={() => setSettingsOpen(false)}
         />
+      )}
+
+      {notice && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 max-w-md rounded-xl border border-teal-500/40 bg-slate-900 text-white shadow-2xl px-4 py-2.5 text-xs font-medium flex items-center gap-3"
+        >
+          <span className="h-2 w-2 rounded-full bg-teal-400 shrink-0" />
+          <span className="leading-snug">{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            title="Fechar aviso"
+            className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white shrink-0"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
     </div>
   );

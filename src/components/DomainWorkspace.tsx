@@ -230,6 +230,65 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
                 <span className={`font-semibold ${domain.ssl ? "text-emerald-600" : "text-amber-600"}`}>{domain.ssl ? "Ativo" : "Desativado"}</span>
               </div>
             </div>
+
+            {(() => {
+              const acc = data.clients.find((c) => c.username === domain.owner);
+              const webMb = acc?.diskWebMb ?? 0;
+              const mailMb = acc?.diskMailMb ?? 0;
+              const dbMb = acc?.diskDbMb ?? 0;
+              const totalMb = acc?.diskUsedMb ?? (webMb + mailMb + dbMb);
+              const quotaRaw = acc?.diskQuotaMb || "unlimited";
+              const quotaNum = quotaRaw !== "unlimited" ? Number(quotaRaw) || 0 : 0;
+              const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(2).replace(".", ",")} GB` : `${Math.round(mb)} MB`);
+              const base = quotaNum > 0 ? quotaNum : Math.max(totalMb, 1);
+              const pctTotal = quotaNum > 0 ? Math.min(100, Math.round((totalMb / quotaNum) * 100)) : null;
+              const wPct = Math.min(100, (webMb / base) * 100);
+              const mPct = Math.min(100 - wPct, (mailMb / base) * 100);
+              const dPct = Math.min(100 - wPct - mPct, (dbMb / base) * 100);
+              return (
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-700">Espaço em Disco</span>
+                    <span className="text-[11px] font-mono">
+                      <strong className="text-teal-600">{fmtMb(totalMb)}</strong>
+                      <span className="text-slate-400">
+                        {" / "}
+                        {quotaNum > 0 ? `${fmtMb(quotaNum)} (${pctTotal}%)` : "Ilimitado"}
+                      </span>
+                    </span>
+                  </div>
+                  <div
+                    className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden flex gap-px"
+                    title={`Web: ${fmtMb(webMb)} · E-mails: ${fmtMb(mailMb)} · Bancos MariaDB: ${fmtMb(dbMb)}`}
+                  >
+                    {wPct > 0 && <div className="bg-teal-500 h-full" style={{ width: `${wPct}%` }} />}
+                    {mPct > 0 && <div className="bg-sky-400 h-full" style={{ width: `${mPct}%` }} />}
+                    {dPct > 0 && <div className="bg-amber-500 h-full" style={{ width: `${dPct}%` }} />}
+                  </div>
+                  <div className="space-y-1 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-slate-500">
+                        <span className="h-2 w-2 rounded-full bg-teal-500" />Arquivos Web
+                      </span>
+                      <span className="font-mono font-semibold text-slate-800">{fmtMb(webMb)}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-slate-500">
+                        <span className="h-2 w-2 rounded-full bg-sky-400" />E-mails
+                      </span>
+                      <span className="font-mono font-semibold text-slate-800">{fmtMb(mailMb)}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-slate-500">
+                        <span className="h-2 w-2 rounded-full bg-amber-500" />Bancos MariaDB
+                      </span>
+                      <span className="font-mono font-semibold text-slate-800">{fmtMb(dbMb)}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="space-y-2 pt-1">
               <button
                 type="button"

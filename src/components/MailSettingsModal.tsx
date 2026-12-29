@@ -1,13 +1,16 @@
 "use client";
 
-import { Save, Settings, ShieldCheck, X } from "lucide-react";
+import { Plus, Save, Search, Settings, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { useState } from "react";
+
+export type ReadReceiptPolicy = "never" | "ask" | "auto";
 
 export interface MailboxPrefs {
   displayName: string;
   signature: string;
   blockExternalImages: boolean;
   autoMarkRead: boolean;
+  readReceiptPolicy: ReadReceiptPolicy;
   trustedImageSenders: string[];
 }
 
@@ -20,24 +23,51 @@ interface Props {
 }
 
 export function MailSettingsModal({ email, initial, busy, onSave, onClose }: Props) {
+  const [tab, setTab] = useState<"general" | "trusted">("general");
   const [displayName, setDisplayName] = useState(initial.displayName);
   const [signature, setSignature] = useState(initial.signature);
   const [blockExternalImages, setBlockExternalImages] = useState(initial.blockExternalImages);
   const [autoMarkRead, setAutoMarkRead] = useState(initial.autoMarkRead);
-  const [trustedImageSenders, setTrustedImageSenders] = useState<string[]>(initial.trustedImageSenders || []);
+  const [readReceiptPolicy, setReadReceiptPolicy] = useState<ReadReceiptPolicy>(initial.readReceiptPolicy || "never");
+  const [trustedImageSenders, setTrustedImageSenders] = useState<string[]>(
+    [...(initial.trustedImageSenders || [])].sort((a, b) => a.localeCompare(b))
+  );
+  const [filter, setFilter] = useState("");
+  const [newSender, setNewSender] = useState("");
+
+  function addTrustedSender() {
+    const val = newSender.trim().toLowerCase();
+    if (!val || !val.includes("@")) return;
+    setTrustedImageSenders((prev) =>
+      Array.from(new Set([...prev, val])).sort((a, b) => a.localeCompare(b))
+    );
+    setNewSender("");
+  }
+
+  const filteredSenders = trustedImageSenders.filter((s) =>
+    !filter.trim() || s.includes(filter.trim().toLowerCase())
+  );
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    await onSave({ displayName, signature, blockExternalImages, autoMarkRead, trustedImageSenders });
+    await onSave({
+      displayName,
+      signature,
+      blockExternalImages,
+      autoMarkRead,
+      readReceiptPolicy,
+      trustedImageSenders,
+    });
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
       >
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="h-9 w-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
               <Settings className="h-4 w-4" />
@@ -52,90 +82,195 @@ export function MailSettingsModal({ email, initial, busy, onSave, onClose }: Pro
           </button>
         </div>
 
-        <div className="p-5 space-y-4 text-xs">
-          <label className="block space-y-1">
-            <span className="font-semibold text-slate-700">Nome de exibição (Remetente)</span>
-            <input
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Ex: Ricardo Macari"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-teal-500"
-            />
-          </label>
-
-          <label className="block space-y-1">
-            <span className="font-semibold text-slate-700">Assinatura automática</span>
-            <textarea
-              rows={4}
-              value={signature}
-              onChange={(e) => setSignature(e.target.value)}
-              placeholder={"Atenciosamente,\nRicardo Macari\nmacari.com.br"}
-              className="w-full rounded-xl border border-slate-200 p-3 font-sans text-xs outline-none focus:border-teal-500"
-            />
-          </label>
-
-          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-2.5">
-            <div className="font-semibold text-slate-800 flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 text-teal-600" />Privacidade &amp; Comportamento
-            </div>
-            <label className="flex items-start gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={blockExternalImages}
-                onChange={(e) => setBlockExternalImages(e.target.checked)}
-                className="mt-0.5 accent-teal-600"
-              />
-              <span>
-                <strong className="text-slate-800">Bloquear imagens externas por padrão</strong>
-                <span className="block text-[11px] text-slate-500">
-                  Protege contra pixels de rastreamento em spam/scam. Você pode liberar as imagens individualmente em cada e-mail.
-                </span>
-              </span>
-            </label>
-            <label className="flex items-start gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoMarkRead}
-                onChange={(e) => setAutoMarkRead(e.target.checked)}
-                className="mt-0.5 accent-teal-600"
-              />
-              <span>
-                <strong className="text-slate-800">Marcar como lido automaticamente ao abrir</strong>
-                <span className="block text-[11px] text-slate-500">
-                  Desmarque se preferir marcar e-mails como lidos manualmente.
-                </span>
-              </span>
-            </label>
-
-            {trustedImageSenders.length > 0 && (
-              <div className="pt-2 border-t border-slate-200/70 space-y-1.5">
-                <div className="text-[11px] font-semibold text-slate-700">
-                  Remetentes confiáveis para imagens ({trustedImageSenders.length})
-                </div>
-                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-                  {trustedImageSenders.map((sender) => (
-                    <span
-                      key={sender}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-mono text-slate-700"
-                    >
-                      {sender}
-                      <button
-                        type="button"
-                        title="Remover remetente confiável"
-                        onClick={() => setTrustedImageSenders((prev) => prev.filter((s) => s !== sender))}
-                        className="text-slate-400 hover:text-rose-600"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+        {/* Tabs */}
+        <div className="px-5 pt-3 border-b border-slate-100 flex gap-2 text-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => setTab("general")}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-semibold transition ${
+              tab === "general"
+                ? "border-teal-600 text-teal-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />Geral &amp; Privacidade
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("trusted")}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 border-b-2 font-semibold transition ${
+              tab === "trusted"
+                ? "border-teal-600 text-teal-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />Remetentes Confiáveis
+            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+              {trustedImageSenders.length}
+            </span>
+          </button>
         </div>
 
-        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+        {/* Body */}
+        <div className="p-5 overflow-y-auto flex-1 text-xs space-y-4">
+          {tab === "general" ? (
+            <>
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">Nome de exibição (Remetente)</span>
+                <input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Ex: Ricardo Macari"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-teal-500"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">Assinatura automática</span>
+                <textarea
+                  rows={3}
+                  value={signature}
+                  onChange={(e) => setSignature(e.target.value)}
+                  placeholder={"Atenciosamente,\nRicardo Macari\nmacari.com.br"}
+                  className="w-full rounded-xl border border-slate-200 p-3 font-sans text-xs outline-none focus:border-teal-500"
+                />
+              </label>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-3">
+                <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-teal-600" />Privacidade &amp; Comportamento
+                </div>
+
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={blockExternalImages}
+                    onChange={(e) => setBlockExternalImages(e.target.checked)}
+                    className="mt-0.5 accent-teal-600"
+                  />
+                  <span>
+                    <strong className="text-slate-800">Bloquear imagens externas por padrão</strong>
+                    <span className="block text-[11px] text-slate-500">
+                      Protege contra pixels de rastreamento em spam/scam. Gerencie exceções na aba Remetentes Confiáveis.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoMarkRead}
+                    onChange={(e) => setAutoMarkRead(e.target.checked)}
+                    className="mt-0.5 accent-teal-600"
+                  />
+                  <span>
+                    <strong className="text-slate-800">Marcar como lido automaticamente ao abrir</strong>
+                    <span className="block text-[11px] text-slate-500">
+                      Desmarque se preferir marcar e-mails como lidos manualmente.
+                    </span>
+                  </span>
+                </label>
+
+                <div className="pt-2 border-t border-slate-200/70 space-y-1">
+                  <label className="block font-semibold text-slate-800">
+                    Recibos de leitura (confirmação automática)
+                  </label>
+                  <select
+                    value={readReceiptPolicy}
+                    onChange={(e) => setReadReceiptPolicy(e.target.value as ReadReceiptPolicy)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-teal-500"
+                  >
+                    <option value="never">Nunca enviar recibo de leitura (Recomendado — máxima privacidade)</option>
+                    <option value="ask">Perguntar antes de enviar confirmação</option>
+                    <option value="auto">Confirmar automaticamente quando solicitado</option>
+                  </select>
+                  <p className="text-[11px] text-slate-500">
+                    Impede que remetentes saibam automaticamente quando você abriu a mensagem.
+                  </p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-[11px] text-slate-500">
+                E-mails destes remetentes (ou domínios inteiros com <code className="font-mono">@dominio.com</code>) exibem imagens externas automaticamente.
+              </p>
+
+              {/* Add new */}
+              <div className="flex gap-2">
+                <input
+                  value={newSender}
+                  onChange={(e) => setNewSender(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTrustedSender(); } }}
+                  placeholder="Adicionar e-mail ou @dominio.com.br..."
+                  className="flex-1 rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs outline-none focus:border-teal-500"
+                />
+                <button
+                  type="button"
+                  onClick={addTrustedSender}
+                  className="inline-flex items-center gap-1 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3 py-2 text-xs font-semibold shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" />Adicionar
+                </button>
+              </div>
+
+              {/* Search + Clear all */}
+              {trustedImageSenders.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
+                    <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                    <input
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                      placeholder="Filtrar remetentes confiáveis..."
+                      className="w-full bg-transparent outline-none text-xs"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTrustedImageSenders([])}
+                    className="rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-3 py-1.5 text-[11px] font-semibold shrink-0"
+                  >
+                    Limpar todos
+                  </button>
+                </div>
+              )}
+
+              {/* Clean alphabetical vertical list */}
+              <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                {filteredSenders.length === 0 ? (
+                  <div className="p-6 text-center text-slate-400 text-xs">
+                    {trustedImageSenders.length === 0
+                      ? "Nenhum remetente confiável cadastrado ainda."
+                      : "Nenhum remetente encontrado para esse filtro."}
+                  </div>
+                ) : (
+                  filteredSenders.map((sender) => (
+                    <div
+                      key={sender}
+                      className="px-3.5 py-2 flex items-center justify-between gap-3 hover:bg-slate-50"
+                    >
+                      <span className="font-mono text-xs text-slate-800 truncate" title={sender}>
+                        {sender}
+                      </span>
+                      <button
+                        type="button"
+                        title="Remover remetente"
+                        onClick={() => setTrustedImageSenders((prev) => prev.filter((s) => s !== sender))}
+                        className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 shrink-0"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end gap-2 shrink-0">
           <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100">
             Cancelar
           </button>

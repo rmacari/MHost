@@ -105,6 +105,7 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
     'echo "clamav_auto=$(systemctl is-active clamav-freshclam 2>/dev/null || echo inactive)"',
     'CLAM_FILE=$(ls -t /var/lib/clamav/daily.cld /var/lib/clamav/daily.cvd 2>/dev/null | head -n 1); if [ -n "$CLAM_FILE" ]; then echo "clamav_ts=$(date -r "$CLAM_FILE" "+%d/%m/%Y %H:%M")"; else echo "clamav_ts=Nunca"; fi',
     'echo "===RULES==="; cat /etc/rspamd/local.d/mhost-rules.json 2>/dev/null || echo "[]"',
+    'echo "===DBSIZE==="; mariadb -N -e "SELECT table_schema, ROUND(SUM(data_length + index_length)/1024/1024, 1) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
     'echo "===SA_CUSTOM==="; for f in /etc/rspamd/local.d/sa-migrated/*.cf; do [ -f "$f" ] || continue; b=$(basename "$f"); sz=$(stat -c%s "$f" 2>/dev/null || echo 0); rc=$(grep -cE "^(header|body|uri|meta|rawbody|full)[[:space:]]+" "$f" 2>/dev/null || true); rc=${rc:-0}; echo "$b|$sz|$rc"; done',
   ].join(" ; ");
 
@@ -128,12 +129,22 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
   const banJson = safeJson<Record<string, Record<string, string>>>(sections.BAN, {});
   const antispamRules = safeJson<HostingOverview["antispamRules"]>(sections.RULES, []);
 
+  const dbSizes = new Map<string, number>();
+  for (const l of sections.DBSIZE ?? []) {
+    const [schemaName, mbStr] = l.split(/\s+/);
+    if (schemaName) dbSizes.set(schemaName.trim(), Number(mbStr || 0) || 0);
+  }
+
   const clients: ClientAccount[] = Object.entries(usersJson).map(([u, info]) => ({
     username: u,
     email: info.CONTACT || "",
     packageName: info.PACKAGE || "default",
     suspended: info.SUSPENDED === "yes",
     diskUsedMb: Number(info.U_DISK || 0),
+    diskQuotaMb: info.DISK_QUOTA || "unlimited",
+    diskWebMb: Number(info.U_DISK_WEB || 0),
+    diskMailMb: Number(info.U_DISK_MAIL || 0),
+    diskDbMb: Number(info.U_DISK_DB || 0),
     webDomains: Number(info.U_WEB_DOMAINS || 0),
     mailDomains: Number(info.U_MAIL_DOMAINS || 0),
     databases: Number(info.U_DATABASES || 0),
@@ -176,6 +187,7 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
         'export PATH="$PATH:/usr/local/hestia/bin"',
         `echo "===W==="; v-list-web-domains ${safeU} json 2>/dev/null || echo "{}"`,
         `echo "===D==="; v-list-databases ${safeU} plain 2>/dev/null || true`,
+        `echo "===DU==="; du -sm /home/${safeU}/web 2>/dev/null | awk '{print "web="$1}'; du -sm /home/${safeU}/mail 2>/dev/null | awk '{print "mail="$1}'`,
         `echo "===M==="; for d in $(v-list-mail-domains ${safeU} plain 2>/dev/null | awk '{print $1}'); do v-list-mail-accounts ${safeU} "$d" json 2>/dev/null | node -e 'const d=process.argv[1];let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const j=JSON.parse(s||"{}");for(const [k,v] of Object.entries(j))console.log(k+"@"+d+"\t"+(v.QUOTA||"unlimited")+"\t"+(v.U_DISK||0));}catch{}})' "$d"; done`,
       ].join(" ; "),
       15000
@@ -187,6 +199,20 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
       if (cols[0]) userDbs.push({ name: cols[0], dbUser: cols[1] || cols[0], owner: safeU, engine: cols[3] || "MariaDB" });
     }
     databases.push(...userDbs);
+
+    let liveWebMb = 0;
+    let liveMailMb = 0;
+    for (const l of uSec.DU ?? []) {
+      const [k, v] = l.split("=");
+      if (k === "web") liveWebMb = Number(v || 0) || 0;
+      if (k === "mail") liveMailMb = Number(v || 0) || 0;
+    }
+    const liveDbMb = Math.round(userDbs.reduce((acc, dbItem) => acc + (dbSizes.get(dbItem.name) || 0), 0));
+    const liveTotalMb = liveWebMb + liveMailMb + liveDbMb;
+    c.diskWebMb = liveWebMb > 0 ? liveWebMb : c.diskWebMb;
+    c.diskMailMb = liveMailMb > 0 ? liveMailMb : c.diskMailMb;
+    c.diskDbMb = liveDbMb > 0 ? liveDbMb : c.diskDbMb;
+    if (liveTotalMb > 0) c.diskUsedMb = liveTotalMb;
 
     const userMails: HostingOverview["mails"] = [];
     for (const l of uSec.M ?? []) {
