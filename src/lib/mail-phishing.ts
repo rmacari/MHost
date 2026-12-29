@@ -286,9 +286,10 @@ export function evaluateForensics(inp: ForensicInput) {
   }
 
   // Hidden white-on-white / invisible HTML text (Bayes Poisoning / Hashbusting)
+  // Compare against actual visible text (cleanTextLen) so HTML-only newsletters with responsive display:none never false-positive
+  const cleanTextLen = inp.plainText.replace(/\s+/g, "").length;
   const hiddenChars = inp.hiddenTextChars || 0;
-  const rawTextLen = inp.rawTextLen ?? inp.plainText.length;
-  if (hiddenChars >= 4000 || (hiddenChars >= 500 && rawTextLen < 50)) {
+  if ((hiddenChars >= 500 && cleanTextLen < 80) || (hiddenChars >= 6000 && hiddenChars > cleanTextLen * 2)) {
     risk += 65;
     alerts.unshift(
       L === "en"
@@ -300,7 +301,6 @@ export function evaluateForensics(inp: ForensicInput) {
   }
 
   // Image-only scam / sextortion evasion (near-empty text + embedded inline image)
-  const cleanTextLen = inp.plainText.replace(/\s+/g, "").length;
   const inlineImgs = inp.inlineImageNames || [];
   if (cleanTextLen < 40 && inlineImgs.length > 0) {
     const hasRandomHexImg = inlineImgs.some((n) => /^[a-f0-9]{8,}\.(png|jpe?g|gif|webp)$/i.test(n.trim()));
