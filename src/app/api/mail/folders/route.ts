@@ -26,6 +26,32 @@ export async function GET(req: Request) {
 
     const [folders, quotaInfo] = await Promise.all([
       withImap(access, async (client) => {
+        if (access.isExternal) {
+          // Fast listing for external IMAP (e.g. Gmail with dozens of labels): avoid STATUS on every folder
+          const [list, inboxStatus] = await Promise.all([
+            client.list(),
+            client.status("INBOX", { messages: true, unseen: true }).catch(() => null),
+          ]);
+          const inboxObj = inboxStatus && typeof inboxStatus === "object" ? inboxStatus : null;
+          return list
+            .filter((f) => !f.flags.has("\\Noselect") && f.name !== "]")
+            .map((f) => {
+              const isInbox = f.specialUse === "\\Inbox" || f.path.toUpperCase() === "INBOX";
+              return {
+                path: f.path,
+                name: f.name,
+                specialUse: f.specialUse || (isInbox ? "\\Inbox" : ""),
+                messages: isInbox ? (inboxObj?.messages ?? 0) : 0,
+                unseen: isInbox ? (inboxObj?.unseen ?? 0) : 0,
+              };
+            })
+            .sort((a, b) => {
+              const ao = SPECIAL_ORDER[a.specialUse] ?? 50;
+              const bo = SPECIAL_ORDER[b.specialUse] ?? 50;
+              if (ao !== bo) return ao - bo;
+              return a.path.localeCompare(b.path);
+            });
+        }
         const list = await client.list({ statusQuery: { messages: true, unseen: true } });
         return list
           .filter((f) => !f.flags.has("\\Noselect") && f.name !== "]")

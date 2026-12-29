@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import { promisify } from "node:util";
@@ -132,7 +133,41 @@ export async function authorizeMailbox(params: {
   };
 }
 
-export async function withImap<T>(access: MailAccess, fn: (client: ImapFlow) => Promise<T>): Promise<T> {
+interface PoolEntry {
+  client: ImapFlow | null;
+  queue: Promise<unknown>;
+  timer: NodeJS.Timeout | null;
+}
+
+const IDLE_TTL_MS = 90_000;
+
+function getImapPool(): Map<string, PoolEntry> {
+  const g = globalThis as unknown as { __mhostImapPool?: Map<string, PoolEntry> };
+  if (!g.__mhostImapPool) g.__mhostImapPool = new Map();
+  return g.__mhostImapPool;
+}
+
+function poolKey(access: MailAccess): string {
+  const credHash = crypto
+    .createHash("sha256")
+    .update(`${access.imapHost}:${access.imapPort}:${access.masterLogin}:${access.masterSecret}`)
+    .digest("hex")
+    .slice(0, 12);
+  return `${access.ownerEmail}:${access.extId || "local"}:${credHash}`;
+}
+
+function destroyClient(client: ImapFlow | null) {
+  if (!client) return;
+  try {
+    client.logout().catch(() => {
+      try { client.close(); } catch { /* ignore */ }
+    });
+  } catch {
+    try { client.close(); } catch { /* ignore */ }
+  }
+}
+
+async function createConnectedClient(access: MailAccess): Promise<ImapFlow> {
   const client = new ImapFlow({
     host: access.imapHost,
     port: access.imapPort,
@@ -144,15 +179,61 @@ export async function withImap<T>(access: MailAccess, fn: (client: ImapFlow) => 
     greetingTimeout: access.isExternal ? 15000 : 10000,
     socketTimeout: 25000,
   });
-
+  client.on("error", () => { /* handled on next use */ });
   await client.connect();
-  try {
-    return await fn(client);
-  } finally {
-    await client.logout().catch(() => {
-      try { client.close(); } catch { /* ignore */ }
-    });
+  return client;
+}
+
+export async function withImap<T>(access: MailAccess, fn: (client: ImapFlow) => Promise<T>): Promise<T> {
+  const pool = getImapPool();
+  const key = poolKey(access);
+  let entry = pool.get(key);
+  if (!entry) {
+    entry = { client: null, queue: Promise.resolve(), timer: null };
+    pool.set(key, entry);
   }
+
+  const runTask = async (): Promise<T> => {
+    if (entry!.timer) {
+      clearTimeout(entry!.timer);
+      entry!.timer = null;
+    }
+
+    const execute = async (): Promise<T> => {
+      if (!entry!.client || !entry!.client.usable) {
+        destroyClient(entry!.client);
+        entry!.client = await createConnectedClient(access);
+      }
+      return await fn(entry!.client);
+    };
+
+    try {
+      return await execute();
+    } catch (err) {
+      // Single transparent retry with a fresh socket if the cached connection dropped
+      destroyClient(entry!.client);
+      entry!.client = null;
+      const msg = err instanceof Error ? err.message : "";
+      const isConnErr = /closed|not available|timeout|ECONNRESET|EPIPE|socket|connection/i.test(msg);
+      if (!isConnErr) throw err;
+      entry!.client = await createConnectedClient(access);
+      return await fn(entry!.client);
+    } finally {
+      entry!.timer = setTimeout(() => {
+        destroyClient(entry!.client);
+        entry!.client = null;
+        pool.delete(key);
+      }, IDLE_TTL_MS);
+      if (typeof entry!.timer.unref === "function") entry!.timer.unref();
+    }
+  };
+
+  const resultPromise = entry.queue.then(runTask, runTask);
+  entry.queue = resultPromise.then(
+    () => undefined,
+    () => undefined
+  );
+  return resultPromise;
 }
 
 export async function findSpecialFolder(

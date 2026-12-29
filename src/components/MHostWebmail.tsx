@@ -530,10 +530,32 @@ export function MHostWebmail() {
       const j = await res.json();
       setNotice(j.message || j.error || "Concluído.");
       if (j.ok) {
-        const isCurrent = selectedUid === uid && (!isUnified || selectedExtId === targetExt);
-        const removedCurrent =
-          ["delete", "archive", "mark-spam", "mark-ham", "move"].includes(action) && isCurrent;
-        if (removedCurrent) {
+        if (action === "mark-read" || action === "mark-unread") {
+          const nextSeen = action === "mark-read";
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.uid === uid && (!isUnified || (m.accountExtId ?? "") === targetExt)
+                ? { ...m, seen: nextSeen }
+                : m
+            )
+          );
+          return;
+        }
+        if (action === "star" || action === "unstar") {
+          const nextFlag = action === "star";
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.uid === uid && (!isUnified || (m.accountExtId ?? "") === targetExt)
+                ? { ...m, flagged: nextFlag }
+                : m
+            )
+          );
+          return;
+        }
+
+        const isRemoval = ["delete", "archive", "mark-spam", "mark-ham", "move"].includes(action);
+        if (isRemoval) {
+          const isCurrent = selectedUid === uid && (!isUnified || selectedExtId === targetExt);
           const idx = messages.findIndex(
             (m) => m.uid === uid && (!isUnified || (m.accountExtId ?? "") === targetExt)
           );
@@ -541,21 +563,24 @@ export function MHostWebmail() {
             (m) => !(m.uid === uid && (!isUnified || (m.accountExtId ?? "") === targetExt))
           );
           setMessages(remaining);
-          const nextMsg = idx >= 0 ? (remaining[idx] ?? remaining[idx - 1] ?? null) : null;
-          if (nextMsg) {
-            await openMessage(nextMsg.uid, isUnified ? (nextMsg.accountExtId ?? "") : activeExtId);
-            await Promise.all([loadMessages(activeFolder, page, query, searchScope, quickFilter), loadFolders()]);
-          } else {
-            const [fresh] = await Promise.all([loadMessages(activeFolder, page, query, searchScope, quickFilter), loadFolders()]);
-            if (fresh[0]) {
-              await openMessage(fresh[0].uid, isUnified ? (fresh[0].accountExtId ?? "") : activeExtId);
+          setTotalMsgs((t) => Math.max(0, t - 1));
+
+          if (isCurrent) {
+            const nextMsg = idx >= 0 ? (remaining[idx] ?? remaining[idx - 1] ?? null) : null;
+            if (nextMsg) {
+              await openMessage(nextMsg.uid, isUnified ? (nextMsg.accountExtId ?? "") : activeExtId);
             } else {
-              setSelectedUid(null);
-              setActiveMessage(null);
+              const fresh = await loadMessages(activeFolder, page, query, searchScope, quickFilter);
+              if (fresh[0]) {
+                await openMessage(fresh[0].uid, isUnified ? (fresh[0].accountExtId ?? "") : activeExtId);
+              } else {
+                setSelectedUid(null);
+                setActiveMessage(null);
+              }
             }
           }
-        } else {
-          await Promise.all([loadMessages(activeFolder, page, query, searchScope, quickFilter), loadFolders()]);
+          // Refresh folder counters silently in background without blocking UI
+          void loadFolders();
         }
       }
     } finally {
