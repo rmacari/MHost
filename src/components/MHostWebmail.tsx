@@ -135,8 +135,8 @@ export function MHostWebmail() {
     }
   }, [owner, domain, account, baseQs]);
 
-  const loadMessages = useCallback(async (fld = activeFolder, pg = page, q = query) => {
-    if (!owner || !domain || !account) return;
+  const loadMessages = useCallback(async (fld = activeFolder, pg = page, q = query): Promise<MailSummary[]> => {
+    if (!owner || !domain || !account) return [];
     setLoadingList(true);
     try {
       const res = await fetch(
@@ -145,11 +145,14 @@ export function MHostWebmail() {
       );
       const j = await res.json();
       if (res.ok) {
-        setMessages(j.messages || []);
+        const list: MailSummary[] = j.messages || [];
+        setMessages(list);
         setTotalMsgs(j.total || 0);
         setTotalPages(j.totalPages || 1);
+        return list;
       } else {
         setNotice(j.error || "Erro ao carregar e-mails.");
+        return [];
       }
     } finally {
       setLoadingList(false);
@@ -236,11 +239,28 @@ export function MHostWebmail() {
       const j = await res.json();
       setNotice(j.message || j.error || "Concluído.");
       if (j.ok) {
-        if (["delete", "archive", "mark-spam", "mark-ham", "move"].includes(action) && selectedUid === uid) {
-          setSelectedUid(null);
-          setActiveMessage(null);
+        const removedCurrent =
+          ["delete", "archive", "mark-spam", "mark-ham", "move"].includes(action) && selectedUid === uid;
+        if (removedCurrent) {
+          const idx = messages.findIndex((m) => m.uid === uid);
+          const remaining = messages.filter((m) => m.uid !== uid);
+          setMessages(remaining);
+          const nextUid = idx >= 0 ? (remaining[idx]?.uid ?? remaining[idx - 1]?.uid ?? null) : null;
+          if (nextUid) {
+            await openMessage(nextUid);
+            await Promise.all([loadMessages(activeFolder, page, query), loadFolders()]);
+          } else {
+            const [fresh] = await Promise.all([loadMessages(activeFolder, page, query), loadFolders()]);
+            if (fresh[0]?.uid) {
+              await openMessage(fresh[0].uid);
+            } else {
+              setSelectedUid(null);
+              setActiveMessage(null);
+            }
+          }
+        } else {
+          await Promise.all([loadMessages(activeFolder, page, query), loadFolders()]);
         }
-        await Promise.all([loadMessages(activeFolder, page, query), loadFolders()]);
       }
     } finally {
       setBusy(false);
@@ -378,7 +398,7 @@ export function MHostWebmail() {
       )}
 
       {/* 3-Column Shell */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[220px_340px_1fr]">
+      <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-[220px_340px_minmax(0,1fr)]">
         {/* Col 1: Pastas */}
         <aside className="hidden lg:flex flex-col bg-white border-r border-slate-200/80 p-3 gap-3 overflow-y-auto">
           <button

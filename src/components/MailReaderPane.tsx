@@ -54,7 +54,7 @@ function buildSafeHtmlDoc(html: string, blockExternalImages: boolean) {
   const csp = blockExternalImages
     ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:; font-src data:;">`
     : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data: cid:; font-src https: data:;">`;
-  return `<!doctype html><html><head><meta charset="utf-8">${csp}<base target="_blank"><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;color:#0f172a;margin:0;padding:4px;word-wrap:break-word;}img{max-width:100%;height:auto;}a{color:#0d9488;}</style></head><body>${html}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8">${csp}<base target="_blank"><style>html,body{max-width:100%;overflow-x:auto;}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;color:#0f172a;margin:0;padding:4px;word-wrap:break-word;}img{max-width:100%;height:auto;}table{max-width:100% !important;}a{color:#0d9488;}</style></head><body>${html}</body></html>`;
 }
 
 export function MailReaderPane({
@@ -106,7 +106,7 @@ export function MailReaderPane({
   const shouldBlockImages = blockExternalImages && !isTrustedSender && allowImagesForUid !== message.uid;
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#F4F6F9]">
+    <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden bg-[#F4F6F9]">
       {/* Toolbar */}
       <div className="bg-white border-b border-slate-200/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -151,18 +151,21 @@ export function MailReaderPane({
       </div>
 
       {/* Message card */}
-      <div className="flex-1 overflow-y-auto p-4 lg:p-6">
-        <div className="max-w-4xl mx-auto rounded-2xl bg-white border border-slate-200/80 shadow-xs p-5 lg:p-6 space-y-4">
-          <h2 className="text-lg font-bold text-slate-900 leading-snug">{message.subject}</h2>
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 lg:p-6">
+        <div className="max-w-4xl mx-auto w-full min-w-0 rounded-2xl bg-white border border-slate-200/80 shadow-xs p-5 lg:p-6 space-y-4">
+          <h2 className="text-lg font-bold text-slate-900 leading-snug break-words">{message.subject}</h2>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <div className="h-10 w-10 rounded-xl bg-teal-50 border border-teal-200/80 text-teal-700 font-bold text-xs flex items-center justify-center shrink-0">
                 {initials(message.fromName)}
               </div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 truncate">{message.fromName}</div>
-                <div className="text-xs font-mono text-slate-500 truncate">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-slate-900 truncate" title={message.fromName}>{message.fromName}</div>
+                <div
+                  className="text-xs font-mono text-slate-500 truncate"
+                  title={`${message.fromAddress} → ${message.to.join(", ") || `${account}@${domain}`}`}
+                >
                   {message.fromAddress} → {message.to.join(", ") || `${account}@${domain}`}
                 </div>
               </div>
@@ -195,8 +198,9 @@ export function MailReaderPane({
                   <button
                     type="button"
                     disabled={busy}
+                    title={`Bloquear ${message.fromAddress}`}
                     onClick={async () => { setShowSpamBox(false); await onAction("mark-spam", { blockTarget: message.fromAddress }); }}
-                    className="rounded-lg border border-rose-300 bg-white hover:bg-rose-100 text-rose-700 px-3 py-1.5 font-semibold disabled:opacity-50"
+                    className="max-w-full truncate rounded-lg border border-rose-300 bg-white hover:bg-rose-100 text-rose-700 px-3 py-1.5 font-semibold disabled:opacity-50"
                   >
                     Bloquear {message.fromAddress}
                   </button>
@@ -205,8 +209,9 @@ export function MailReaderPane({
                   <button
                     type="button"
                     disabled={busy}
+                    title={`Bloquear domínio ${senderDomain}`}
                     onClick={async () => { setShowSpamBox(false); await onAction("mark-spam", { blockTarget: senderDomain }); }}
-                    className="rounded-lg border border-rose-300 bg-white hover:bg-rose-100 text-rose-700 px-3 py-1.5 font-semibold disabled:opacity-50"
+                    className="max-w-full truncate rounded-lg border border-rose-300 bg-white hover:bg-rose-100 text-rose-700 px-3 py-1.5 font-semibold disabled:opacity-50"
                   >
                     Bloquear domínio {senderDomain}
                   </button>
@@ -249,11 +254,12 @@ export function MailReaderPane({
                   <button
                     type="button"
                     disabled={busy}
+                    title={`Sempre mostrar imagens de ${senderEmail}`}
                     onClick={async () => {
                       setAllowImagesForUid(message.uid);
                       await onTrustSender(senderEmail);
                     }}
-                    className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50"
+                    className="max-w-full truncate rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50"
                   >
                     Sempre mostrar de {senderEmail}
                   </button>
