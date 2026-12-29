@@ -11,6 +11,7 @@ import {
   Mail,
   MailOpen,
   Paperclip,
+  Printer,
   Reply,
   ShieldAlert,
   ShieldCheck,
@@ -81,6 +82,15 @@ function stripHtmlForTranslate(html: string): string {
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function buildSafeHtmlDoc(html: string, blockExternalImages: boolean) {
@@ -257,6 +267,61 @@ export function MailReaderPane({
   );
   const shouldBlockImages = blockExternalImages && !isTrustedSender && allowImagesForUid !== message.uid;
 
+  function handlePrint() {
+    if (!message || typeof document === "undefined") return;
+    const subj = translation ? translation.subject : message.subject;
+    const fromLabel =
+      message.fromName && message.fromName !== message.fromAddress
+        ? `${message.fromName} <${message.fromAddress}>`
+        : message.fromAddress || message.fromName;
+    const toLabel = message.to.join(", ") || `${account}@${domain}`;
+    const ccLabel = message.cc.join(", ");
+    const dateLabel = message.date ? new Date(message.date).toLocaleString("pt-BR") : "";
+    const csp = shouldBlockImages
+      ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:; font-src data:;">`
+      : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data: cid:; font-src https: data:;">`;
+    const bodyHtml = translation
+      ? `<pre style="white-space:pre-wrap;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.6;">${escapeHtml(translation.text || "")}</pre>`
+      : message.html
+        ? message.html
+        : `<pre style="white-space:pre-wrap;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.6;">${escapeHtml(message.text || "")}</pre>`;
+    const attsHtml =
+      message.attachments.length > 0
+        ? `<div class="p-atts"><b>Anexos (${message.attachments.length}):</b> ${message.attachments
+            .map((a) => `${escapeHtml(a.filename)} (${Math.max(1, Math.round(a.size / 1024))} KB)`)
+            .join(" · ")}</div>`
+        : "";
+    const docHtml = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="only light">${csp}<title>${escapeHtml(subj)}</title><style>@page{margin:16mm;}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#0f172a;background:#fff;margin:0;padding:0;font-size:13px;line-height:1.6;}.p-head{border-bottom:1px solid #cbd5e1;padding-bottom:12px;margin-bottom:16px;}.p-subj{font-size:18px;font-weight:700;margin:0 0 8px 0;color:#0f172a;}.p-meta{font-size:12px;color:#334155;line-height:1.5;}.p-meta b{color:#0f172a;}.p-body img{max-width:100%;height:auto;}.p-body table{max-width:100% !important;}.p-atts{margin-top:18px;padding-top:10px;border-top:1px dashed #cbd5e1;font-size:11px;color:#475569;}</style></head><body><div class="p-head"><h1 class="p-subj">${escapeHtml(subj)}</h1><div class="p-meta"><div><b>De:</b> ${escapeHtml(fromLabel)}</div><div><b>Para:</b> ${escapeHtml(toLabel)}</div>${ccLabel ? `<div><b>Cc:</b> ${escapeHtml(ccLabel)}</div>` : ""}${dateLabel ? `<div><b>Data:</b> ${escapeHtml(dateLabel)}</div>` : ""}</div></div><div class="p-body">${bodyHtml}</div>${attsHtml}</body></html>`;
+
+    const iframe = document.createElement("iframe");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    iframe.setAttribute("aria-hidden", "true");
+    document.body.appendChild(iframe);
+
+    const cleanup = () => {
+      try {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      } catch { /* ignore */ }
+    };
+
+    iframe.onload = () => {
+      setTimeout(() => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+        } finally {
+          setTimeout(cleanup, 1500);
+        }
+      }, 150);
+    };
+    iframe.srcdoc = docHtml;
+  }
+
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden bg-white">
       {/* Toolbar em 1 linha única (sem quebrar Spam/Scam) */}
@@ -336,6 +401,15 @@ export function MailReaderPane({
               <Filter className="h-3.5 w-3.5 text-teal-600" />
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={handlePrint}
+            title="Imprimir / Salvar em PDF"
+            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 p-1.5 font-medium text-slate-700 shrink-0"
+          >
+            <Printer className="h-3.5 w-3.5 text-teal-600" />
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
