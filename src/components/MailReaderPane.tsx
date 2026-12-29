@@ -129,7 +129,11 @@ export function MailReaderPane({
   const [translateError, setTranslateError] = useState<string | null>(null);
   const [inspecting, setInspecting] = useState(false);
   const [inspection, setInspection] = useState<{
+    locale?: "pt-BR" | "en" | "es";
     verdict: "safe" | "warning" | "danger";
+    riskScore: number;
+    impersonatedBrand?: string;
+    hint?: string;
     fromEmail: string;
     fromDomain: string;
     returnPath: string;
@@ -138,6 +142,10 @@ export function MailReaderPane({
     spf: string;
     dkim: string;
     dmarc: string;
+    rspamdScore?: number | null;
+    rspamdSymbols?: string[];
+    domainAgeDays?: number | null;
+    dnsblHits?: string[];
     alerts: string[];
     links: Array<{ domain: string; status: "official" | "external" | "suspicious"; reason: string }>;
   } | null>(null);
@@ -145,6 +153,7 @@ export function MailReaderPane({
 
   useEffect(() => {
     setShowSpamBox(false);
+    setShowHamBox(false);
     setAllowImagesForUid(null);
     setDismissedReceiptUid(null);
     setTranslation(null);
@@ -160,7 +169,10 @@ export function MailReaderPane({
     }
     setInspecting(true);
     try {
-      const qs = `owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}${extId ? `&extId=${encodeURIComponent(extId)}` : ""}&folder=${encodeURIComponent(folder)}&uid=${message.uid}`;
+      const uiLocale =
+        (typeof window !== "undefined" && (localStorage.getItem("mhost_locale") || localStorage.getItem("mhost-locale") || document.documentElement.lang)) ||
+        "pt-BR";
+      const qs = `owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}${extId ? `&extId=${encodeURIComponent(extId)}` : ""}&folder=${encodeURIComponent(folder)}&uid=${message.uid}&locale=${encodeURIComponent(uiLocale)}`;
       const res = await fetch(`/api/mail/inspect?${qs}`, { cache: "no-store" });
       const j = await res.json();
       if (j.ok) setInspection(j);
@@ -553,97 +565,193 @@ export function MailReaderPane({
           </div>
         )}
 
-        {inspection && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold border ${
-                  inspection.verdict === "safe"
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                    : inspection.verdict === "warning"
-                      ? "bg-amber-50 border-amber-200 text-amber-900"
-                      : "bg-rose-50 border-rose-200 text-rose-700"
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {inspection.verdict === "safe"
-                  ? "E-mail Autêntico (Baixo risco)"
+        {inspection && (() => {
+          const L = inspection.locale || "pt-BR";
+          const tr =
+            L === "en"
+              ? {
+                  safe: "Low Risk — Signature Valid",
+                  warn: "Attention — Moderate Risk",
+                  danger: "High Risk — Likely Phishing / Fraud",
+                  risk: "Risk",
+                  rspamd: "Rspamd Score",
+                  age: "Domain Age",
+                  dnsbl: "DNSBL / Blocklist",
+                  clean: "Clean",
+                  listed: "Listed",
+                  unavail: "N/A",
+                  days: "days",
+                  recent: "New",
+                  blockDom: `Block domain ${senderDomain} + Delete`,
+                }
+              : L === "es"
+                ? {
+                    safe: "Bajo Riesgo — Firma Válida",
+                    warn: "Atención — Riesgo Moderado",
+                    danger: "Alto Riesgo — Probable Estafa / Phishing",
+                    risk: "Riesgo",
+                    rspamd: "Puntuación Rspamd",
+                    age: "Antigüedad",
+                    dnsbl: "DNSBL / Lista negra",
+                    clean: "Limpio",
+                    listed: "Listado",
+                    unavail: "N/D",
+                    days: "días",
+                    recent: "Reciente",
+                    blockDom: `Bloquear dominio ${senderDomain} + Eliminar`,
+                  }
+                : {
+                    safe: "Baixo Risco — Assinatura Válida",
+                    warn: "Atenção — Risco Moderado",
+                    danger: "Alto Risco — Provável Golpe / Fraude",
+                    risk: "Risco",
+                    rspamd: "Score Rspamd",
+                    age: "Idade do domínio",
+                    dnsbl: "DNSBL / Blacklist",
+                    clean: "Limpo",
+                    listed: "Listado",
+                    unavail: "Indisp.",
+                    days: "dias",
+                    recent: "Recente",
+                    blockDom: `Bloquear domínio ${senderDomain} + Apagar`,
+                  };
+          const scorePct = Math.min(100, Math.max(0, Number(inspection.riskScore ?? 0)));
+          const barColor = scorePct >= 60 ? "bg-rose-500" : scorePct >= 25 ? "bg-amber-500" : "bg-emerald-500";
+          const authOk = inspection.spf === "pass" && inspection.dkim === "pass" && inspection.dmarc === "pass";
+          const authFail = inspection.spf === "fail" || inspection.dkim === "fail" || inspection.dmarc === "fail";
+          return (
+            <div
+              className={`rounded-xl border p-3 space-y-2.5 text-xs ${
+                inspection.verdict === "danger"
+                  ? "border-rose-300 bg-rose-50/40"
                   : inspection.verdict === "warning"
-                    ? "Atenção (Risco moderado)"
-                    : "Suspeito / Possível Golpe (Alto risco)"}
-              </div>
-              <button
-                type="button"
-                onClick={() => setInspection(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
-                title="Fechar verificação"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 text-[11px]">
-              {(["spf", "dkim", "dmarc"] as const).map((k) => {
-                const v = inspection[k];
-                const cls =
-                  v === "pass"
-                    ? "text-emerald-600"
-                    : v === "fail"
-                      ? "text-rose-600"
-                      : "text-amber-600";
-                return (
-                  <div key={k} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
-                    <div className="text-[10px] uppercase font-semibold text-slate-400">{k}</div>
-                    <div className={`font-bold uppercase ${cls}`}>
-                      {v === "pass" ? "✓ PASS" : v === "fail" ? "✗ FAIL" : v.toUpperCase()}
-                    </div>
+                    ? "border-amber-300 bg-amber-50/40"
+                    : "border-slate-200 bg-slate-50"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold border ${
+                    inspection.verdict === "safe"
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                      : inspection.verdict === "warning"
+                        ? "bg-amber-50 border-amber-200 text-amber-900"
+                        : "bg-rose-50 border-rose-200 text-rose-700"
+                  }`}
+                >
+                  {inspection.verdict === "danger" ? <ShieldAlert className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                  {inspection.verdict === "safe" ? tr.safe : inspection.verdict === "warning" ? tr.warn : tr.danger}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-500 font-mono">{tr.risk}:</span>
+                  <div className="w-20 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                    <div className={`h-full rounded-full ${barColor}`} style={{ width: `${scorePct}%` }} />
                   </div>
-                );
-              })}
-            </div>
-
-            {inspection.alerts.length > 0 && (
-              <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 space-y-0.5 text-[11px] text-rose-700">
-                {inspection.alerts.map((al, i) => (
-                  <div key={i}>⚠ {al}</div>
-                ))}
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 font-mono">
-              {inspection.returnPath && (
-                <span>
-                  Return-Path: <strong className="text-slate-800">{inspection.returnPath}</strong>
-                </span>
-              )}
-              {inspection.replyTo && (
-                <span>
-                  Reply-To: <strong className="text-slate-800">{inspection.replyTo}</strong>
-                </span>
-              )}
-            </div>
-
-            {inspection.links.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200/70">
-                <span className="text-[10px] font-semibold text-slate-400 self-center mr-1">Links:</span>
-                {inspection.links.map((l) => (
-                  <span
-                    key={l.domain}
-                    className={`rounded-md border px-2 py-0.5 text-[10px] font-mono font-semibold ${
-                      l.status === "official"
-                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                        : l.status === "suspicious"
-                          ? "bg-rose-50 border-rose-200 text-rose-700"
-                          : "bg-white border-slate-200 text-slate-600"
-                    }`}
+                  <strong className={`text-[11px] font-mono ${scorePct >= 60 ? "text-rose-600" : scorePct >= 25 ? "text-amber-600" : "text-emerald-600"}`}>
+                    {scorePct}/100
+                  </strong>
+                  <button
+                    type="button"
+                    onClick={() => setInspection(null)}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                    title="Fechar verificação"
                   >
-                    {l.domain} ({l.reason})
-                  </span>
-                ))}
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-            )}
-          </div>
-        )}
+
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 text-[11px]">
+                <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                  <div className="text-[10px] uppercase font-semibold text-slate-400">SPF · DKIM · DMARC</div>
+                  <div className={`font-bold font-mono uppercase ${authFail ? "text-rose-600" : authOk ? "text-emerald-600" : "text-amber-600"}`}>
+                    {inspection.spf} · {inspection.dkim} · {inspection.dmarc}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                  <div className="text-[10px] uppercase font-semibold text-slate-400">{tr.rspamd}</div>
+                  <div className={`font-bold font-mono truncate ${inspection.rspamdScore != null && inspection.rspamdScore >= 6 ? "text-rose-600" : "text-slate-700"}`}>
+                    {inspection.rspamdScore != null ? `${inspection.rspamdScore.toFixed(1)}${inspection.rspamdSymbols?.length ? ` · ${inspection.rspamdSymbols[0]}` : ""}` : tr.unavail}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                  <div className="text-[10px] uppercase font-semibold text-slate-400">{tr.age}</div>
+                  <div className={`font-bold font-mono ${inspection.domainAgeDays != null && inspection.domainAgeDays < 90 ? "text-rose-600" : "text-slate-700"}`}>
+                    {inspection.domainAgeDays != null
+                      ? `${inspection.domainAgeDays} ${tr.days}${inspection.domainAgeDays < 90 ? ` (${tr.recent})` : ""}`
+                      : tr.unavail}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                  <div className="text-[10px] uppercase font-semibold text-slate-400">{tr.dnsbl}</div>
+                  <div className={`font-bold font-mono ${inspection.dnsblHits?.length ? "text-rose-600" : "text-emerald-600"}`}>
+                    {inspection.dnsblHits?.length ? `${tr.listed} (${inspection.dnsblHits.length})` : tr.clean}
+                  </div>
+                </div>
+              </div>
+
+              {inspection.alerts.length > 0 && (
+                <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 space-y-1 text-[11px] text-rose-700">
+                  {inspection.alerts.map((al, i) => (
+                    <div key={i}>⚠ {al}</div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 font-mono">
+                {inspection.returnPath && (
+                  <span>
+                    Return-Path: <strong className="text-slate-800">{inspection.returnPath}</strong>
+                  </span>
+                )}
+                {inspection.replyTo && (
+                  <span>
+                    Reply-To: <strong className="text-slate-800">{inspection.replyTo}</strong>
+                  </span>
+                )}
+              </div>
+
+              {inspection.links.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200/70">
+                  <span className="text-[10px] font-semibold text-slate-400 self-center mr-1">Links:</span>
+                  {inspection.links.map((l) => (
+                    <span
+                      key={l.domain}
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-mono font-semibold ${
+                        l.status === "official"
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                          : l.status === "suspicious"
+                            ? "bg-rose-50 border-rose-200 text-rose-700"
+                            : "bg-white border-slate-200 text-slate-600"
+                      }`}
+                    >
+                      {l.domain} ({l.reason})
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {(inspection.hint || (inspection.verdict === "danger" && canGlobalBlock && senderDomain && !isSpamFolder)) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70">
+                  <span className="text-[11px] text-slate-500">{inspection.hint}</span>
+                  {inspection.verdict === "danger" && canGlobalBlock && senderDomain && !isSpamFolder && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setInspection(null);
+                        await onAction("mark-spam", { blockTarget: senderDomain, purge: true });
+                      }}
+                      className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                    >
+                      {tr.blockDom}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {translation && (
           <div className="rounded-xl bg-teal-50 border border-teal-200 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-teal-800">

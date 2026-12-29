@@ -1,6 +1,13 @@
 import { simpleParser } from "mailparser";
 import { NextResponse } from "next/server";
 import { authorizeMailbox, withImap } from "@/lib/mail-client";
+import {
+  checkSpamhausDbl,
+  evaluateForensics,
+  lookupDomainAgeDays,
+  normalizeLocale,
+  scanRspamcQuick,
+} from "@/lib/mail-phishing";
 
 const SHORTENERS = new Set(["bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "rb.gy", "cutt.ly", "shorturl.at"]);
 
@@ -48,6 +55,7 @@ export async function GET(req: Request) {
   const extId = url.searchParams.get("extId") || "";
   const folder = url.searchParams.get("folder") || "INBOX";
   const uid = Number(url.searchParams.get("uid") || 0);
+  const locale = normalizeLocale(url.searchParams.get("locale") || req.headers.get("accept-language"));
 
   if (!Number.isInteger(uid) || uid <= 0) {
     return NextResponse.json({ ok: false, error: "UID inválido" }, { status: 400 });
@@ -70,9 +78,12 @@ export async function GET(req: Request) {
     });
 
     const parsed = await simpleParser(rawBuffer);
-    const fromEmail = (parsed.from?.value?.[0]?.address || "").toLowerCase();
+    const fromVal = parsed.from?.value?.[0];
+    const fromName = (fromVal?.name || "").trim();
+    const fromEmail = (fromVal?.address || "").toLowerCase();
     const fromDomain = fromEmail.includes("@") ? fromEmail.split("@")[1] : "";
     const fromRoot = fromDomain ? rootDomain(fromDomain) : "";
+    const subject = (parsed.subject || "").trim();
 
     const returnPath = extractEmail(parsed.headers.get("return-path"));
     const returnDomain = returnPath.includes("@") ? returnPath.split("@")[1] : "";
@@ -124,39 +135,59 @@ export async function GET(req: Request) {
     }
 
     const links = Array.from(domainMap.values()).slice(0, 12);
-    const alerts: string[] = [];
-
-    if (spf === "fail") alerts.push("SPF falhou: o servidor que enviou não está autorizado pelo domínio remetente.");
-    if (dkim === "fail") alerts.push("Assinatura DKIM inválida ou adulterada.");
-    if (dmarc === "fail") alerts.push("Política DMARC falhou (possível falsificação de remetente).");
-    if (replyDomain && fromRoot && rootDomain(replyDomain) !== fromRoot) {
-      alerts.push(`Reply-To aponta para outro domínio (${replyTo}).`);
-    }
-    if (links.some((l) => l.status === "suspicious")) {
-      alerts.push("Contém links suspeitos (encurtador ou endereço IP direto).");
-    }
-
     const returnPathMatches = Boolean(!returnDomain || !fromRoot || rootDomain(returnDomain) === fromRoot);
-    if (!returnPathMatches && spf !== "pass") {
-      alerts.push(`Return-Path divergente (${returnPath}).`);
-    }
+    const replyDomainMismatch = Boolean(replyDomain && fromRoot && rootDomain(replyDomain) !== fromRoot);
+    const plainText = (
+      (parsed.text || "") +
+      "\n" +
+      (typeof parsed.html === "string"
+        ? parsed.html.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")
+        : "")
+    )
+      .replace(/\s+/g, " ")
+      .trim();
 
-    let verdict: "safe" | "warning" | "danger" = "safe";
-    if (spf === "fail" || dkim === "fail" || dmarc === "fail" || links.some((l) => l.status === "suspicious")) {
-      verdict = "danger";
-    } else if (
-      alerts.length > 0 ||
-      (spf === "none" && dkim === "none") ||
-      spf === "softfail" ||
-      (!returnPathMatches && dmarc !== "pass")
-    ) {
-      verdict = "warning";
-    }
+    const domainsToCheck = [fromRoot, ...links.filter((l) => l.status !== "official").map((l) => rootDomain(l.domain))].filter(Boolean);
+
+    const [rspamdRes, ageRes, dblRes] = await Promise.allSettled([
+      scanRspamcQuick(rawBuffer),
+      fromRoot ? lookupDomainAgeDays(fromRoot) : Promise.resolve(null),
+      checkSpamhausDbl(domainsToCheck),
+    ]);
+
+    const rspamd = rspamdRes.status === "fulfilled" ? rspamdRes.value : null;
+    const domainAgeDays = ageRes.status === "fulfilled" ? ageRes.value : null;
+    const dnsblHits = dblRes.status === "fulfilled" ? dblRes.value : [];
+
+    const forensics = evaluateForensics({
+      locale,
+      fromName,
+      fromEmail,
+      fromDomain,
+      fromRoot,
+      subject,
+      plainText,
+      returnPath,
+      returnPathMatches,
+      replyTo,
+      replyDomainMismatch,
+      spf,
+      dkim,
+      dmarc,
+      links,
+      rspamd,
+      domainAgeDays,
+      dnsblHits,
+    });
 
     return NextResponse.json(
       {
         ok: true,
-        verdict,
+        locale,
+        verdict: forensics.verdict,
+        riskScore: forensics.riskScore,
+        impersonatedBrand: forensics.impersonatedBrand,
+        hint: forensics.hint,
         fromEmail,
         fromDomain,
         returnPath,
@@ -165,7 +196,11 @@ export async function GET(req: Request) {
         spf,
         dkim,
         dmarc,
-        alerts,
+        rspamdScore: rspamd?.score ?? null,
+        rspamdSymbols: rspamd?.symbols ?? [],
+        domainAgeDays,
+        dnsblHits,
+        alerts: forensics.alerts,
         links,
       },
       { headers: { "Cache-Control": "no-store" } }
