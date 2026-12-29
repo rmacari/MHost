@@ -70,6 +70,7 @@ DISABLE_FINGERPRINT=true
 ALLOW_LONG_SESSION=true
 DEFAULT_LANGUAGE=${CYPHT_DEFAULT_LANG}
 DEFAULT_SETTING_LANGUAGE=${CYPHT_DEFAULT_LANG}
+DEFAULT_SETTING_THEME=zephyr
 DEFAULT_SETTING_TIMEZONE=America/Sao_Paulo
 DEFAULT_SETTING_DEFAULT_SORT_ORDER=arrival
 CYPHT_MODULES=core,contacts,local_contacts,carddav_contacts,imap,smtp,account,idle_timer,calendar,themes,nux,history,saved_searches,advanced_search,highlights,profiles,inline_message,imap_folders,keyboard_shortcuts,tags,brute_force,desktop_notifications,scheduled_sends,sievefilters,pgp
@@ -105,15 +106,23 @@ if 'MHOST_SSO:' not in s2:
         open(smtp_file, 'w').write(s2)
 PY
 
-# Inject clean MHost sidebar ordering CSS into Cypht (Email/INBOX first, Compose highlighted, secondary links below)
-MHOST_CSS_MARKER="/* MHOST_SIDEBAR_ORDER */"
-if ! grep -q "$MHOST_CSS_MARKER" "$CYPHT_DIR/modules/core/site.css" 2>/dev/null; then
-  cat << 'CSSEOF' >> "$CYPHT_DIR/modules/core/site.css"
+# Inject clean MHost sidebar ordering CSS into Cypht (idempotent replacement)
+python3 - "$CYPHT_DIR/modules/core/site.css" << 'PY'
+import sys, re
+p = sys.argv[1]
+s = open(p).read()
+s = re.sub(r'\n*/\* MHOST_SIDEBAR_ORDER \*/.*$', '', s, flags=re.S)
+css = """
 
 /* MHOST_SIDEBAR_ORDER */
 .folder_list {
   display: flex !important;
   flex-direction: column !important;
+  overflow-y: auto !important;
+  padding-bottom: 18px !important;
+}
+.folder_list > * {
+  flex-shrink: 0 !important;
 }
 .folder_list > .menu_home { order: 1; }
 .folder_list > form, .folder_list > .search_terms { order: 2; }
@@ -143,9 +152,14 @@ if ! grep -q "$MHOST_CSS_MARKER" "$CYPHT_DIR/modules/core/site.css" 2>/dev/null;
 .folder_list > .main > ul.folders > li.menu_compose > a i {
   color: #ffffff !important;
 }
+.folder_list > .src_name {
+  min-height: 32px;
+  align-items: center;
+}
 .folder_list > .src_name, .folder_list > div { order: 10; }
-CSSEOF
-fi
+"""
+open(p, 'w').write(s + css)
+PY
 
 # Remove legacy *mhost_master rows from Cypht DB if any
 mysql -u root mhost_cypht -e "DELETE FROM hm_user_settings WHERE username LIKE '%*mhost_master';" 2>/dev/null || true
