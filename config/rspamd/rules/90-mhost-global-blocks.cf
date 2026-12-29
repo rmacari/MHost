@@ -1,0 +1,96 @@
+# MHost - Bloqueios globais de spam e fraude
+# Aplicacao global pelo Amavis
+
+header MHOST_BLOCKED_SENDER From:addr =~ /\@(?:[a-z0-9-]+\.)*(?:americanas\.com(?:\.br)?|e-notafiscal\.com|enotafiscal\.com|fiscalnotas\.com|aguagraptoveria\.cfd|aguaresurreccion\.cfd|aguawelwitschia\.cfd|brazilpipa\.cfd|boats52\.boats|boats781\.lat|hotelbonitomotobox\.com\.br|pagamentosecompras12\.servicobdigital\.com|empreendedorprime\.com|i\.ibases\.com\.br|c\.ibases\.com\.br|abnportasecompensados\.com\.br)$/i
+
+describe MHOST_BLOCKED_SENDER Remetente identificado em campanhas indesejadas ou fraudulentas
+
+score MHOST_BLOCKED_SENDER 10.0
+
+# MHOST_INBOX_CAMPAIGNS
+header MHOST_INBOX_CAMPAIGNS From:addr =~ /\@(?:[a-z0-9-]+\.)*(?:neocomunicar2\.com|solucoesnex\.com|sendbrl26\.com|residuos3\.com|sercorban\.com|atrushx6\.com|atendes1\.com|sendbrl22\.com|infovia2\.com|nac\.qdowin\.store|nacional\.stlves\.store|station\-nova\.informemailsend3\.space|email5715\.tecnicalconnect\.boats|takatoor\.com)$/i
+describe MHOST_INBOX_CAMPAIGNS Remetente de campanha indesejada identificada na auditoria MHost
+score MHOST_INBOX_CAMPAIGNS 10.0
+
+header MHOST_SPAM_NOVIDADES From:addr =~ /@novidades\.serasa\.com\.br$/i
+describe MHOST_SPAM_NOVIDADES Campanha de spam confirmada
+score MHOST_SPAM_NOVIDADES 10.0
+
+header MHOST_SPAM_INFO4 From:addr =~ /@info4\.clubedescontos\.com$/i
+describe MHOST_SPAM_INFO4 Campanha de spam confirmada
+score MHOST_SPAM_INFO4 10.0
+
+blacklist_from *@lists.apevi.com.br
+blacklist_from *@empresarialtopbr.com.br
+blacklist_from *@ourotopofertas.com.br
+blacklist_from *@promovalider.com.br
+blacklist_from *@lancamentosvip.one
+blacklist_from *@arcapromove.com.br
+blacklist_from *@upgradecorporate.com.br
+blacklist_from *@divulgandonarede.com.br
+blacklist_from *@b2bservices.online
+blacklist_from *@colorfulsunshine.online
+blacklist_from *@b2bmagic.online
+blacklist_from *@exaustoreolicoferroarte.com.br
+blacklist_from *@viagerencia1.com
+blacklist_from *@ebicompany.com
+blacklist_from *@interestingthing.online
+blacklist_from *@avisoscorban.com
+blacklist_from *@primedigital.com
+blacklist_from *@ad.cyberhome.ne.jp
+blacklist_from *@merely.co.za
+blacklist_from *@vexuslog.com
+blacklist_from *@campanhascenturion.com
+blacklist_from *@aa.cyberhome.ne.jp
+blacklist_from *@emailsimples.com
+blacklist_from *@rewards.km.dmpacub.com
+blacklist_from *@fins.ra.consorciosfgaspari.com.br
+blacklist_from *@p73t.vinci.stat-avance.com.br
+blacklist_from *@8ral.ra.consorciosfgaspari.com.br
+blacklist_from *@8g5hl6.muitolindoisso.com.br
+blacklist_from *@8zn1.kraken.storeweb2002.com.br
+blacklist_from *@hbri.ats.superstats.com.br
+blacklist_from *@2cwz.falkor.storeweb2001.com.br
+blacklist_from *@s0m7t9.ver-3.deprimeiralinha.com.br
+blacklist_from *@vianfe1.com
+blacklist_from *@cf1r.oes.e-promocoes.com.br
+blacklist_from *@rpni.falkor.storeweb2001.com.br
+blacklist_from *@7j1o.osiris.consorciosfg.com.br
+blacklist_from *@u184.osiris.consorciosfg.com.br
+blacklist_from *@7lwm.odin.fgaspariconsorcios.com.br
+blacklist_from *@dayl.odin.fgaspariconsorcios.com.br
+blacklist_from *@vdac.osiris.consorciosfg.com.br
+blacklist_from *@gq6cow.muitolindoisso.com.br
+blacklist_from *@pytf.odin.fgaspariconsorcios.com.br
+blacklist_from *@nz3h.odin.fgaspariconsorcios.com.br
+blacklist_from *@nwhki4.muitolindoisso.com.br
+blacklist_from *@3zpt.odin.fgaspariconsorcios.com.br
+blacklist_from *@tn4q.ats.superstats.com.br
+blacklist_from *@b0yn.viii-rec.basegeral8001.com.br
+blacklist_from *@6oyv.zvxlo.parteboa.com.br
+blacklist_from *@gpq6wr.muitolindoisso.com.br
+blacklist_from *@lpkz.odin.fgaspariconsorcios.com.br
+blacklist_from *@gh3wue.muitolindoisso.com.br
+blacklist_from *@nklj.osiris.consorciosfg.com.br
+blacklist_from *@4m5xuvm1.casadoverde.com
+blacklist_from *@g8gr.odin.fgaspariconsorcios.com.br
+blacklist_from *@706nh7.ver-3.deprimeiralinha.com.br
+blacklist_from *@htbn4l.ver-3.deprimeiralinha.com.br
+blacklist_from *@q60f.odin.fgaspariconsorcios.com.br
+blacklist_from *@qcpp.ra.consorciosfgaspari.com.br
+blacklist_from *@pw7hox.muitolindoisso.com.br
+blacklist_from *@78go.vinci.stat-avance.com.br
+blacklist_from *@nexysol.com
+blacklist_from *@relatorios07g.folhasmuiracatiara.shop
+blacklist_from *@m41.nekbd.com
+blacklist_from *@ev41.oes.e-promocoes.com.br
+blacklist_from *@campanhasbradesco.com.br
+blacklist_from *@analises0693.futurautos.autos
+blacklist_from *@ab.hotelbonitomotobox.com.br
+blacklist_from *@dnf.hotelbonitomotobox.com.br
+blacklist_from *@nfe.fiscalnotas.com
+blacklist_from *@cliente.com
+blacklist_from *@sac2273.mercadoharibo.cfd
+blacklist_from *@mail07.aguagraptoveria.cfd
+blacklist_from *@corprate47.solucoeslog.shop
+blacklist_from *@faturasgobalusd.website

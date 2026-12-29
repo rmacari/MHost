@@ -1,0 +1,367 @@
+# Score mínimo para spam
+required_score 4.0
+
+# Habilitar Bayes
+use_bayes 1
+bayes_auto_learn 1
+bayes_auto_learn_threshold_spam 6.0
+bayes_auto_learn_threshold_nonspam 0.1
+
+# RBL checks
+skip_rbl_checks 0
+
+# Pontuações extras para padrões comuns de spam
+score RCVD_IN_SORBS_DUL 3.0
+score RCVD_IN_PBL 3.0
+score RCVD_IN_XBL 3.0
+score URIBL_BLACK 5.0
+score URIBL_RED 3.0
+
+# Aumentar score para headers suspeitos
+score HEADER_FROM_DIFFERENT_DOMAINS 3.0
+score FROM_EXCESS_BASE64 2.0
+score T_SHORT_SHORTNER 2.0
+score RCVD_IN_MSPIKE_BL 3.0
+
+# Bloquear padrão de spam com currículo falso
+header FAKE_CURRICULO Subject =~ /Curr[íi]culo/i
+score FAKE_CURRICULO 3.0
+
+# Desabilitar listas Validity que causam falsos negativos
+score RCVD_IN_VALIDITY_CERTIFIED 0
+score RCVD_IN_VALIDITY_SAFE 0
+score RCVD_IN_VALIDITY_RPBL 3.0
+
+# Bloquear família de domínios basegeral
+header SPAM_BASEGERAL From =~ /basegeral\d+/i
+score SPAM_BASEGERAL 5.0
+
+# Bloquear família de domínios spammers conhecidos
+header SPAM_PREPAREIO From =~ /prepareiomelhor/i
+score SPAM_PREPAREIO 5.0
+
+header SPAM_SUCESSO_WE From =~ /sucesso\.we\.bs/i
+score SPAM_SUCESSO_WE 5.0
+
+header SPAM_NOSSABASE From =~ /nossabase\d*/i
+score SPAM_NOSSABASE 5.0
+
+header SPAM_SUPERSTATS From =~ /superstats\.com\.br/i
+score SPAM_SUPERSTATS 5.0
+
+header SPAM_OFERTASTENTADORAS From =~ /ofertastentadoras/i
+score SPAM_OFERTASTENTADORAS 5.0
+
+header SPAM_PLANOSDESAUDE From =~ /planosdesaudeparticular/i
+score SPAM_PLANOSDESAUDE 5.0
+
+header SPAM_ICARUSCONSULTORES From =~ /icarusconsultores/i
+score SPAM_ICARUSCONSULTORES 5.0
+
+# Bloquear phishing de storage/cloud
+header PHISHING_STORAGE Subject =~ /storage.*(full|maxed|upgrade)/i
+score PHISHING_STORAGE 4.0
+
+# Bloquear links suspeitos Amazon S3 em emails
+body SPAM_S3_PHISHING /s3\.amazonaws\.com.*mnr/i
+score SPAM_S3_PHISHING 5.0
+
+# Bloquear spammers frequentes identificados nos logs
+header SPAM_RESPONSIVE_JP From =~ /responsive-jp\.com/i
+score SPAM_RESPONSIVE_JP 5.0
+
+header SPAM_BALKAN From =~ /balkan-sport\.net/i
+score SPAM_BALKAN 5.0
+
+header SPAM_INFORMMESSAGE From =~ /informmessagebox/i
+score SPAM_INFORMMESSAGE 5.0
+
+header SPAM_RIOCORBAN From =~ /riocorban\.com/i
+score SPAM_RIOCORBAN 5.0
+
+header SPAM_SENSOEBS From =~ /sensoebs\.com/i
+score SPAM_SENSOEBS 5.0
+
+header SPAM_VIAPRODS From =~ /viaprods\.com/i
+score SPAM_VIAPRODS 5.0
+
+header SPAM_INFORMATIVO From =~ /informativoconvenio\.com\.br/i
+score SPAM_INFORMATIVO 5.0
+
+# Novos spammers identificados nos logs
+header SPAM_ONEBESTITEMS From =~ /onebestitems\.shop/i
+score SPAM_ONEBESTITEMS 5.0
+
+header SPAM_KDMGHANA From =~ /kdmghana\.com/i
+score SPAM_KDMGHANA 5.0
+
+header SPAM_BRAZILLIMO From =~ /brazillimo\.com/i
+score SPAM_BRAZILLIMO 5.0
+
+header SPAM_WINSTON From =~ /winstonserrato/i
+score SPAM_WINSTON 5.0
+
+header SPAM_INFORMMESSAGE2 Received =~ /informmessagebox/i
+score SPAM_INFORMMESSAGE2 5.0
+
+# Bloquear scam de cotação de passagens
+header SCAM_FOOTBALL_ACADEMY From =~ /inter-academyfootball/i
+score SCAM_FOOTBALL_ACADEMY 5.0
+
+# Padrão geral de scam de cotação de viagem
+header SCAM_COTACAO Subject =~ /Cota[çc][aã]o.*(viagem|voo|passagem)/i
+score SCAM_COTACAO 0.0
+
+header PHISHING_VIVO_FROM From =~ /vivo/i
+header PHISHING_VIVO_REAL From !~ /\@vivo\.com\.br$/i
+meta PHISHING_VIVO_COMBO (PHISHING_VIVO_FROM && PHISHING_VIVO_REAL)
+score PHISHING_VIVO_COMBO 5.0
+describe PHISHING_VIVO_COMBO Phishing fingindo ser Vivo
+
+uri SPAM_VOLA_SHORTENER /vo\.la\//i
+score SPAM_VOLA_SHORTENER 2.5
+describe SPAM_VOLA_SHORTENER URL shortener vo.la usado em spam
+
+header SPAM_GRIBU_LV From =~ /\@gribu\.lv/i
+score SPAM_GRIBU_LV 5.0
+describe SPAM_GRIBU_LV Spam saude golpe visao gribu.lv
+
+header SPAM_REVITDEV From =~ /\@revitdev\.com/i
+score SPAM_REVITDEV 5.0
+describe SPAM_REVITDEV Phishing Vivo revitdev.com
+
+header SPAM_AUDIONEX From =~ /audionex|prepareiomelhor|sucesso\.we\.bs/i
+score SPAM_AUDIONEX 5.0
+describe SPAM_AUDIONEX Spam produto saude zumbido ouvido
+
+header SPAM_BL_OCSD_ORG From =~ /\@ocsd\.org/i
+score SPAM_BL_OCSD_ORG 5.0
+describe SPAM_BL_OCSD_ORG Blacklist ocsd.org
+
+header SPAM_SUBJ_MQZK9KZD Subject =~ /CNN Health exclusive: The/i
+score SPAM_SUBJ_MQZK9KZD 2.0
+describe SPAM_SUBJ_MQZK9KZD Assunto spam detectado
+
+header SPAM_BL_GRIBU_LV From =~ /\@gribu\.lv/i
+score SPAM_BL_GRIBU_LV 5.0
+describe SPAM_BL_GRIBU_LV Blacklist gribu.lv
+
+header SPAM_SUBJ_MQZKBH23 Subject =~ /Natural vision restoratio/i
+score SPAM_SUBJ_MQZKBH23 2.0
+describe SPAM_SUBJ_MQZKBH23 Assunto spam detectado
+
+header SPAM_BL_PRBB_II_VAL_BASEGERAL2001_COM_ From =~ /\@prbb\.ii-val\.basegeral2001\.com\.br/i
+score SPAM_BL_PRBB_II_VAL_BASEGERAL2001_COM_ 5.0
+describe SPAM_BL_PRBB_II_VAL_BASEGERAL2001_COM_ Blacklist prbb.ii-val.basegeral2001.com.br
+
+header SPAM_BL_ZGI_33_TEANTEZNTJI_RHND_I_SIS_ From =~ /\@zgi\.33-teantezntji\.rhnd\.i-sis\.nossabase1001\.de/i
+score SPAM_BL_ZGI_33_TEANTEZNTJI_RHND_I_SIS_ 5.0
+describe SPAM_BL_ZGI_33_TEANTEZNTJI_RHND_I_SIS_ Blacklist zgi.33-teantezntji.rhnd.i-sis.nossabase1001.de
+
+header SPAM_BL_RELAY07_ORGUITEX_COM_BR From =~ /\@relay07\.orguitex\.com\.br/i
+score SPAM_BL_RELAY07_ORGUITEX_COM_BR 5.0
+describe SPAM_BL_RELAY07_ORGUITEX_COM_BR Blacklist relay07.orguitex.com.br
+
+header SPAM_BL_SHAREVIEW_CO_UK From =~ /\@shareview\.co\.uk/i
+score SPAM_BL_SHAREVIEW_CO_UK 5.0
+describe SPAM_BL_SHAREVIEW_CO_UK Blacklist shareview.co.uk
+
+header SPAM_SUBJ_MQZMEG0A Subject =~ /\*\*\*SPAM\*\*\* Secret Discoun/i
+score SPAM_SUBJ_MQZMEG0A 2.0
+describe SPAM_SUBJ_MQZMEG0A Assunto spam detectado
+
+header WHITELIST_FRT From =~ /\@frt\.tur\.br/i
+score WHITELIST_FRT -5.0
+describe WHITELIST_FRT Fornecedor legit FRT Operadora
+
+header WHITELIST_ISEND From =~ /\@isendservice\.com\.br/i
+score WHITELIST_ISEND -3.0
+describe WHITELIST_ISEND Plataforma legit iSend
+
+header SPAM_BL_ATIVA_AI From =~ /\@ativa\.ai/i
+score SPAM_BL_ATIVA_AI 5.0
+describe SPAM_BL_ATIVA_AI Blacklist ativa.ai
+
+header SPAM_BL_EM7844_ATIVA_AI From =~ /\@em7844\.ativa\.ai/i
+score SPAM_BL_EM7844_ATIVA_AI 5.0
+describe SPAM_BL_EM7844_ATIVA_AI Blacklist em7844.ativa.ai
+
+header SPAM_BL_O13_PTR4046_ATIVA_AI From =~ /\@o13\.ptr4046\.ativa\.ai/i
+score SPAM_BL_O13_PTR4046_ATIVA_AI 5.0
+describe SPAM_BL_O13_PTR4046_ATIVA_AI Blacklist o13.ptr4046.ativa.ai
+
+header SPAM_SUBJ_MQZMHSNZ Subject =~ /Ativa.Live - IA que encon/i
+score SPAM_SUBJ_MQZMHSNZ 2.0
+describe SPAM_SUBJ_MQZMHSNZ Assunto spam detectado
+
+header SPAM_BL_SONGSTZ_COM From =~ /\@songstz\.com/i
+score SPAM_BL_SONGSTZ_COM 5.0
+describe SPAM_BL_SONGSTZ_COM Blacklist songstz.com
+
+header SPAM_SUBJ_MQZMIP92 Subject =~ /Guia DARF [encoded] Simpl/i
+score SPAM_SUBJ_MQZMIP92 2.0
+describe SPAM_SUBJ_MQZMIP92 Assunto spam detectado
+
+header SPAM_BL_SAILORS_LAT From =~ /\@sailors\.lat/i
+score SPAM_BL_SAILORS_LAT 5.0
+describe SPAM_BL_SAILORS_LAT Blacklist sailors.lat
+
+header SPAM_BL_API0618_SAILORS_LAT From =~ /\@api0618\.sailors\.lat/i
+score SPAM_BL_API0618_SAILORS_LAT 5.0
+describe SPAM_BL_API0618_SAILORS_LAT Blacklist api0618.sailors.lat
+
+header SPAM_SUBJ_MQZMK7PV Subject =~ /\*\*\*SPAM\*\*\* [encoded] acab/i
+score SPAM_SUBJ_MQZMK7PV 2.0
+describe SPAM_SUBJ_MQZMK7PV Assunto spam detectado
+
+header WHITELIST_ASAAS From =~ /\@asaas\.com\.br/i
+score WHITELIST_ASAAS -5.0
+describe WHITELIST_ASAAS Whitelist Asaas gestao financeira
+
+header SPAM_BL_MKTAVENNA_COM_BR From =~ /\@mktavenna\.com\.br/i
+score SPAM_BL_MKTAVENNA_COM_BR 5.0
+describe SPAM_BL_MKTAVENNA_COM_BR Blacklist mktavenna.com.br
+
+header SPAM_SUBJ_MQZO1LGN Subject =~ /\*\*\*SPAM\*\*\* Marketing com /i
+score SPAM_SUBJ_MQZO1LGN 2.0
+describe SPAM_SUBJ_MQZO1LGN Assunto spam detectado
+
+header SPAM_BL_OPERACOES_MESSAGEFLOWHUB_SPACE From =~ /\@operacoes\.messageflowhub\.space/i
+score SPAM_BL_OPERACOES_MESSAGEFLOWHUB_SPACE 5.0
+describe SPAM_BL_OPERACOES_MESSAGEFLOWHUB_SPACE Blacklist operacoes.messageflowhub.space
+
+header SPAM_SUBJ_MQZO4B5K Subject =~ /\*\*\*SPAM\*\*\* Seu [encoded] /i
+score SPAM_SUBJ_MQZO4B5K 2.0
+describe SPAM_SUBJ_MQZO4B5K Assunto spam detectado
+
+header SPAM_BL_SELL9PROXY_COM From =~ /\@sell9proxy\.com/i
+score SPAM_BL_SELL9PROXY_COM 5.0
+describe SPAM_BL_SELL9PROXY_COM Blacklist sell9proxy.com
+
+header SPAM_SUBJ_MQZP1J8J Subject =~ /\*\*\*SPAM\*\*\* Compliance Req/i
+score SPAM_SUBJ_MQZP1J8J 2.0
+describe SPAM_SUBJ_MQZP1J8J Assunto spam detectado
+
+header SPAM_SUBJ_MQZZ89CD Subject =~ /\*\*\*SPAM\*\*\* Conforto intel/i
+score SPAM_SUBJ_MQZZ89CD 2.0
+describe SPAM_SUBJ_MQZZ89CD Assunto spam detectado
+
+header SPAM_BL_JREJTP_SUC_3_PREPAREIOMELHOR_C From =~ /\@jrejtp\.suc-3\.prepareiomelhor\.com\.br/i
+score SPAM_BL_JREJTP_SUC_3_PREPAREIOMELHOR_C 5.0
+describe SPAM_BL_JREJTP_SUC_3_PREPAREIOMELHOR_C Blacklist jrejtp.suc-3.prepareiomelhor.com.br
+
+header SPAM_SUBJ_MQZZ9UJY Subject =~ /\*\*\*SPAM\*\*\* Caneta Estimul/i
+score SPAM_SUBJ_MQZZ9UJY 2.0
+describe SPAM_SUBJ_MQZZ9UJY Assunto spam detectado
+
+header SPAM_CONSORCIOFG From =~ /consorciosfg/i
+score SPAM_CONSORCIOFG 5.0
+describe SPAM_CONSORCIOFG Spam consorcio FGaspari
+
+uri SPAM_GUPTA_HONEY /brainhealth-bqvl/i
+score SPAM_GUPTA_HONEY 5.0
+describe SPAM_GUPTA_HONEY Spam campanha Dr Gupta honey trick
+
+header SPAM_GUPTA_SUBJECT Subject =~ /memory is failing|brain secret|Evil Protein|cognitive decline/i
+score SPAM_GUPTA_SUBJECT 3.0
+describe SPAM_GUPTA_SUBJECT Spam campanha saude cerebro
+
+header WHITELIST_JUSTTRAVEL From =~ /justtraveltour/i
+score WHITELIST_JUSTTRAVEL -6.0
+describe WHITELIST_JUSTTRAVEL Parceiro legit Just Travel Tour
+
+header WHITELIST_EKYTE From =~ /ekyte\.com/i
+score WHITELIST_EKYTE -5.0
+describe WHITELIST_EKYTE Plataforma colaboracao eKyte legit
+score PHISHING_VIVO_REAL 0
+
+header WHITELIST_WATERMARKLY From =~ /watermarkly\.com/i
+score WHITELIST_WATERMARKLY -5.0
+describe WHITELIST_WATERMARKLY Servico legit Watermarkly
+
+header WHITELIST_VILAGALE From =~ /vilagale\.com/i
+score WHITELIST_VILAGALE -5.0
+describe WHITELIST_VILAGALE Rede hoteis legit Vila Gale
+
+header WHITELIST_CIAMARITIMA From =~ /ciamaritima\.tur\.br/i
+score WHITELIST_CIAMARITIMA -5.0
+describe WHITELIST_CIAMARITIMA Parceiro legit Cia Maritima Four Seasons
+
+header WHITELIST_TWTS From =~ /twts\.com\.br/i
+score WHITELIST_TWTS -3.0
+describe WHITELIST_TWTS Parceiro legit TWTS Viagens
+
+header WHITELIST_PANROTAS From =~ /conteudopanrotas\.com\.br/i
+score WHITELIST_PANROTAS -3.0
+describe WHITELIST_PANROTAS Newsletter legit Panrotas
+
+header SPAM_RNATIONALOM Return-Path =~ /rnationalom\.com/i
+score SPAM_RNATIONALOM 10.0
+describe SPAM_RNATIONALOM Phishing dominio suspeito rnationalom
+
+header SPAMTOOL_MOH_GOV_RW From =~ /moh\.gov\.rw/i
+score SPAMTOOL_MOH_GOV_RW 10.0
+describe SPAMTOOL_MOH_GOV_RW SpamTool web - @moh.gov.rw
+
+header SPAMTOOL_COLOMBO From =~ /envioodhtqg\.camisariascolombo\.com/i
+score SPAMTOOL_COLOMBO 10.0
+describe SPAMTOOL_COLOMBO SpamTool web - @envioodhtqg.camisariascolombo.com
+
+header SPAMTOOL_INFOVIA2_COM From =~ /infovia2\.com/i
+score SPAMTOOL_INFOVIA2_COM 10.0
+describe SPAMTOOL_INFOVIA2_COM SpamTool web - @infovia2.com
+
+header SPAMTOOL_DP7I_RAN_BRAN_LOG_BR From =~ /dp7i\.ran\.bran\.log\.br/i
+score SPAMTOOL_DP7I_RAN_BRAN_LOG_BR 10.0
+describe SPAMTOOL_DP7I_RAN_BRAN_LOG_BR SpamTool web - @dp7i.ran.bran.log.br
+
+header SPAMTOOL_ARQUIMEDES From =~ /0htk\.arquimedes-spd\.spdigicom\.com\.br/i
+score SPAMTOOL_ARQUIMEDES 10.0
+describe SPAMTOOL_ARQUIMEDES SpamTool web - @0htk.arquimedes-spd.spdigicom.com.br
+
+header SPAMTOOL_FT5X_RAN_BRAN_LOG_BR From =~ /ft5x\.ran\.bran\.log\.br/i
+score SPAMTOOL_FT5X_RAN_BRAN_LOG_BR 10.0
+describe SPAMTOOL_FT5X_RAN_BRAN_LOG_BR SpamTool web - @ft5x.ran.bran.log.br
+
+header SPAMTOOL_RESSTINBWXIZ1_COM From =~ /resstinbwxiz1\.com/i
+score SPAMTOOL_RESSTINBWXIZ1_COM 10.0
+describe SPAMTOOL_RESSTINBWXIZ1_COM SpamTool web - @resstinbwxiz1.com
+
+header SPAMTOOL_PRIMEIRALINHA From =~ /2gg2mr\.ver-3\.deprimeiralinha\.com\.br/i
+score SPAMTOOL_PRIMEIRALINHA 10.0
+describe SPAMTOOL_PRIMEIRALINHA SpamTool web - @2gg2mr.ver-3.deprimeiralinha.com.br
+
+header SPAMTOOL_URAPRODS_COM From =~ /uraprods\.com/i
+score SPAMTOOL_URAPRODS_COM 10.0
+describe SPAMTOOL_URAPRODS_COM SpamTool web - @uraprods.com
+
+header SPAMTOOL_NOREPLY_CIVITATIS_COM From =~ /noreply@civitatis\.com/i
+score SPAMTOOL_NOREPLY_CIVITATIS_COM -5.0
+describe SPAMTOOL_NOREPLY_CIVITATIS_COM SpamTool web - noreply@civitatis.com
+
+# Start of Plesk Email Security configuration
+# Bayesian classifier
+use_bayes 1
+bayes_auto_learn 1
+bayes_auto_learn_threshold_nonspam 0.1
+bayes_auto_learn_threshold_spam 5.0
+bayes_auto_expire 1
+bayes_min_ham_num 10
+bayes_min_spam_num 10
+bayes_expiry_max_db_size 500000
+bayes_sql_override_username amavis
+bayes_store_module Mail::SpamAssassin::BayesStore::MySQL
+bayes_sql_dsn DBI:mysql:emailsecurity:mysql_socket=/var/run/mysqld/mysqld.sock
+bayes_sql_username es_yfgstie
+bayes_sql_password !7^8wEO5yRGjqK*13g
+# Automatic whitelist
+# Make sure that the auto-whitelist plugin is loaded
+loadplugin Mail::SpamAssassin::Plugin::AWL
+use_auto_whitelist 1
+auto_whitelist_factory Mail::SpamAssassin::SQLBasedAddrList
+user_awl_dsn DBI:mysql:emailsecurity:localhost
+user_awl_sql_username es_yfgstie
+user_awl_sql_password !7^8wEO5yRGjqK*13g
+# Block lists
+score DNS_FROM_AHBL_RHSBL 0
+# End of Plesk Email Security configuration

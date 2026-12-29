@@ -1,0 +1,464 @@
+# MHost - Regras contra campanhas rotativas de spam e phishing
+
+# 1. FGaspari / Consorcios spam
+header   MHOST_SPAM_FGASPARI From =~ /fgaspari/i
+describe MHOST_SPAM_FGASPARI Spam de consorcio FGaspari
+score    MHOST_SPAM_FGASPARI 5.5
+
+# 2. IPTV / Canais / Smart TV
+header   MHOST_SPAM_IPTV_FROM From =~ /(?:TVSemMensalidade|VPrime\s*(?:Hub|Flex|Pro)|TV\s+Sem\s+Travar|Canais\s+e\s+Filmes\s+Free)/i
+describe MHOST_SPAM_IPTV_FROM Remetente de spam IPTV
+score    MHOST_SPAM_IPTV_FROM 5.5
+
+header   MHOST_SPAM_IPTV_SUBJ Subject =~ /(?:\+?\d[\d.,]*\s*canais\s+(?:ao\s+vivo|liberados)|canais\s+na\s+sua\s+tv|vprimepro|filmes\s+e\s+s[eé]ries\s+ilimitados\s+na\s+sua\s+smart\s+tv)/i
+describe MHOST_SPAM_IPTV_SUBJ Assunto de spam IPTV
+score    MHOST_SPAM_IPTV_SUBJ 5.5
+
+# 3. Scam de Curriculo / CV malicioso
+header   MHOST_SCAM_CV Subject =~ /(?:curr[ií]culo\s+com\s+foto|envio\s+meu\s+curr[ií]culo\s+em\s+anexo|documento\s+anexo:\s*curr[ií]culo|enc:\s*curr[ií]culo)/i
+describe MHOST_SCAM_CV Phishing/malware de curriculo em anexo
+score    MHOST_SCAM_CV 5.5
+
+# 4. Phishing Bradesco / Livelo de dominios falsos
+header   __MHOST_MENTION_BRADESCO From =~ /(?:bradesco|livelo)/i
+header   __MHOST_REAL_BRADESCO From:addr =~ /\@(?:[^@]+\.)?(?:bradesco\.com\.br|livelo\.com\.br|banco\.bradesco)$/i
+meta     MHOST_PHISH_BRADESCO (__MHOST_MENTION_BRADESCO && !__MHOST_REAL_BRADESCO)
+describe MHOST_PHISH_BRADESCO Phishing se passando por Bradesco ou Livelo
+score    MHOST_PHISH_BRADESCO 5.5
+
+# 5. Phishing Itau de dominios falsos
+header   __MHOST_MENTION_ITAU From =~ /(?:parceiro\s+ita[uú]|ita[uú]\s+oferta|ita[uú]\s+empresas)/i
+header   __MHOST_REAL_ITAU From:addr =~ /\@(?:[^@]+\.)?itau\.com\.br$/i
+meta     MHOST_PHISH_ITAU (__MHOST_MENTION_ITAU && !__MHOST_REAL_ITAU)
+describe MHOST_PHISH_ITAU Phishing se passando por Itau
+score    MHOST_PHISH_ITAU 5.5
+
+# 6. Phishing Banco do Brasil de dominios falsos
+header   __MHOST_MENTION_BB From =~ /(?:bb\s+autoatendimento|gerenciador-bb)/i
+header   __MHOST_REAL_BB From:addr =~ /\@(?:[^@]+\.)?bb\.com\.br$/i
+meta     MHOST_PHISH_BB (__MHOST_MENTION_BB && !__MHOST_REAL_BB)
+describe MHOST_PHISH_BB Phishing se passando por Banco do Brasil
+score    MHOST_PHISH_BB 6.0
+
+# 7. Phishing Locaweb de dominios falsos
+header   __MHOST_MENTION_LOCAWEB From =~ /(?:suporte\s+locaweb|localweb\s+seguran[cç]a)/i
+header   __MHOST_REAL_LOCAWEB From:addr =~ /\@(?:[^@]+\.)?locaweb\.com\.br$/i
+meta     MHOST_PHISH_LOCAWEB (__MHOST_MENTION_LOCAWEB && !__MHOST_REAL_LOCAWEB)
+describe MHOST_PHISH_LOCAWEB Phishing se passando por Locaweb
+score    MHOST_PHISH_LOCAWEB 6.0
+
+# 8. Malware de comprovante com subdominio hex de 8 caracteres
+header   __MHOST_HEX8_FROM From:addr =~ /\@[0-9a-f]{8}\./i
+header   __MHOST_COMPROV_SUBJ Subject =~ /(?:comprovante|pagamento\s+confirmado|devolu[cç][aã]o\s+realizada)/i
+meta     MHOST_PHISH_HEX_COMPROVANTE (__MHOST_HEX8_FROM && __MHOST_COMPROV_SUBJ)
+describe MHOST_PHISH_HEX_COMPROVANTE Malware de comprovante/pagamento com subdominio hex
+score    MHOST_PHISH_HEX_COMPROVANTE 6.0
+
+# 9. Onda de spam em ingles com support@ forjado (MyChart/Medicare/Dr Oz/Cloud Storage)
+header   __MHOST_FROM_SUPPORT From:addr =~ /^support\@/i
+header   __MHOST_EN_SPAM_SUBJ Subject =~ /(?:mychart|medicare\s+(?:kit|bonus|resources)|dr\.\s*oz|yeti\s+patriotic|uploads\s+paused|storage\s+full|photos\s+are\s+at\s+risk|continue\s+normal\s+use\s+of\s+your\s+photos|memory\s+loss|arterial\s+tone|blood\s+pressure\s+isn|neuropathy\s+keeps|korean\s+gelatin|wall-mounted\s+heater)/i
+meta     MHOST_SPAM_SUPPORT_EN (__MHOST_FROM_SUPPORT && __MHOST_EN_SPAM_SUBJ)
+describe MHOST_SPAM_SUPPORT_EN Onda de spam em ingles via support@ forjado
+score    MHOST_SPAM_SUPPORT_EN 5.5
+
+# 10. Spam BR Verisure / Planos de Saude falsos / Bases Infinitas
+header   MHOST_SPAM_BR_OFERTAS From =~ /(?:or[cç]amento\s+verisure|alice\s+planos?\s+de\s+sa[uú]de|plano\s+de\s+sa[uú]de\s+nacional|bradesco\s+sa[uú]de\s*-\s*simulador|google\s+maps\s*-\s*bases\s+infinitas)/i
+describe MHOST_SPAM_BR_OFERTAS Spam BR de Verisure, planos de saude ou bases
+score    MHOST_SPAM_BR_OFERTAS 5.0
+
+# 11. Phishing Reclame Aqui falso
+header   __MHOST_MENTION_RA From =~ /reclame\s*aqui/i
+header   __MHOST_REAL_RA From:addr =~ /\@(?:[^@]+\.)?reclameaqui\.com\.br$/i
+meta     MHOST_PHISH_RECLAMEAQUI (__MHOST_MENTION_RA && !__MHOST_REAL_RA)
+describe MHOST_PHISH_RECLAMEAQUI Phishing se passando pelo Reclame Aqui
+score    MHOST_PHISH_RECLAMEAQUI 6.0
+
+# 12. Phishing Simples Nacional / Guia DAS / Escritorio Contabil falso
+header   MHOST_PHISH_SIMPLES_DAS Subject =~ /(?:simples\s+nacional|guia\s+das|pagdas|documento\s+das\s+dispon[ií]vel)/i
+describe MHOST_PHISH_SIMPLES_DAS Phishing de Guia DAS / Simples Nacional
+score    MHOST_PHISH_SIMPLES_DAS 5.5
+
+# 13. Phishing Prefeitura Municipal / Alvara falso
+header   __MHOST_MENTION_PREF From =~ /prefeitura\s+municipal/i
+header   __MHOST_SUBJ_ALVARA Subject =~ /(?:alvar[aá]|suspens[aã]o\s+iminente|licenciamento\s+de\s+funcionamento)/i
+header   __MHOST_REAL_GOV From:addr =~ /\.gov\.br$/i
+meta     MHOST_PHISH_PREFEITURA (__MHOST_MENTION_PREF && __MHOST_SUBJ_ALVARA && !__MHOST_REAL_GOV)
+describe MHOST_PHISH_PREFEITURA Phishing se passando por Prefeitura Municipal
+score    MHOST_PHISH_PREFEITURA 6.0
+
+# 14. Phishing DocuSign / Docusing falso
+header   __MHOST_MENTION_DOCUSIGN From =~ /docusig?n|docusing/i
+header   __MHOST_REAL_DOCUSIGN From:addr =~ /\@(?:[^@]+\.)?docusign\.(?:com|net)$/i
+meta     MHOST_PHISH_DOCUSIGN (__MHOST_MENTION_DOCUSIGN && !__MHOST_REAL_DOCUSIGN)
+describe MHOST_PHISH_DOCUSIGN Phishing se passando por DocuSign
+score    MHOST_PHISH_DOCUSIGN 6.0
+
+# 15. Phishing PROCON / Notificacao Extrajudicial falsa
+header   __MHOST_MENTION_PROCON From =~ /\bprocon\b|oficial\s+de\s+justi[cç]a/i
+meta     MHOST_PHISH_PROCON (__MHOST_MENTION_PROCON && !__MHOST_REAL_GOV)
+describe MHOST_PHISH_PROCON Phishing se passando por PROCON ou Oficial de Justica
+score    MHOST_PHISH_PROCON 5.5
+
+# 16. Spam IPTV / TV botnet (italia-* / painel-*)
+header   __MHOST_BOT_LOCAL From:addr =~ /^(?:italia|painel)-[a-z]+\.[a-z]+/i
+header   __MHOST_TV_SUBJ Subject =~ /(?:\btv\b|canais|filmes|s[eé]ries|mensalidade|futebol\s+ao\s+vivo)/i
+meta     MHOST_SPAM_IPTV_BOTNET (__MHOST_BOT_LOCAL && __MHOST_TV_SUBJ)
+describe MHOST_SPAM_IPTV_BOTNET Botnet BR de spam IPTV
+score    MHOST_SPAM_IPTV_BOTNET 5.5
+
+# 17. Phishing Loggis Trans / Alfandega Correios falso
+header   MHOST_PHISH_LOGGIS From =~ /(?:loggis\s*trans|alfandega-federal\.correios)/i
+describe MHOST_PHISH_LOGGIS Phishing de transportadora Loggis Trans ou Alfandega
+score    MHOST_PHISH_LOGGIS 6.0
+
+# 17. Spam Verisure via dominios descartaveis
+header   __MHOST_MENTION_VERISURE From =~ /verisure/i
+header   __MHOST_REAL_VERISURE From:addr =~ /\@(?:[^@]+\.)?verisure\.com\.br$/i
+meta     MHOST_SPAM_VERISURE (__MHOST_MENTION_VERISURE && !__MHOST_REAL_VERISURE)
+describe MHOST_SPAM_VERISURE Spam Verisure enviado por dominio descartavel
+score    MHOST_SPAM_VERISURE 5.5
+
+# 18. Spam Cursos Executivos / Treinamentos Para Executivos
+header   MHOST_SPAM_CURSOS_EXEC From =~ /(?:cursos\s*executivos|treinamentos\s+para\s+executivos)/i
+describe MHOST_SPAM_CURSOS_EXEC Spam de Cursos Executivos
+score    MHOST_SPAM_CURSOS_EXEC 5.5
+
+# 19. Phishing Samia Financeiro / Comprovante PIX falso
+header   MHOST_PHISH_SAMIA_PIX From =~ /s[aâ]mia\s*[-|]\s*financeiro/i
+describe MHOST_PHISH_SAMIA_PIX Phishing Samia Financeiro (comprovante PIX)
+score    MHOST_PHISH_SAMIA_PIX 6.0
+
+# 20. Phishing Solcar Ferramentas
+header   MHOST_PHISH_SOLCAR From =~ /solcar\s*ferramentas/i
+describe MHOST_PHISH_SOLCAR Phishing Solcar Ferramentas
+score    MHOST_PHISH_SOLCAR 6.0
+
+# 21. Phishing Vivo falso (fatura / conta digital)
+header   __MHOST_MENTION_VIVO_FROM From =~ /\bvivo\b/i
+header   __MHOST_MENTION_VIVO_SUBJ Subject =~ /(?:conta\s+digital\s+vivo|fatura\s+vivo)/i
+header   __MHOST_REAL_VIVO From:addr =~ /\@(?:[^@]+\.)?(?:vivo\.com\.br|telefonica\.com\.br|telefonica\.com)$/i
+meta     MHOST_PHISH_VIVO ((__MHOST_MENTION_VIVO_FROM || __MHOST_MENTION_VIVO_SUBJ) && !__MHOST_REAL_VIVO && !__MHOST_REAL_GOV)
+describe MHOST_PHISH_VIVO Phishing se passando pela Vivo
+score    MHOST_PHISH_VIVO 6.0
+
+# 22. Phishing Guia de Arrecadacao do DAS / Fechamento Mensal
+header   __MHOST_SUBJ_DAS_FECH Subject =~ /(?:guia\s+de\s+arrecada[cç][aã]o\s+do\s+das|fechamento\s+mensal)/i
+meta     MHOST_PHISH_DAS_FECHAMENTO (__MHOST_SUBJ_DAS_FECH && !__MHOST_REAL_GOV)
+describe MHOST_PHISH_DAS_FECHAMENTO Phishing de Guia DAS / Fechamento Mensal
+score    MHOST_PHISH_DAS_FECHAMENTO 5.5
+
+# 23. Botnet BR prefixos italia-* / painel-* / love-*
+header   MHOST_SPAM_BOTNET_BR_PREFIX From:addr =~ /^(?:italia|painel|love)-[a-z]+\.[a-z]+\@/i
+describe MHOST_SPAM_BOTNET_BR_PREFIX Botnet BR com prefixo italia-/painel-/love-
+score    MHOST_SPAM_BOTNET_BR_PREFIX 5.5
+
+# 24. Phishing Registro.br falso
+header   __MHOST_MENTION_REGBR From =~ /registro\s*\.?\s*br/i
+header   __MHOST_REAL_REGBR From:addr =~ /\@(?:[^@]+\.)?registro\.br$/i
+meta     MHOST_PHISH_REGISTROBR (__MHOST_MENTION_REGBR && !__MHOST_REAL_REGBR)
+describe MHOST_PHISH_REGISTROBR Phishing se passando pelo Registro.br
+score    MHOST_PHISH_REGISTROBR 6.0
+
+# 25. Phishing Hapvida falso
+header   __MHOST_MENTION_HAPVIDA From =~ /hapvida/i
+header   __MHOST_REAL_HAPVIDA From:addr =~ /\@(?:[^@]+\.)?hapvida\.com\.br$/i
+meta     MHOST_PHISH_HAPVIDA (__MHOST_MENTION_HAPVIDA && !__MHOST_REAL_HAPVIDA)
+describe MHOST_PHISH_HAPVIDA Phishing se passando pela Hapvida
+score    MHOST_PHISH_HAPVIDA 6.0
+
+# 26. Phishing Delegacia Virtual / Ministerio do Trabalho falso
+header   __MHOST_MENTION_DELEG_MT From =~ /(?:delegacia\s*virtual|atendimento\s+trabalhista|minist[eé]rio\s+do\s+trabalho)/i
+meta     MHOST_PHISH_DELEG_MT (__MHOST_MENTION_DELEG_MT && !__MHOST_REAL_GOV)
+describe MHOST_PHISH_DELEG_MT Phishing se passando por Delegacia Virtual ou Ministerio do Trabalho
+score    MHOST_PHISH_DELEG_MT 6.0
+
+# 27. Phishing Serasa falso
+header   __MHOST_MENTION_SERASA From =~ /serasa/i
+header   __MHOST_REAL_SERASA From:addr =~ /\@(?:[^@]+\.)?(?:serasaexperian|serasaconsumidor|serasa)\.com\.br$/i
+meta     MHOST_PHISH_SERASA (__MHOST_MENTION_SERASA && !__MHOST_REAL_SERASA)
+describe MHOST_PHISH_SERASA Phishing se passando pela Serasa
+score    MHOST_PHISH_SERASA 6.0
+
+# 28. Phishing Taxa Alfandega falso
+header   __MHOST_SUBJ_ALFANDEGA Subject =~ /(?:taxado\s+pela\s+alf[aâ]ndega|taxa\s+alfandeg[aá]ria|pedido\s+pendente\s+de\s+retirada)/i
+header   __MHOST_FROM_ALFANDEGA From =~ /taxa\.?alf[aâ]ndega/i
+header   __MHOST_REAL_CORREIOS From:addr =~ /\@(?:[^@]+\.)?correios\.com\.br$/i
+meta     MHOST_PHISH_ALFANDEGA ((__MHOST_SUBJ_ALFANDEGA || __MHOST_FROM_ALFANDEGA) && !__MHOST_REAL_CORREIOS && !__MHOST_REAL_GOV)
+describe MHOST_PHISH_ALFANDEGA Phishing de taxa alfandegaria falsa
+score    MHOST_PHISH_ALFANDEGA 6.0
+
+# 29. From sem TLD (ex: @sistema143570798, @perfil87554safraempresas)
+header   MHOST_PHISH_FROM_NO_TLD From:addr =~ /\@[^.@]+$/
+describe MHOST_PHISH_FROM_NO_TLD Remetente falsificado sem TLD no dominio
+score    MHOST_PHISH_FROM_NO_TLD 7.0
+
+# 30. Phishing Mercado Livre / Mercado Pago falso
+header   __MHOST_MENTION_ML From =~ /mercado\s*(?:livre|pago)/i
+header   __MHOST_REAL_ML From:addr =~ /\@(?:[^@]+\.)?(?:mercadolivre\.com\.br|mercadolivre\.com|mercadopago\.com\.br|mercadopago\.com|mercadolibre\.com)$/i
+meta     MHOST_PHISH_MERCADOLIVRE (__MHOST_MENTION_ML && !__MHOST_REAL_ML)
+describe MHOST_PHISH_MERCADOLIVRE Phishing se passando por Mercado Livre ou Mercado Pago
+score    MHOST_PHISH_MERCADOLIVRE 6.0
+
+# 31. Phishing Safra / Caixa Empresas / BB Empresas falso
+header   __MHOST_MENTION_BANCO_EMP From =~ /(?:safra\s+empresas|caixa\s+empresas|gerenciador\s+bb|banco\s+do\s+brasil\s*-\s*empresas)/i
+header   __MHOST_REAL_BANCO_EMP From:addr =~ /\@(?:[^@]+\.)?(?:safra\.com\.br|caixa\.gov\.br|bb\.com\.br|clientesbb\.com\.br)$/i
+meta     MHOST_PHISH_BANCO_EMPRESAS (__MHOST_MENTION_BANCO_EMP && !__MHOST_REAL_BANCO_EMP)
+describe MHOST_PHISH_BANCO_EMPRESAS Phishing se passando por Safra, Caixa ou BB Empresas
+score    MHOST_PHISH_BANCO_EMPRESAS 6.0
+
+# 32. Phishing Amazon Prime falso
+header   __MHOST_MENTION_AMZ_PRIME From =~ /amazon\.com\.br/i
+header   __MHOST_SUBJ_AMZ_SUSP Subject =~ /conta\s+amazon\s+prime\s+foi\s+suspensa/i
+header   __MHOST_REAL_AMZ From:addr =~ /\@(?:[^@]+\.)?amazon\.com(?:\.br)?$/i
+meta     MHOST_PHISH_AMAZON_PRIME ((__MHOST_MENTION_AMZ_PRIME || __MHOST_SUBJ_AMZ_SUSP) && !__MHOST_REAL_AMZ)
+describe MHOST_PHISH_AMAZON_PRIME Phishing se passando pela Amazon Prime
+score    MHOST_PHISH_AMAZON_PRIME 6.0
+
+# 33. Phishing Documentos fiscais disponiveis / DAS-(MES/ANO) / Segunda Via Titulo Vencendo
+header   __MHOST_SUBJ_FISCAL_PHISH Subject =~ /(?:documentos?\s+fiscais\s+dispon[ií]ve|segunda\s+via:\s*t[ií]tulo\s+vencendo|\bdas-\([a-z]{3}\/\d{4}\))/i
+meta     MHOST_PHISH_FISCAL_BOLETO (__MHOST_SUBJ_FISCAL_PHISH && !__MHOST_REAL_GOV)
+describe MHOST_PHISH_FISCAL_BOLETO Phishing de documentos fiscais, DAS ou titulo vencendo
+score    MHOST_PHISH_FISCAL_BOLETO 5.5
+
+# 35. Phishing "sua nota XXXXX"
+header   MHOST_PHISH_SUA_NOTA_NUM Subject =~ /sua\s+nota\s+\d{5,}/i
+describe MHOST_PHISH_SUA_NOTA_NUM Phishing de nota fiscal falsa com numero no assunto
+score    MHOST_PHISH_SUA_NOTA_NUM 5.5
+
+# 36. Phishing Cartao World Legend / Upgrade garantido para a elite (falso Itau)
+header   __MHOST_SUBJ_WORLD_LEGEND Subject =~ /world\s+legend/i
+header   __MHOST_FROM_WORLD_LEGEND From =~ /(?:world\s+legend|upgrade\s+garantido\s+para\s+a\s+elite)/i
+header   __MHOST_REAL_ITAU From:addr =~ /\@(?:[^@]+\.)?(?:itau\.com\.br|itau-unibanco\.com\.br)$/i
+meta     MHOST_PHISH_WORLD_LEGEND ((__MHOST_SUBJ_WORLD_LEGEND || __MHOST_FROM_WORLD_LEGEND) && !__MHOST_REAL_ITAU)
+describe MHOST_PHISH_WORLD_LEGEND Phishing falso Itau World Legend
+score    MHOST_PHISH_WORLD_LEGEND 5.5
+
+# 37. Phishing Fatura Claro falsa
+header   __MHOST_MENTION_CLARO From =~ /fatura\s+claro/i
+header   __MHOST_SUBJ_CLARO Subject =~ /sua\s+fatura\s+claro\s+por\s+e-?mail/i
+header   __MHOST_REAL_CLARO From:addr =~ /\@(?:[^@]+\.)?(?:claro\.com\.br|net\.com\.br|claropay\.com\.br)$/i
+meta     MHOST_PHISH_CLARO ((__MHOST_MENTION_CLARO || __MHOST_SUBJ_CLARO) && !__MHOST_REAL_CLARO)
+describe MHOST_PHISH_CLARO Phishing se passando pela Fatura Claro
+score    MHOST_PHISH_CLARO 6.0
+
+# 38. Spoof support@<terceiros> com falha de DMARC/SPF sem DKIM pass
+header   __MHOST_FROM_SUPPORT From:addr =~ /^support\@/i
+header   __MHOST_AUTH_DMARC_SPF_FAIL Authentication-Results =~ /(?:dmarc=fail|spf=fail)/i
+header   __MHOST_AUTH_DKIM_PASS Authentication-Results =~ /dkim=pass/i
+meta     MHOST_SPOOF_SUPPORT_AUTH_FAIL (__MHOST_FROM_SUPPORT && __MHOST_AUTH_DMARC_SPF_FAIL && !__MHOST_AUTH_DKIM_PASS)
+describe MHOST_SPOOF_SUPPORT_AUTH_FAIL Spoofing usando support@ de terceiros com falha DMARC/SPF
+score    MHOST_SPOOF_SUPPORT_AUTH_FAIL 6.0
+
+# 39. Phishing Webmail Prevencao / Webmail urgente
+header   MHOST_PHISH_WEBMAIL_URGENTE Subject =~ /webmail:\s*urgente/i
+describe MHOST_PHISH_WEBMAIL_URGENTE Phishing de alerta urgente de Webmail
+score    MHOST_PHISH_WEBMAIL_URGENTE 5.5
+
+# 40. Phishing D4Sign / Clicksign falso
+header   __MHOST_MENTION_SIGN From =~ /(?:d4sign|clicksign)/i
+header   __MHOST_REAL_SIGN From:addr =~ /\@(?:[^@]+\.)?(?:d4sign\.com\.br|clicksign\.com)$/i
+meta     MHOST_PHISH_D4SIGN_CLICKSIGN (__MHOST_MENTION_SIGN && !__MHOST_REAL_SIGN)
+describe MHOST_PHISH_D4SIGN_CLICKSIGN Phishing se passando por D4Sign ou Clicksign
+score    MHOST_PHISH_D4SIGN_CLICKSIGN 6.0
+
+# 41. Phishing Central de Licitacoes / dispensa de licitacao falsa
+header   __MHOST_MENTION_LICIT From =~ /central\s+de\s+licita[cç][oõ]es/i
+header   __MHOST_SUBJ_LICIT Subject =~ /dispensa\s+de\s+licita[cç][aã]o\s+compat[ií]vel/i
+meta     MHOST_PHISH_CENTRAL_LICITACOES ((__MHOST_MENTION_LICIT || __MHOST_SUBJ_LICIT) && !__MHOST_REAL_GOV)
+describe MHOST_PHISH_CENTRAL_LICITACOES Phishing de Central de Licitacoes / dispensa de licitacao
+score    MHOST_PHISH_CENTRAL_LICITACOES 5.5
+
+# 42. Phishing convite de calendario falso (Invitation: Invoice / Account Maintenance)
+header   MHOST_PHISH_INVITATION_INVOICE Subject =~ /^invitation:\s*(?:invoice|account\s+maintenance|payment|paypal|norton|mcafee|avast|geek\s+squad)/i
+describe MHOST_PHISH_INVITATION_INVOICE Golpe via convite de calendario falso (Invoice/Account)
+score    MHOST_PHISH_INVITATION_INVOICE 6.0
+
+# 43. Spoof Gov.br no From vindo de dominio nao .gov.br
+header   __MHOST_MENTION_GOVBR From =~ /\bgov\.br\b/i
+meta     MHOST_PHISH_GOVBR_SPOOF (__MHOST_MENTION_GOVBR && !__MHOST_REAL_GOV)
+describe MHOST_PHISH_GOVBR_SPOOF Phishing se passando por Gov.br
+score    MHOST_PHISH_GOVBR_SPOOF 6.5
+
+# 44. Phishing Mandado Eletronico / Vara do Trabalho / Aviso Judicial
+header   __MHOST_SUBJ_JUDICIAL Subject =~ /(?:mandado\s+eletr[oô]nico|vara\s+do\s+trabalho|aviso\s+judicial\s+trabalhista|notifica[cç][aã]o\s+judicial)/i
+header   __MHOST_REAL_JUS From:addr =~ /\.jus\.br$/i
+meta     MHOST_PHISH_JUDICIAL_TRABALHISTA (__MHOST_SUBJ_JUDICIAL && !__MHOST_REAL_GOV && !__MHOST_REAL_JUS)
+describe MHOST_PHISH_JUDICIAL_TRABALHISTA Phishing de mandado/aviso judicial falso
+score    MHOST_PHISH_JUDICIAL_TRABALHISTA 6.0
+
+# 45. Phishing Guia DARF / IRPJ Infracao / Boleto e NFS-e
+header   __MHOST_SUBJ_DARF_NFSE Subject =~ /(?:guia\s+para\s+pagamento\s+darf|irpj\s+infra[cç][aã]o|boleto\s+e\s+nfs-?e)/i
+meta     MHOST_PHISH_DARF_IRPJ (__MHOST_SUBJ_DARF_NFSE && !__MHOST_REAL_GOV)
+describe MHOST_PHISH_DARF_IRPJ Phishing de Guia DARF / IRPJ / Boleto NFS-e
+score    MHOST_PHISH_DARF_IRPJ 6.0
+
+# 46. Phishing Docsing (typo DocuSign)
+header   MHOST_PHISH_DOCSING From =~ /docsing/i
+describe MHOST_PHISH_DOCSING Phishing se passando por Docsing/DocuSign
+score    MHOST_PHISH_DOCSING 6.0
+
+# 47. Phishing Conta de Energia ENEL falsa
+header   __MHOST_SUBJ_ENEL Subject =~ /conta\s+de\s+energia\s+enel/i
+header   __MHOST_REAL_ENEL From:addr =~ /\@(?:[^@]+\.)?enel\.com(?:\.br)?$/i
+meta     MHOST_PHISH_ENEL (__MHOST_SUBJ_ENEL && !__MHOST_REAL_ENEL)
+describe MHOST_PHISH_ENEL Phishing se passando por Conta de Energia ENEL
+score    MHOST_PHISH_ENEL 6.0
+
+# 48. Botnet leetspeak (PH0T0S-AT-RlSK, LAST-N0TlCE, FlNAL-N0TlCE, etc.)
+header   MHOST_SPOOF_LEET_ALERT From =~ /(?:PH0T0S-AT-RlSK|LAST-N0TlCE|FlNAL-N0TlCE|ST0RAGE-N0TlCE|ACC0UNT-(?:SECURlTY|L0CKED)|ACTl0N-NEEDED|CL0UD-(?:ST0PPED|BI0CKED|News))/i
+describe MHOST_SPOOF_LEET_ALERT Botnet de alertas falsos em leetspeak
+score    MHOST_SPOOF_LEET_ALERT 7.0
+
+# 49. Botnet support@ de terceiros (CBS Health Watch / Cloud Team / 100GB-250GB)
+header   __MHOST_SPOOF_CH_FROM From =~ /(?:CBS\s+Health\s+Watch|Cloud\s+(?:Service\s+)?Team|Cloud\s+Backup|Urgent_Access_Alerts|Wellness\s+Watch\s+Desk|SonusZen\s+Research|Big\s+Pharma\s+Exposed)/i
+header   __MHOST_SPOOF_CH_SUBJ Subject =~ /(?:100GB\s+free|200\s*GB\s+plan|250GB\s+Storage|read\s+only\s+mode|files\s+are\s+about\s+to\s+be\s+lost|compressed\s+and\s+locked)/i
+header   __MHOST_REAL_CLOUD From:addr =~ /\@(?:[^@]+\.)?(?:google\.com|apple\.com|microsoft\.com|dropbox\.com)$/i
+meta     MHOST_SPOOF_SUPPORT_CLOUD_HEALTH (__MHOST_FROM_SUPPORT && (__MHOST_SPOOF_CH_FROM || __MHOST_SPOOF_CH_SUBJ) && !__MHOST_REAL_CLOUD)
+describe MHOST_SPOOF_SUPPORT_CLOUD_HEALTH Botnet support@ spoofando alertas de cloud/saude
+score    MHOST_SPOOF_SUPPORT_CLOUD_HEALTH 6.0
+
+# 50. Botnet .de com 5+ niveis de subdominio (contas de energia falsas)
+header   MHOST_PHISH_DEEP_DE_SUBDOM From:addr =~ /\@(?:[^.@]+\.){4,}[^.@]+\.de$/i
+describe MHOST_PHISH_DEEP_DE_SUBDOM Phishing via subdominio profundo em .de
+score    MHOST_PHISH_DEEP_DE_SUBDOM 6.5
+
+# 51. Phishing Cartorio RS / Protesto Divida Ativa falso
+header   __MHOST_PHISH_CART_SUBJ Subject =~ /protesto\s+divida\s+ativa:\s*\d+/i
+header   __MHOST_PHISH_CART_FROM From =~ /\#cartorio\s+rs\#/i
+meta     MHOST_PHISH_CARTORIO_PROTESTO ((__MHOST_PHISH_CART_SUBJ || __MHOST_PHISH_CART_FROM) && !__MHOST_REAL_GOV && !__MHOST_REAL_JUS)
+describe MHOST_PHISH_CARTORIO_PROTESTO Phishing de Protesto Divida Ativa / Cartorio falso
+score    MHOST_PHISH_CARTORIO_PROTESTO 6.0
+
+# 52. Self-spoof de bhmanager@brasilhosting.com (endereco somente recebimento/redir)
+header   MHOST_SPOOF_BHMANAGER From:addr =~ /^bhmanager\@brasilhosting\.com$/i
+describe MHOST_SPOOF_BHMANAGER Spoofing de remetente bhmanager@brasilhosting.com
+score    MHOST_SPOOF_BHMANAGER 7.0
+
+# 53. Phishing Policia Civil / Convocacao Oficial / Justica do Trabalho falsa
+header   __MHOST_MENTION_POL_JUS From =~ /(?:pol[ií]cia\s+civil|justi[cç]a\s+do\s+trabalho)/i
+header   __MHOST_SUBJ_POL_JUS Subject =~ /(?:convoca[cç][aã]o\s+oficial|justi[cç]a\s+do\s+trabalho\s*-\s*notifica[cç][aã]o)/i
+meta     MHOST_PHISH_POLICIA_JUSTICA ((__MHOST_MENTION_POL_JUS || __MHOST_SUBJ_POL_JUS) && !__MHOST_REAL_GOV && !__MHOST_REAL_JUS)
+describe MHOST_PHISH_POLICIA_JUSTICA Phishing se passando por Policia Civil ou Justica do Trabalho
+score    MHOST_PHISH_POLICIA_JUSTICA 6.5
+
+# 54. Phishing Locaweb / Certisign falso
+header   __MHOST_MENTION_LW_CERT From =~ /(?:locaweb|certisign)/i
+header   __MHOST_REAL_LW_CERT From:addr =~ /\@(?:[^@]+\.)?(?:locaweb\.com\.br|certisign\.com\.br)$/i
+meta     MHOST_PHISH_LOCAWEB_CERTISIGN (__MHOST_MENTION_LW_CERT && !__MHOST_REAL_LW_CERT)
+describe MHOST_PHISH_LOCAWEB_CERTISIGN Phishing se passando por Locaweb ou Certisign
+score    MHOST_PHISH_LOCAWEB_CERTISIGN 6.0
+
+# 55. Phishing Registro.br com template %%DOMINIO%% literal no assunto
+header   MHOST_PHISH_REGISTROBR_TEMPLATE Subject =~ /%%DOMINIO%%/i
+describe MHOST_PHISH_REGISTROBR_TEMPLATE Template literal %%DOMINIO%% de phishing Registro.br
+score    MHOST_PHISH_REGISTROBR_TEMPLATE 7.0
+
+# 56. Botnet support@ Payment System / HEALTH Alert Desk / Cl0UD-Update
+header   __MHOST_SPOOF_PAY_FROM From =~ /(?:Payment\s+System|HEALTH\s+Alert\s+Desk|Cl0UD-Update|Smart\s+Shopper)/i
+meta     MHOST_SPOOF_SUPPORT_PAYMENT (__MHOST_FROM_SUPPORT && __MHOST_SPOOF_PAY_FROM)
+describe MHOST_SPOOF_SUPPORT_PAYMENT Botnet support@ spoofando Payment System / HEALTH / Cl0UD
+score    MHOST_SPOOF_SUPPORT_PAYMENT 6.0
+
+# 57. Phishing Web-Client Notice / SIGN-IN ALERT 2FA
+header   __MHOST_FROM_WEBCLIENT From =~ /web-?client\s+notice/i
+header   __MHOST_SUBJ_2FA_ALERT Subject =~ /sign-in\s+alert:\s*2fa\s+validation\s+urgently\s+required/i
+meta     MHOST_PHISH_WEBCLIENT_2FA (__MHOST_FROM_WEBCLIENT || __MHOST_SUBJ_2FA_ALERT)
+describe MHOST_PHISH_WEBCLIENT_2FA Phishing de Web-Client Notice / 2FA Validation
+score    MHOST_PHISH_WEBCLIENT_2FA 6.5
+
+# 58. Phishing / Spam Amil falso fora de amil.com.br
+header   __MHOST_MENTION_AMIL From =~ /\bamil\b/i
+header   __MHOST_REAL_AMIL From:addr =~ /\@(?:[^@]+\.)?amil\.com\.br$/i
+meta     MHOST_SPAM_AMIL_FALSO (__MHOST_MENTION_AMIL && !__MHOST_REAL_AMIL)
+describe MHOST_SPAM_AMIL_FALSO Spam ou phishing se passando pela Amil
+score    MHOST_SPAM_AMIL_FALSO 5.5
+
+# 59. Phishing Facebook / Meta For Business / Meta Platforms / Meta Ads falso
+header   __MHOST_MENTION_METAFB From =~ /(?:facebook(?:\s+verified\s+badge)?|meta\s+for\s+business|meta\s+platforms|meta\s+ads\s+team)/i
+header   __MHOST_REAL_METAFB From:addr =~ /\@(?:[^@]+\.)?(?:facebook\.com|facebookmail\.com|meta\.com|fb\.com)$/i
+meta     MHOST_PHISH_META_FB_SPOOF (__MHOST_MENTION_METAFB && !__MHOST_REAL_METAFB)
+describe MHOST_PHISH_META_FB_SPOOF Phishing se passando por Facebook ou Meta For Business
+score    MHOST_PHISH_META_FB_SPOOF 6.5
+
+# 60. Phishing Simples Nacional / Contabilidade / Guia do Simples com codigo [A-Z]NNNN
+header   MHOST_PHISH_SIMPLES_COD From =~ /(?:contabilidade|financeiro|simples\s+nacional|guia\s+do\s+simples)\s+[A-Z]\d{4}/i
+describe MHOST_PHISH_SIMPLES_COD Rede de phishing Simples Nacional / Contabilidade com codigo aleatorio
+score    MHOST_PHISH_SIMPLES_COD 6.0
+
+# 62. Phishing Ledger falso (inclusive via SurveyMonkey/Alchemer)
+header   __MHOST_MENTION_LEDGER From =~ /\bledger\b/i
+header   __MHOST_REAL_LEDGER From:addr =~ /\@(?:[^@]+\.)?ledger\.com$/i
+meta     MHOST_PHISH_LEDGER_SPOOF (__MHOST_MENTION_LEDGER && !__MHOST_REAL_LEDGER)
+describe MHOST_PHISH_LEDGER_SPOOF Phishing se passando pela carteira Ledger
+score    MHOST_PHISH_LEDGER_SPOOF 6.5
+
+# 63. Phishing RH "HR" | Re: Annual Leave
+header   __MHOST_FROM_HR_EXACT From =~ /^"?HR"?\s*</i
+header   __MHOST_SUBJ_ANNUAL_LEAVE Subject =~ /annual\s+leave/i
+meta     MHOST_PHISH_HR_ANNUAL_LEAVE (__MHOST_FROM_HR_EXACT && __MHOST_SUBJ_ANNUAL_LEAVE)
+describe MHOST_PHISH_HR_ANNUAL_LEAVE Phishing de RH falso (Annual Leave)
+score    MHOST_PHISH_HR_ANNUAL_LEAVE 6.5
+
+# 64. Phishing Netflix falso fora de netflix.com
+header   __MHOST_MENTION_NETFLIX From =~ /\bnetflix\b/i
+header   __MHOST_REAL_NETFLIX From:addr =~ /\@(?:[^@]+\.)?netflix\.com$/i
+meta     MHOST_PHISH_NETFLIX_SPOOF (__MHOST_MENTION_NETFLIX && !__MHOST_REAL_NETFLIX)
+describe MHOST_PHISH_NETFLIX_SPOOF Phishing se passando pela Netflix
+score    MHOST_PHISH_NETFLIX_SPOOF 6.5
+
+# 65. Phishing Livelo / Pontos Bradesco falso
+header   __MHOST_MENTION_LIV_BRAD From =~ /(?:livelo|bradesco\s+(?:vantagens|cartoes|net)|clube\s+livelo|pontos\s+livelo|portal\s+bradesco|central\s+de\s+pontos\s+bradesco|protecao\s+bradesco)/i
+header   __MHOST_REAL_LIV_BRAD From:addr =~ /\@(?:[^@]+\.)?(?:livelo\.com\.br|bradesco\.com\.br)$/i
+meta     MHOST_PHISH_LIVELO_BRADESCO_PONTOS (__MHOST_MENTION_LIV_BRAD && !__MHOST_REAL_LIV_BRAD)
+describe MHOST_PHISH_LIVELO_BRADESCO_PONTOS Phishing de pontos Livelo / Bradesco falso
+score    MHOST_PHISH_LIVELO_BRADESCO_PONTOS 6.5
+
+# 66. Phishing fatura Unimed falsa
+header   __MHOST_FROM_UNIMED_NUM From:addr =~ /faturaunimed\d+\@/i
+header   __MHOST_REAL_UNIMED From:addr =~ /\@(?:[^@]+\.)?unimed\.coop\.br$/i
+meta     MHOST_PHISH_UNIMED_FALSO (__MHOST_FROM_UNIMED_NUM && !__MHOST_REAL_UNIMED)
+describe MHOST_PHISH_UNIMED_FALSO Phishing de fatura digital Unimed falsa
+score    MHOST_PHISH_UNIMED_FALSO 6.0
+
+# 67. Botnet support@ MyChart / Medicare / Space Support
+header   __MHOST_FROM_MEDICARE From =~ /(?:mychart|medicare|space\s+support|data\s+protection)/i
+meta     MHOST_SPOOF_SUPPORT_MEDICARE (__MHOST_FROM_SUPPORT && __MHOST_FROM_MEDICARE && __MHOST_AUTH_DMARC_SPF_FAIL && !__MHOST_AUTH_DKIM_PASS)
+describe MHOST_SPOOF_SUPPORT_MEDICARE Botnet support@ spoofando MyChart / Medicare / Space Support
+score    MHOST_SPOOF_SUPPORT_MEDICARE 6.0
+
+# 68. Blacklist de cabeçalho From (pega envios via Amazon SES / SendGrid / SRS)
+blacklist_from *@qipu.com.br *@*.qipu.com.br
+blacklist_from *@hotelcaracasrio.com.br *@*.hotelcaracasrio.com.br
+blacklist_from *@sysaid.com *@*.sysaid.com
+blacklist_from *@accounting-prices.com *@*.accounting-prices.com
+blacklist_from *@purchasingreviews.com *@*.purchasingreviews.com
+blacklist_from *@topdevendas.com.br *@*.topdevendas.com.br *@topdevendas.com *@*.topdevendas.com
+blacklist_from *@triplemglobalmkt.com.br *@*.triplemglobalmkt.com.br
+
+# 69. Botnet *cintax*.click (NF-e / Docusing / Curriculo falso)
+header   MHOST_PHISH_CINTAX_CLICK From:addr =~ /cintax[^@]*\.click$/i
+describe MHOST_PHISH_CINTAX_CLICK Botnet de phishing em dominios *cintax*.click
+score    MHOST_PHISH_CINTAX_CLICK 7.0
+
+# 70. Phishing de curriculo falso ("encaminhando meu curriculo para a oportunidade")
+header   __MHOST_SUBJ_CV_OPORT Subject =~ /encaminhando\s+meu\s+curr[ií]culo\s+para/i
+header   __MHOST_FROM_SUBDOM_CV From:addr =~ /\@(?:produtos|atendimento)-[a-z]{4}\d{4}-\d{4}\./i
+meta     MHOST_PHISH_CURRICULO_OPORTUNIDADE (__MHOST_SUBJ_CV_OPORT || __MHOST_FROM_SUBDOM_CV)
+describe MHOST_PHISH_CURRICULO_OPORTUNIDADE Phishing de curriculo falso para oportunidade
+score    MHOST_PHISH_CURRICULO_OPORTUNIDADE 6.0
+blacklist_from *@descubraturismo.com.br *@*.descubraturismo.com.br
+
+# 71. Local-part numerico de phishing (faturanubank123@, faturavivo123@, planovivo123@, escritoriocontabil123@)
+header   MHOST_PHISH_FATURA_NUM_LOCAL From:addr =~ /^(?:faturanubank|faturavivo|planovivo|escritoriocontabil)\d+\@/i
+describe MHOST_PHISH_FATURA_NUM_LOCAL Phishing com local-part faturanubank/faturavivo/planovivo/escritoriocontabil numerico
+score    MHOST_PHISH_FATURA_NUM_LOCAL 6.5
+
+# 72. Phishing Netflix ou NFS-e em TLD .top
+header   MHOST_PHISH_NFSE_NETFLIX_TOP From:addr =~ /\@(?:[^@]+\.)?[^@]*(?:nfse|netflix)[^@]*\.top$/i
+describe MHOST_PHISH_NFSE_NETFLIX_TOP Phishing de NFS-e ou Netflix em dominio .top
+score    MHOST_PHISH_NFSE_NETFLIX_TOP 6.5
+
+# 73. Infraestrutura phishing webcenter*.pics / servidor*mail.casa / regularize-receita-federal.app
+header   MHOST_PHISH_WEBCENTER_CASA_APP From:addr =~ /\@(?:[^@]+\.)?(?:webcenter\d+\.pics|servidor(?:web)?mail\.(?:casa|digital)|regularize-receita-federal\.app)$/i
+describe MHOST_PHISH_WEBCENTER_CASA_APP Infraestrutura de phishing webcenter.pics / servidormail.casa / receita-federal.app
+score    MHOST_PHISH_WEBCENTER_CASA_APP 6.5

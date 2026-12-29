@@ -438,6 +438,15 @@ EOF
     cp "$APP_DIR/config/rspamd/mhost_blacklist.seed.map" /etc/rspamd/local.d/mhost_blacklist.map
     node -e 'const fs=require("fs"),lines=fs.readFileSync("/etc/rspamd/local.d/mhost_blacklist.map","utf8").split(/\r?\n/).map(s=>s.trim()).filter(Boolean),now=new Date().toISOString();fs.writeFileSync("/etc/rspamd/local.d/mhost-rules.json",JSON.stringify(lines.map(t=>({type:"block",target:t,createdAt:now})),null,2));' 2>/dev/null || true
   fi
+  if [[ -d "$APP_DIR/config/rspamd/rules" ]]; then
+    mkdir -p /etc/rspamd/local.d/sa-migrated
+    for cf in "$APP_DIR"/config/rspamd/rules/*.cf; do
+      [[ -f "$cf" ]] || continue
+      base="$(basename "$cf")"
+      [[ -f "/etc/rspamd/local.d/sa-migrated/$base" ]] || cp "$cf" "/etc/rspamd/local.d/sa-migrated/$base"
+    done
+    printf 'ruleset = "/etc/rspamd/local.d/sa-migrated/*.cf";\nalpha = 0.5;\n' > /etc/rspamd/local.d/spamassassin.conf
+  fi
   cat > /etc/rspamd/local.d/multimap.conf <<'EOF'
 # MHost Global Blacklist / Whitelist maps
 MHOST_BLACKLIST_FROM {

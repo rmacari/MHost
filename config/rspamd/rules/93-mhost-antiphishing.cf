@@ -1,0 +1,15 @@
+# MHost - Antiphishing personalizado
+# Versao 2 - Dezembro 2026
+
+# Sub-regras auxiliares (prefixo __ = avaliadas sem somar score proprio)
+header __MHOST_GENERIC_ENQUIRY Subject =~ /(?:product\s+enquiry|business\s+proposal|urgent\s+inquiry|request\s+for\s+quotation)/i
+header __MHOST_URGENT_DOCS Subject =~ /(?:urgent.{0,35}(?:documents?|payment|invoice)|(?:documents?|payment|invoice).{0,35}urgent)/i
+
+# Regras meta
+meta MHOST_SUSPICIOUS_ENQUIRY (HEADER_FROM_DIFFERENT_DOMAINS && __MHOST_GENERIC_ENQUIRY)
+describe MHOST_SUSPICIOUS_ENQUIRY Divergencia de dominios com solicitacao comercial generica
+score MHOST_SUSPICIOUS_ENQUIRY 2.0
+
+meta MHOST_SUSPICIOUS_DOCS (HEADER_FROM_DIFFERENT_DOMAINS && __MHOST_URGENT_DOCS)
+describe MHOST_SUSPICIOUS_DOCS Solicitacao urgente com divergencia de dominios
+score MHOST_SUSPICIOUS_DOCS 2.5

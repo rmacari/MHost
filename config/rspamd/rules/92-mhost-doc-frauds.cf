@@ -1,0 +1,7 @@
+# MHost - Campanhas de documentos falsos
+
+header MHOST_DOC_FRAUD From:addr =~ /\@(?:[a-z0-9-]+\.)*(?:(?:mercadopantene|mercadoharibo)\.cfd|(?:topboats|lat932)\.boats|boatsonline\.lat)$/i
+
+describe MHOST_DOC_FRAUD Remetente de campanha conhecida de documentos falsos
+
+score MHOST_DOC_FRAUD 10.0
