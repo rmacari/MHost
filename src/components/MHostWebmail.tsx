@@ -416,7 +416,7 @@ export function MHostWebmail() {
     }
   }
 
-  async function runMailAction(uid: number, action: string, extra?: { blockTarget?: string; targetFolder?: string }) {
+  async function runMailAction(uid: number, action: string, extra?: { blockTarget?: string; targetFolder?: string; purge?: boolean }) {
     setBusy(true);
     setNotice(null);
     try {
@@ -456,7 +456,7 @@ export function MHostWebmail() {
     }
   }
 
-  async function handleAction(action: string, extra?: { blockTarget?: string }) {
+  async function handleAction(action: string, extra?: { blockTarget?: string; purge?: boolean }) {
     if (!selectedUid) return;
     await runMailAction(selectedUid, action, extra);
   }

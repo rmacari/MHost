@@ -48,7 +48,7 @@ interface Props {
   message: FullMailMessage | null;
   loading: boolean;
   busy: boolean;
-  onAction: (action: string, extra?: { blockTarget?: string }) => Promise<void>;
+  onAction: (action: string, extra?: { blockTarget?: string; purge?: boolean }) => Promise<void>;
   onToggleStar: () => Promise<void>;
   onToggleVip: (sender: string) => Promise<void>;
   onTrustSender: (sender: string) => Promise<void>;
@@ -378,46 +378,68 @@ export function MailReaderPane({
         </div>
 
         {showSpamBox && !isSpamFolder && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 space-y-2 text-xs">
             <div className="space-y-0.5">
               <div className="font-bold text-rose-800 flex items-center gap-1.5">
                 <ShieldAlert className="h-4 w-4" />Proteção Anti-Spam / Scam (Rspamd)
               </div>
               <p className="text-[11px] text-rose-700/80">
-                Move para Spam, treina a IA do Rspamd (<code>learn_spam</code>) e permite bloqueio imediato:
+                Todas as opções treinam a IA do Rspamd (<code>learn_spam</code>):
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => { setShowSpamBox(false); await onAction("mark-spam"); }}
-                className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50"
-              >
-                Spam + Treinar Rspamd
-              </button>
               {canGlobalBlock && message.fromAddress && (
                 <button
                   type="button"
                   disabled={busy}
-                  title={`Bloquear ${message.fromAddress}`}
-                  onClick={async () => { setShowSpamBox(false); await onAction("mark-spam", { blockTarget: message.fromAddress }); }}
-                  className="max-w-full truncate rounded-lg border border-rose-300 bg-white hover:bg-rose-100 text-rose-700 px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50"
+                  title={`Treinar Rspamd, bloquear ${message.fromAddress} no global e apagar permanentemente`}
+                  onClick={async () => {
+                    setShowSpamBox(false);
+                    await onAction("mark-spam", { blockTarget: message.fromAddress, purge: true });
+                  }}
+                  className="max-w-full truncate rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
                 >
-                  Bloquear {message.fromAddress}
+                  Bloquear {message.fromAddress} + Apagar
                 </button>
               )}
               {canGlobalBlock && senderDomain && (
                 <button
                   type="button"
                   disabled={busy}
-                  title={`Bloquear domínio ${senderDomain}`}
-                  onClick={async () => { setShowSpamBox(false); await onAction("mark-spam", { blockTarget: senderDomain }); }}
-                  className="max-w-full truncate rounded-lg border border-rose-300 bg-white hover:bg-rose-100 text-rose-700 px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50"
+                  title={`Treinar Rspamd, bloquear domínio ${senderDomain} no global e apagar permanentemente`}
+                  onClick={async () => {
+                    setShowSpamBox(false);
+                    await onAction("mark-spam", { blockTarget: senderDomain, purge: true });
+                  }}
+                  className="max-w-full truncate rounded-lg border border-rose-300 bg-white hover:bg-rose-100 text-rose-700 px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
                 >
-                  Bloquear domínio {senderDomain}
+                  Bloquear domínio {senderDomain} + Apagar
                 </button>
               )}
+              {!canGlobalBlock && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setShowSpamBox(false);
+                    await onAction("mark-spam", { purge: true });
+                  }}
+                  className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                >
+                  Spam + Treinar + Apagar
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setShowSpamBox(false);
+                  await onAction("mark-spam");
+                }}
+                className="rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-50"
+              >
+                Apenas mover p/ Spam
+              </button>
             </div>
           </div>
         )}

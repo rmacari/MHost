@@ -40,6 +40,7 @@ export async function POST(req: Request) {
       action: "mark-read" | "mark-unread" | "star" | "unstar" | "archive" | "delete" | "mark-spam" | "mark-ham" | "move";
       targetFolder?: string;
       blockTarget?: string;
+      purge?: boolean;
     };
 
     const access = await authorizeMailbox({ owner: body.owner, domain: body.domain, account: body.account });
@@ -93,19 +94,27 @@ export async function POST(req: Request) {
           const rawBuf = Buffer.concat(chunks);
 
           const learned = await learnRspamd("learn_spam", rawBuf);
-          const junk = (await findSpecialFolder(client, "junk")) || "Spam";
-          await client.mailboxCreate(junk).catch(() => {});
-          await client.messageMove(String(uid), junk, { uid: true });
-
-          let blockNote = "";
           const canGlobalBlock = access.ctx.effectiveRole === "admin" || access.ctx.actorRole === "admin";
-          if (body.blockTarget?.trim() && canGlobalBlock) {
+          let blockNote = "";
+          const willBlock = Boolean(body.blockTarget?.trim() && canGlobalBlock);
+          if (willBlock && body.blockTarget) {
             const blocked = await addGlobalBlacklist(body.blockTarget);
-            blockNote = ` + "${blocked}" bloqueado no Anti-Spam global`;
+            blockNote = ` + "${blocked}" bloqueado no global`;
           }
-          message = learned.ok
-            ? `Marcado como Spam/Scam e aprendido pelo Rspamd${blockNote}!`
-            : `Movido para Spam${blockNote} (Rspamd: ${learned.detail}).`;
+
+          if (body.purge || willBlock) {
+            await client.messageDelete(String(uid), { uid: true });
+            message = learned.ok
+              ? `Aprendido pelo Rspamd${blockNote} + apagado permanentemente!`
+              : `Apagado permanentemente${blockNote} (Rspamd: ${learned.detail}).`;
+          } else {
+            const junk = (await findSpecialFolder(client, "junk")) || "Spam";
+            await client.mailboxCreate(junk).catch(() => {});
+            await client.messageMove(String(uid), junk, { uid: true });
+            message = learned.ok
+              ? `Marcado como Spam/Scam e aprendido pelo Rspamd${blockNote}!`
+              : `Movido para Spam${blockNote} (Rspamd: ${learned.detail}).`;
+          }
         } else if (body.action === "mark-ham") {
           const dl = await client.download(String(uid), undefined, { uid: true });
           const chunks: Buffer[] = [];
