@@ -188,6 +188,7 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
         `echo "===W==="; v-list-web-domains ${safeU} json 2>/dev/null || echo "{}"`,
         `echo "===D==="; v-list-databases ${safeU} plain 2>/dev/null || true`,
         `echo "===DU==="; du -sm /home/${safeU}/web 2>/dev/null | awk '{print "web="$1}'; du -sm /home/${safeU}/mail 2>/dev/null | awk '{print "mail="$1}'`,
+        `echo "===MDU==="; du -sk /home/${safeU}/mail/*/* 2>/dev/null || true`,
         `echo "===M==="; for d in $(v-list-mail-domains ${safeU} plain 2>/dev/null | awk '{print $1}'); do v-list-mail-accounts ${safeU} "$d" json 2>/dev/null | node -e 'const d=process.argv[1];let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const j=JSON.parse(s||"{}");for(const [k,v] of Object.entries(j))console.log(k+"@"+d+"\t"+(v.QUOTA||"unlimited")+"\t"+(v.U_DISK||0));}catch{}})' "$d"; done`,
       ].join(" ; "),
       15000
@@ -214,16 +215,30 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
     c.diskDbMb = liveDbMb > 0 ? liveDbMb : c.diskDbMb;
     if (liveTotalMb > 0) c.diskUsedMb = liveTotalMb;
 
+    const mailDiskMap = new Map<string, number>();
+    for (const l of uSec.MDU ?? []) {
+      const m = l.match(/^(\d+)\s+\/home\/[^/]+\/mail\/([^/]+)\/([^/\s]+)/);
+      if (m) {
+        const kb = Number(m[1] || 0);
+        const addrKey = `${m[3]}@${m[2]}`.toLowerCase();
+        const mb = kb / 1024;
+        mailDiskMap.set(addrKey, mb >= 10 ? Math.round(mb) : Math.round(mb * 10) / 10);
+      }
+    }
+
     const userMails: HostingOverview["mails"] = [];
     for (const l of uSec.M ?? []) {
       const [addr, quotaRaw, diskRaw] = l.split("\t");
       if (addr && addr.includes("@")) {
+        const cleanAddr = addr.trim();
+        const liveMb = mailDiskMap.get(cleanAddr.toLowerCase());
+        const fallbackMb = Number(diskRaw || 0) || 0;
         userMails.push({
-          address: addr.trim(),
-          domain: addr.trim().split("@")[1] || "",
+          address: cleanAddr,
+          domain: cleanAddr.split("@")[1] || "",
           owner: safeU,
           quota: (quotaRaw || "unlimited").trim(),
-          diskUsedMb: Number(diskRaw || 0) || 0,
+          diskUsedMb: liveMb !== undefined && liveMb > 0 ? liveMb : fallbackMb,
         });
       }
     }
