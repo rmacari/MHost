@@ -199,10 +199,12 @@ translate_engine_step() {
       -e 's/Configuring Dovecot/Configurando servidor IMAP\/POP3 Dovecot/gi' \
       -e 's/Configuring ClamAV/Configurando antivirus ClamAV/gi' \
       -e 's/Configuring Fail2ban/Configurando firewall y Fail2ban/gi' \
-      -e 's/Installing Roundcube/Instalando webmail base/gi'
+      -e 's/Installing Roundcube/Instalando webmail base/gi' \
+      -e 's/Installing dependencies/Instalando dependencias/gi'
     return
   fi
   printf '%s' "$raw" | sed -E \
+    -e 's/Installing dependencies/Instalando dependências/gi' \
     -e 's/Configuring system settings/Configurando ajustes do sistema/gi' \
     -e 's/Configuring MHost Engine/Configurando motor MHost/gi' \
     -e 's/Configuring OpenSSL to improve TLS performance/Configurando OpenSSL para desempenho TLS/gi' \
@@ -229,8 +231,12 @@ translate_engine_step() {
 
 echo "$S1"
 export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_MODE=a
 apt-get update -qq
-apt-get install -y -qq curl git ca-certificates gnupg sshpass unzip openssl
+apt-get install -y -qq curl git ca-certificates gnupg sshpass unzip openssl rsyslog
+touch /var/log/auth.log
+chown syslog:adm /var/log/auth.log 2>/dev/null || true
+systemctl enable --now rsyslog 2>/dev/null || true
 
 if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | tr -d 'v' | cut -d. -f1)" -lt 22 ]]; then
   echo "$S2"
@@ -291,6 +297,10 @@ if [[ ! -d /usr/local/hestia ]]; then
     exit 1
   fi
   rm -f /tmp/mhost-engine-setup.sh
+  touch /var/log/auth.log
+  chown syslog:adm /var/log/auth.log 2>/dev/null || true
+  systemctl enable --now rsyslog 2>/dev/null || true
+  systemctl enable --now fail2ban 2>/dev/null || systemctl restart fail2ban 2>/dev/null || true
   echo "$S3_OK"
 fi
 
@@ -407,7 +417,7 @@ server {
 }
 EOF
 
-/usr/local/hestia/bin/v-add-web-domain mhostadmin "$MHOST_HOSTNAME" 2>/dev/null || true
+/usr/local/hestia/bin/v-add-web-domain mhostadmin "$MHOST_HOSTNAME" >/dev/null 2>&1 || true
 /usr/local/hestia/bin/v-add-letsencrypt-domain mhostadmin "$MHOST_HOSTNAME" 2>/dev/null || true
 /usr/local/hestia/bin/v-change-web-domain-proxy-tpl mhostadmin "$MHOST_HOSTNAME" mhost-proxy yes 2>/dev/null || true
 nginx -t && systemctl reload nginx
