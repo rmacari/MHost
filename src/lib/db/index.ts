@@ -191,6 +191,24 @@ export async function ensureDatabase() {
     // column already exists
   }
 
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS external_mail_accounts (
+      id TEXT PRIMARY KEY,
+      owner_email TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL,
+      imap_host TEXT NOT NULL,
+      imap_port INTEGER NOT NULL DEFAULT 993,
+      imap_secure INTEGER NOT NULL DEFAULT 1,
+      smtp_host TEXT NOT NULL,
+      smtp_port INTEGER NOT NULL DEFAULT 465,
+      smtp_secure INTEGER NOT NULL DEFAULT 1,
+      username TEXT NOT NULL,
+      password_enc TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
+
   const existing = await db.select().from(schema.servers);
   if (existing.length === 0) {
     await db.insert(schema.servers).values([

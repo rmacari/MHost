@@ -114,6 +114,22 @@ export const mailboxSettings = sqliteTable("mailbox_settings", {
   updatedAt: text("updated_at").notNull(),
 });
 
+export const externalMailAccounts = sqliteTable("external_mail_accounts", {
+  id: text("id").primaryKey(),
+  ownerEmail: text("owner_email").notNull(),
+  label: text("label").notNull().default(""),
+  email: text("email").notNull(),
+  imapHost: text("imap_host").notNull(),
+  imapPort: integer("imap_port").notNull().default(993),
+  imapSecure: integer("imap_secure").notNull().default(1),
+  smtpHost: text("smtp_host").notNull(),
+  smtpPort: integer("smtp_port").notNull().default(465),
+  smtpSecure: integer("smtp_secure").notNull().default(1),
+  username: text("username").notNull(),
+  passwordEnc: text("password_enc").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
 export type ServerRecord = typeof servers.$inferSelect;
 export type NewServerRecord = typeof servers.$inferInsert;
 export type MigrationJobRecord = typeof migrationJobs.$inferSelect;

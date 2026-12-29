@@ -37,6 +37,7 @@ interface Props {
   owner: string;
   domain: string;
   account: string;
+  extId?: string;
   folder: string;
   isSpamFolder: boolean;
   canGlobalBlock: boolean;
@@ -90,6 +91,7 @@ export function MailReaderPane({
   owner,
   domain,
   account,
+  extId = "",
   folder,
   isSpamFolder,
   canGlobalBlock,
@@ -562,7 +564,7 @@ export function MailReaderPane({
           {message.attachments.map((att) => (
             <a
               key={att.index}
-              href={`/api/mail/message?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}&folder=${encodeURIComponent(folder)}&uid=${message.uid}&download=${att.index}`}
+              href={`/api/mail/message?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}${extId ? `&extId=${encodeURIComponent(extId)}` : ""}&folder=${encodeURIComponent(folder)}&uid=${message.uid}&download=${att.index}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700"
             >
               <Paperclip className="h-3 w-3 text-teal-600 shrink-0" />

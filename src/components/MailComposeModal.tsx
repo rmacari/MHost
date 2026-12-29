@@ -3,19 +3,29 @@
 import { Send, X } from "lucide-react";
 import { useState } from "react";
 
+interface SendAccountOption {
+  id: string;
+  email: string;
+  label: string;
+}
+
 interface Props {
   fromEmail: string;
+  sendAccounts?: SendAccountOption[];
+  defaultExtId?: string;
   initialTo?: string;
   initialSubject?: string;
   initialBody?: string;
   inReplyTo?: string;
   busy: boolean;
-  onSend: (payload: { to: string; cc: string; subject: string; text: string; inReplyTo?: string }) => Promise<void>;
+  onSend: (payload: { to: string; cc: string; subject: string; text: string; inReplyTo?: string; extId?: string }) => Promise<void>;
   onClose: () => void;
 }
 
 export function MailComposeModal({
   fromEmail,
+  sendAccounts = [],
+  defaultExtId = "",
   initialTo = "",
   initialSubject = "",
   initialBody = "",
@@ -24,6 +34,7 @@ export function MailComposeModal({
   onSend,
   onClose,
 }: Props) {
+  const [selectedExtId, setSelectedExtId] = useState(defaultExtId);
   const [to, setTo] = useState(initialTo);
   const [cc, setCc] = useState("");
   const [subject, setSubject] = useState(initialSubject);
@@ -32,7 +43,14 @@ export function MailComposeModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!to.trim()) return;
-    await onSend({ to: to.trim(), cc: cc.trim(), subject: subject.trim(), text, inReplyTo });
+    await onSend({
+      to: to.trim(),
+      cc: cc.trim(),
+      subject: subject.trim(),
+      text,
+      inReplyTo,
+      extId: selectedExtId || undefined,
+    });
   }
 
   return (
@@ -52,6 +70,22 @@ export function MailComposeModal({
         </div>
 
         <div className="p-5 space-y-3 text-xs">
+          {sendAccounts.length > 1 && (
+            <label className="flex items-center gap-2.5 rounded-xl border border-teal-200/80 bg-teal-50/50 px-3 py-2">
+              <span className="font-bold text-teal-700 shrink-0">De:</span>
+              <select
+                value={selectedExtId}
+                onChange={(e) => setSelectedExtId(e.target.value)}
+                className="flex-1 bg-transparent font-mono text-xs font-semibold text-slate-900 outline-none"
+              >
+                {sendAccounts.map((acc) => (
+                  <option key={acc.id || "primary"} value={acc.id}>
+                    {acc.email} ({acc.label})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <label className="space-y-1">
               <span className="text-slate-500 font-medium">Para *</span>

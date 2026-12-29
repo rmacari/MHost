@@ -1,4 +1,3 @@
-import os from "node:os";
 import { eq } from "drizzle-orm";
 import nodemailer from "nodemailer";
 import { NextResponse } from "next/server";
@@ -13,6 +12,7 @@ export async function POST(req: Request) {
       owner: string;
       domain: string;
       account: string;
+      extId?: string;
       to: string;
       cc?: string;
       subject: string;
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
       inReplyTo?: string;
     };
 
-    const access = await authorizeMailbox({ owner: body.owner, domain: body.domain, account: body.account });
+    const access = await authorizeMailbox({ owner: body.owner, domain: body.domain, account: body.account, extId: body.extId });
     const to = (body.to || "").trim();
     const cc = (body.cc || "").trim();
     const subject = (body.subject || "").trim() || "(Sem assunto)";
@@ -30,20 +30,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Informe um destinatário válido." }, { status: 400 });
     }
 
-    const smtpHost = os.hostname() || "127.0.0.1";
     const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: 465,
-      secure: true,
+      host: access.smtpHost,
+      port: access.smtpPort,
+      secure: access.smtpSecure,
       tls: { rejectUnauthorized: false },
       auth: { user: access.masterLogin, pass: access.masterSecret },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 15000,
+      connectionTimeout: 12000,
+      greetingTimeout: 12000,
+      socketTimeout: 20000,
     });
 
     await ensureDatabase();
-    const mbRow = (await db.select().from(mailboxSettings).where(eq(mailboxSettings.email, access.email)))[0];
+    const mbRow = (await db.select().from(mailboxSettings).where(eq(mailboxSettings.email, access.ownerEmail)))[0];
     const displayName = (mbRow?.displayName || "").replace(/["\r\n]/g, "").trim();
     const fromHeader = displayName ? `"${displayName}" <${access.email}>` : access.email;
 

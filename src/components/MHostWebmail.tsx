@@ -14,6 +14,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PenSquare,
+  Plus,
   RefreshCw,
   Search,
   Send,
@@ -26,6 +27,7 @@ import {
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ExternalMailAccountModal, type ExternalAccountSummary } from "./ExternalMailAccountModal";
 import { MailComposeModal } from "./MailComposeModal";
 import { MailReaderPane, type FullMailMessage } from "./MailReaderPane";
 import { MailSettingsModal, type MailboxPrefs } from "./MailSettingsModal";
@@ -89,6 +91,9 @@ export function MHostWebmail() {
   const account = params.get("account") || "";
 
   const [email, setEmail] = useState(account && domain ? `${account}@${domain}` : "");
+  const [externalAccounts, setExternalAccounts] = useState<ExternalAccountSummary[]>([]);
+  const [activeExtId, setActiveExtId] = useState("");
+  const [connectOpen, setConnectOpen] = useState(false);
   const [canGlobalBlock, setCanGlobalBlock] = useState(false);
   const [folders, setFolders] = useState<MailFolder[]>([]);
   const [quota, setQuota] = useState<{ quota: string; diskUsedMb: number }>({ quota: "unlimited", diskUsedMb: 0 });
@@ -139,21 +144,34 @@ export function MHostWebmail() {
     inReplyTo?: string;
   }>({ open: false });
 
+  const primaryEmail = account && domain ? `${account}@${domain}` : "";
   const baseQs = `owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}`;
+  const activeQs = activeExtId ? `${baseQs}&extId=${encodeURIComponent(activeExtId)}` : baseQs;
+
+  const loadExternalAccounts = useCallback(async () => {
+    if (!owner || !domain || !account) return;
+    try {
+      const res = await fetch(`/api/mail/accounts?${baseQs}`, { cache: "no-store" });
+      const j = await res.json();
+      if (res.ok && Array.isArray(j.accounts)) setExternalAccounts(j.accounts);
+    } catch {
+      // ignore
+    }
+  }, [owner, domain, account, baseQs]);
 
   const loadFolders = useCallback(async () => {
     if (!owner || !domain || !account) return;
-    const res = await fetch(`/api/mail/folders?${baseQs}`, { cache: "no-store" });
+    const res = await fetch(`/api/mail/folders?${activeQs}`, { cache: "no-store" });
     const j = await res.json();
     if (res.ok) {
-      setEmail(j.email || `${account}@${domain}`);
+      setEmail(j.email || primaryEmail);
       setCanGlobalBlock(Boolean(j.canGlobalBlock));
       setFolders(j.folders || []);
       if (j.quota) setQuota(j.quota);
     } else {
       setNotice(j.error || "Erro ao conectar na caixa de e-mail.");
     }
-  }, [owner, domain, account, baseQs]);
+  }, [owner, domain, account, activeQs, primaryEmail]);
 
   const loadMessages = useCallback(
     async (fld = activeFolder, pg = page, q = query, scope = searchScope, flt = quickFilter): Promise<MailSummary[]> => {
@@ -164,7 +182,7 @@ export function MHostWebmail() {
       setLoadingList(true);
       try {
         const res = await fetch(
-          `/api/mail/messages?${baseQs}&folder=${encodeURIComponent(fld)}&page=${pg}&q=${encodeURIComponent(q)}&scope=${scope}&filter=${flt}`,
+          `/api/mail/messages?${activeQs}&folder=${encodeURIComponent(fld)}&page=${pg}&q=${encodeURIComponent(q)}&scope=${scope}&filter=${flt}`,
           { cache: "no-store", signal: ac.signal }
         );
         const j = await res.json();
@@ -186,9 +204,10 @@ export function MHostWebmail() {
         if (listAbortRef.current === ac) setLoadingList(false);
       }
     },
-    [owner, domain, account, baseQs, activeFolder, page, query, searchScope, quickFilter]
+    [owner, domain, account, activeQs, activeFolder, page, query, searchScope, quickFilter]
   );
 
+  useEffect(() => { loadExternalAccounts(); }, [loadExternalAccounts]);
   useEffect(() => { loadFolders(); }, [loadFolders]);
   useEffect(() => { loadMessages(activeFolder, page, query, searchScope, quickFilter); }, [loadMessages, activeFolder, page, query, searchScope, quickFilter]);
   useEffect(() => {
@@ -350,6 +369,36 @@ export function MHostWebmail() {
     }
   }
 
+  function switchAccount(extId: string) {
+    if (extId === activeExtId) return;
+    setActiveExtId(extId);
+    setActiveFolder("INBOX");
+    setPage(1);
+    setQuery("");
+    setSearchInput("");
+    setQuickFilter("all");
+    setSelectedUid(null);
+    setActiveMessage(null);
+    setMessages([]);
+  }
+
+  async function disconnectExternalAccount(extId: string) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/mail/accounts?${baseQs}&extId=${encodeURIComponent(extId)}`, {
+        method: "DELETE",
+      });
+      const j = await res.json();
+      setNotice(j.message || j.error || "Conta desconectada.");
+      if (j.ok) {
+        setExternalAccounts(j.accounts || []);
+        if (activeExtId === extId) switchAccount("");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const handleSendReadReceipt = useCallback(
     async (msg: FullMailMessage) => {
       if (!msg.readReceiptTo) return;
@@ -360,6 +409,7 @@ export function MHostWebmail() {
           owner,
           domain,
           account,
+          extId: activeExtId || undefined,
           to: msg.readReceiptTo,
           subject: `Lido: ${msg.subject}`,
           text: `Confirmação de leitura enviada por ${email} em ${new Date().toLocaleString("pt-BR")}.`,
@@ -369,7 +419,7 @@ export function MHostWebmail() {
       const j = await res.json().catch(() => ({ ok: false }));
       setNotice(j.ok ? `Confirmação de leitura enviada para ${msg.readReceiptTo}.` : (j.error || "Erro ao enviar recibo."));
     },
-    [owner, domain, account, email]
+    [owner, domain, account, activeExtId, email]
   );
 
   async function runFolderCleanup(trashRetentionDays: number, spamRetentionDays: number) {
@@ -405,7 +455,7 @@ export function MHostWebmail() {
     }
     try {
       const res = await fetch(
-        `/api/mail/message?${baseQs}&folder=${encodeURIComponent(activeFolder)}&uid=${uid}&autoRead=${prefs.autoMarkRead ? "1" : "0"}`,
+        `/api/mail/message?${activeQs}&folder=${encodeURIComponent(activeFolder)}&uid=${uid}&autoRead=${prefs.autoMarkRead ? "1" : "0"}`,
         { cache: "no-store" }
       );
       const j = await res.json();
@@ -423,7 +473,16 @@ export function MHostWebmail() {
       const res = await fetch("/api/mail/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ owner, domain, account, folder: activeFolder, uid, action, ...extra }),
+        body: JSON.stringify({
+          owner,
+          domain,
+          account,
+          extId: activeExtId || undefined,
+          folder: activeFolder,
+          uid,
+          action,
+          ...extra,
+        }),
       });
       const j = await res.json();
       setNotice(j.message || j.error || "Concluído.");
@@ -500,14 +559,20 @@ export function MHostWebmail() {
 
   const sigBlock = prefs.signature.trim() ? `\n\n--\n${prefs.signature.trim()}` : "";
 
-  async function handleSend(payload: { to: string; cc: string; subject: string; text: string; inReplyTo?: string }) {
+  async function handleSend(payload: { to: string; cc: string; subject: string; text: string; inReplyTo?: string; extId?: string }) {
     setBusy(true);
     setNotice(null);
     try {
       const res = await fetch("/api/mail/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ owner, domain, account, ...payload }),
+        body: JSON.stringify({
+          owner,
+          domain,
+          account,
+          ...payload,
+          extId: payload.extId !== undefined ? payload.extId : (activeExtId || undefined),
+        }),
       });
       const j = await res.json();
       setNotice(j.message || j.error || "Enviado.");
@@ -660,6 +725,69 @@ export function MHostWebmail() {
               style={{ width: foldersWidth }}
               className="hidden lg:flex flex-col shrink-0 bg-white p-3 gap-3 overflow-y-auto"
             >
+              {/* Seletor de Contas Conectadas */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2 space-y-1">
+                <div className="flex items-center justify-between px-1.5 pb-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Contas ({1 + externalAccounts.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setConnectOpen(true)}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-teal-600 hover:text-teal-700"
+                  >
+                    <Plus className="h-3 w-3" />Conectar
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => switchAccount("")}
+                  className={`w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] text-left transition ${
+                    activeExtId === ""
+                      ? "bg-teal-50 border border-teal-200/80 text-teal-800 font-bold"
+                      : "text-slate-600 hover:bg-white"
+                  }`}
+                >
+                  <span className="h-2 w-2 rounded-full bg-teal-500 shrink-0" />
+                  <span className="font-mono truncate flex-1" title={primaryEmail}>{primaryEmail}</span>
+                  <span className="rounded bg-teal-500/15 px-1 text-[9px] font-bold text-teal-700 shrink-0">MHost</span>
+                </button>
+
+                {externalAccounts.map((acc) => {
+                  const isAct = activeExtId === acc.id;
+                  return (
+                    <div
+                      key={acc.id}
+                      className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] transition ${
+                        isAct
+                          ? "bg-teal-50 border border-teal-200/80 text-teal-800 font-bold"
+                          : "text-slate-600 hover:bg-white"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => switchAccount(acc.id)}
+                        className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                      >
+                        <span className="h-2 w-2 rounded-full bg-sky-400 shrink-0" />
+                        <span className="font-mono truncate" title={`${acc.email} (${acc.label})`}>
+                          {acc.email}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        title="Desconectar conta"
+                        onClick={() => void disconnectExternalAccount(acc.id)}
+                        className="opacity-0 group-hover:opacity-100 rounded p-0.5 text-slate-400 hover:text-rose-600 shrink-0"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
           <button
             type="button"
             onClick={() => setComposeState({ open: true, body: sigBlock })}
@@ -705,13 +833,22 @@ export function MHostWebmail() {
           </nav>
 
           <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 text-[11px] text-slate-500">
-            <div className="flex justify-between">
-              <span>Espaço usado</span>
-              <strong className="text-slate-800">{quota.diskUsedMb} MB</strong>
-            </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">
-              Cota: {quota.quota === "unlimited" ? "Ilimitada" : `${quota.quota} MB`}
-            </div>
+            {quota.quota === "external" ? (
+              <div className="flex justify-between">
+                <span>Tipo de conta</span>
+                <strong className="text-sky-600">IMAP Externo</strong>
+              </div>
+            ) : (
+              <>
+                <div className="flex justify-between">
+                  <span>Espaço usado</span>
+                  <strong className="text-slate-800">{quota.diskUsedMb} MB</strong>
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Cota: {quota.quota === "unlimited" ? "Ilimitada" : `${quota.quota} MB`}
+                </div>
+              </>
+            )}
           </div>
             </aside>
             <div
@@ -897,6 +1034,7 @@ export function MHostWebmail() {
           owner={owner}
           domain={domain}
           account={account}
+          extId={activeExtId}
           folder={activeFolder}
           isSpamFolder={isSpamFolder}
           canGlobalBlock={canGlobalBlock}
@@ -957,6 +1095,11 @@ export function MHostWebmail() {
       {composeState.open && (
         <MailComposeModal
           fromEmail={email}
+          sendAccounts={[
+            { id: "", email: primaryEmail, label: "Padrão · MHost" },
+            ...externalAccounts.map((a) => ({ id: a.id, email: a.email, label: a.label || "IMAP" })),
+          ]}
+          defaultExtId={activeExtId}
           initialTo={composeState.to}
           initialSubject={composeState.subject}
           initialBody={composeState.body}
@@ -964,6 +1107,20 @@ export function MHostWebmail() {
           busy={busy}
           onSend={handleSend}
           onClose={() => setComposeState({ open: false })}
+        />
+      )}
+
+      {connectOpen && (
+        <ExternalMailAccountModal
+          owner={owner}
+          domain={domain}
+          account={account}
+          onConnected={(accounts, newId, msg) => {
+            setExternalAccounts(accounts);
+            setNotice(msg);
+            if (newId) switchAccount(newId);
+          }}
+          onClose={() => setConnectOpen(false)}
         />
       )}
 

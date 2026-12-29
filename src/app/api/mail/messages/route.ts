@@ -8,6 +8,7 @@ export async function GET(req: Request) {
   const owner = url.searchParams.get("owner") || "";
   const domain = url.searchParams.get("domain") || "";
   const account = url.searchParams.get("account") || "";
+  const extId = url.searchParams.get("extId") || "";
   const folder = url.searchParams.get("folder") || "INBOX";
   const page = Math.max(1, Number(url.searchParams.get("page") || 1) || 1);
   const q = (url.searchParams.get("q") || "").trim();
@@ -19,7 +20,7 @@ export async function GET(req: Request) {
       : "all";
 
   try {
-    const access = await authorizeMailbox({ owner, domain, account });
+    const access = await authorizeMailbox({ owner, domain, account, extId });
 
     const result = await withImap(access, async (client) => {
       const lock = await client.getMailboxLock(folder);

@@ -1,8 +1,13 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import { promisify } from "node:util";
+import { and, eq } from "drizzle-orm";
 import { ImapFlow } from "imapflow";
 import { getSessionContext, type SessionContext } from "@/lib/auth";
+import { decryptSecret } from "@/lib/crypto";
+import { db, ensureDatabase } from "@/lib/db";
+import { externalMailAccounts } from "@/lib/db/schema";
 import { safeToken } from "@/lib/panel/local-hestia";
 import { canAccessOwner } from "@/lib/rbac";
 
@@ -14,15 +19,44 @@ export interface MailAccess {
   owner: string;
   domain: string;
   account: string;
+  ownerEmail: string;
   email: string;
+  isExternal: boolean;
+  extId?: string;
+  imapHost: string;
+  imapPort: number;
+  imapSecure: boolean;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
   masterLogin: string;
   masterSecret: string;
+}
+
+export function isSafeExternalHost(raw: string): boolean {
+  const host = raw.trim().toLowerCase();
+  if (!host || host.length > 180 || !/^[a-z0-9.-]+$/.test(host) || !host.includes(".")) return false;
+  if (
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "0.0.0.0" ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export async function authorizeMailbox(params: {
   owner: string;
   domain: string;
   account: string;
+  extId?: string | null;
 }): Promise<MailAccess> {
   const ctx = await getSessionContext();
   if (!ctx) throw new Error("UNAUTHENTICATED");
@@ -35,10 +69,43 @@ export async function authorizeMailbox(params: {
     throw new Error("FORBIDDEN");
   }
 
-  // Verify mailbox belongs to owner/domain in Hestia
+  // Verify primary mailbox belongs to owner/domain in Hestia
   await execFileAsync("/usr/local/hestia/bin/v-list-mail-account", [owner, domain, account, "json"], {
     timeout: 8000,
   });
+
+  const primaryEmail = `${account}@${domain}`;
+  const extId = (params.extId || "").trim();
+
+  if (extId) {
+    await ensureDatabase();
+    const ext = (
+      await db
+        .select()
+        .from(externalMailAccounts)
+        .where(and(eq(externalMailAccounts.id, extId), eq(externalMailAccounts.ownerEmail, primaryEmail)))
+    )[0];
+    if (!ext) throw new Error("Conta externa não encontrada.");
+    const pass = decryptSecret(ext.passwordEnc);
+    return {
+      ctx,
+      owner,
+      domain,
+      account,
+      ownerEmail: primaryEmail,
+      email: ext.email,
+      isExternal: true,
+      extId: ext.id,
+      imapHost: ext.imapHost,
+      imapPort: ext.imapPort,
+      imapSecure: ext.imapSecure === 1,
+      smtpHost: ext.smtpHost,
+      smtpPort: ext.smtpPort,
+      smtpSecure: ext.smtpSecure === 1,
+      masterLogin: ext.username || ext.email,
+      masterSecret: pass,
+    };
+  }
 
   if (!fs.existsSync(MASTER_SECRET_FILE)) {
     throw new Error("Dovecot Master Secret não configurado no servidor.");
@@ -46,29 +113,36 @@ export async function authorizeMailbox(params: {
   const masterSecret = fs.readFileSync(MASTER_SECRET_FILE, "utf8").trim();
   if (!masterSecret) throw new Error("Dovecot Master Secret vazio.");
 
-  const email = `${account}@${domain}`;
   return {
     ctx,
     owner,
     domain,
     account,
-    email,
-    masterLogin: `${email}*mhost_master`,
+    ownerEmail: primaryEmail,
+    email: primaryEmail,
+    isExternal: false,
+    imapHost: "127.0.0.1",
+    imapPort: 143,
+    imapSecure: false,
+    smtpHost: os.hostname() || "127.0.0.1",
+    smtpPort: 465,
+    smtpSecure: true,
+    masterLogin: `${primaryEmail}*mhost_master`,
     masterSecret,
   };
 }
 
 export async function withImap<T>(access: MailAccess, fn: (client: ImapFlow) => Promise<T>): Promise<T> {
   const client = new ImapFlow({
-    host: "127.0.0.1",
-    port: 143,
-    secure: false,
+    host: access.imapHost,
+    port: access.imapPort,
+    secure: access.imapSecure,
     tls: { rejectUnauthorized: false },
     auth: { user: access.masterLogin, pass: access.masterSecret },
     logger: false,
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 20000,
+    connectionTimeout: access.isExternal ? 15000 : 10000,
+    greetingTimeout: access.isExternal ? 15000 : 10000,
+    socketTimeout: 25000,
   });
 
   await client.connect();

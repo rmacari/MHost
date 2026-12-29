@@ -7,6 +7,7 @@ export async function GET(req: Request) {
   const owner = url.searchParams.get("owner") || "";
   const domain = url.searchParams.get("domain") || "";
   const account = url.searchParams.get("account") || "";
+  const extId = url.searchParams.get("extId") || "";
   const folder = url.searchParams.get("folder") || "INBOX";
   const uid = Number(url.searchParams.get("uid") || 0);
   const downloadIdx = url.searchParams.get("download");
@@ -17,7 +18,7 @@ export async function GET(req: Request) {
   }
 
   try {
-    const access = await authorizeMailbox({ owner, domain, account });
+    const access = await authorizeMailbox({ owner, domain, account, extId });
 
     const rawBuffer = await withImap(access, async (client) => {
       const lock = await client.getMailboxLock(folder);

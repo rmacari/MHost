@@ -35,6 +35,7 @@ export async function POST(req: Request) {
       owner: string;
       domain: string;
       account: string;
+      extId?: string;
       folder: string;
       uid: number;
       action: "mark-read" | "mark-unread" | "star" | "unstar" | "archive" | "delete" | "mark-spam" | "mark-ham" | "move";
@@ -43,7 +44,7 @@ export async function POST(req: Request) {
       purge?: boolean;
     };
 
-    const access = await authorizeMailbox({ owner: body.owner, domain: body.domain, account: body.account });
+    const access = await authorizeMailbox({ owner: body.owner, domain: body.domain, account: body.account, extId: body.extId });
     const folder = body.folder || "INBOX";
     const uid = Number(body.uid || 0);
     if (!Number.isInteger(uid) || uid <= 0) {
@@ -86,48 +87,64 @@ export async function POST(req: Request) {
             message = "Movido para a Lixeira.";
           }
         } else if (body.action === "mark-spam") {
-          const dl = await client.download(String(uid), undefined, { uid: true });
-          const chunks: Buffer[] = [];
-          if (dl.content) {
-            for await (const c of dl.content) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
-          }
-          const rawBuf = Buffer.concat(chunks);
-
-          const learned = await learnRspamd("learn_spam", rawBuf);
-          const canGlobalBlock = access.ctx.effectiveRole === "admin" || access.ctx.actorRole === "admin";
-          let blockNote = "";
-          const willBlock = Boolean(body.blockTarget?.trim() && canGlobalBlock);
-          if (willBlock && body.blockTarget) {
-            const blocked = await addGlobalBlacklist(body.blockTarget);
-            blockNote = ` + "${blocked}" bloqueado no global`;
-          }
-
-          if (body.purge || willBlock) {
-            await client.messageDelete(String(uid), { uid: true });
-            message = learned.ok
-              ? `Aprendido pelo Rspamd${blockNote} + apagado permanentemente!`
-              : `Apagado permanentemente${blockNote} (Rspamd: ${learned.detail}).`;
+          if (access.isExternal) {
+            if (body.purge) {
+              await client.messageDelete(String(uid), { uid: true });
+              message = "Spam apagado permanentemente na conta externa!";
+            } else {
+              const junk = (await findSpecialFolder(client, "junk")) || "Spam";
+              await client.messageMove(String(uid), junk, { uid: true });
+              message = "Movido para Spam na conta externa.";
+            }
           } else {
-            const junk = (await findSpecialFolder(client, "junk")) || "Spam";
-            await client.mailboxCreate(junk).catch(() => {});
-            await client.messageMove(String(uid), junk, { uid: true });
-            message = learned.ok
-              ? `Marcado como Spam/Scam e aprendido pelo Rspamd${blockNote}!`
-              : `Movido para Spam${blockNote} (Rspamd: ${learned.detail}).`;
+            const dl = await client.download(String(uid), undefined, { uid: true });
+            const chunks: Buffer[] = [];
+            if (dl.content) {
+              for await (const c of dl.content) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+            }
+            const rawBuf = Buffer.concat(chunks);
+
+            const learned = await learnRspamd("learn_spam", rawBuf);
+            const canGlobalBlock = access.ctx.effectiveRole === "admin" || access.ctx.actorRole === "admin";
+            let blockNote = "";
+            const willBlock = Boolean(body.blockTarget?.trim() && canGlobalBlock);
+            if (willBlock && body.blockTarget) {
+              const blocked = await addGlobalBlacklist(body.blockTarget);
+              blockNote = ` + "${blocked}" bloqueado no global`;
+            }
+
+            if (body.purge || willBlock) {
+              await client.messageDelete(String(uid), { uid: true });
+              message = learned.ok
+                ? `Aprendido pelo Rspamd${blockNote} + apagado permanentemente!`
+                : `Apagado permanentemente${blockNote} (Rspamd: ${learned.detail}).`;
+            } else {
+              const junk = (await findSpecialFolder(client, "junk")) || "Spam";
+              await client.mailboxCreate(junk).catch(() => {});
+              await client.messageMove(String(uid), junk, { uid: true });
+              message = learned.ok
+                ? `Marcado como Spam/Scam e aprendido pelo Rspamd${blockNote}!`
+                : `Movido para Spam${blockNote} (Rspamd: ${learned.detail}).`;
+            }
           }
         } else if (body.action === "mark-ham") {
-          const dl = await client.download(String(uid), undefined, { uid: true });
-          const chunks: Buffer[] = [];
-          if (dl.content) {
-            for await (const c of dl.content) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
-          }
-          const rawBuf = Buffer.concat(chunks);
+          if (access.isExternal) {
+            await client.messageMove(String(uid), "INBOX", { uid: true });
+            message = "Movido para a Caixa de Entrada.";
+          } else {
+            const dl = await client.download(String(uid), undefined, { uid: true });
+            const chunks: Buffer[] = [];
+            if (dl.content) {
+              for await (const c of dl.content) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+            }
+            const rawBuf = Buffer.concat(chunks);
 
-          const learned = await learnRspamd("learn_ham", rawBuf);
-          await client.messageMove(String(uid), "INBOX", { uid: true });
-          message = learned.ok
-            ? "Movido para a Caixa de Entrada e marcado como legítimo (Ham) no Rspamd!"
-            : "Movido para a Caixa de Entrada.";
+            const learned = await learnRspamd("learn_ham", rawBuf);
+            await client.messageMove(String(uid), "INBOX", { uid: true });
+            message = learned.ok
+              ? "Movido para a Caixa de Entrada e marcado como legítimo (Ham) no Rspamd!"
+              : "Movido para a Caixa de Entrada.";
+          }
         }
       } finally {
         lock.release();
