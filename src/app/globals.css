@@ -72,7 +72,8 @@ html.dark .border-slate-300 {
 html.dark .divide-slate-100 > *,
 html.dark .divide-slate-200 > *,
 html.dark .divide-slate-200\/70 > * {
-  border-color: #233142 !important;
+  border-top-color: #233142 !important;
+  border-bottom-color: #233142 !important;
 }
 
 /* Neutral text */

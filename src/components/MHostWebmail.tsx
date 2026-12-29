@@ -1072,12 +1072,11 @@ export function MHostWebmail() {
                     style={
                       colorOnlyMode
                         ? {
-                            borderLeft: `4px solid ${tagStyle.hex}`,
                             backgroundColor: selected ? undefined : tagStyle.tint,
                           }
                         : undefined
                     }
-                    className={`w-full text-left px-3.5 py-3 space-y-1 transition ${isUnified ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"} ${
+                    className={`relative w-full text-left ${colorOnlyMode ? "pl-4 pr-3.5" : "px-3.5"} py-3 space-y-1 transition ${isUnified ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"} ${
                       dragUid === m.uid
                         ? "opacity-50"
                         : selected
@@ -1087,6 +1086,13 @@ export function MHostWebmail() {
                           : "hover:bg-slate-50"
                     }`}
                   >
+                    {colorOnlyMode && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 left-0 w-1"
+                        style={{ backgroundColor: tagStyle.hex }}
+                      />
+                    )}
                     <div className="flex items-center justify-between gap-2">
                       <span className={`text-xs truncate flex items-center gap-1.5 ${!m.seen ? "font-extrabold text-slate-950" : "font-medium text-slate-700"}`}>
                         {!m.seen && <span className="h-2 w-2 rounded-full bg-teal-600 shrink-0" />}
