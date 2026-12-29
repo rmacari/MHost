@@ -142,6 +142,7 @@ cat << 'EOF' > /var/lib/roundcube/plugins/mhost_sso/mhost_sso.php
 class mhost_sso extends rcube_plugin
 {
     public $task = 'login|mail|settings|addressbook';
+    private $pending_secret = null;
 
     public function init()
     {
@@ -185,28 +186,50 @@ class mhost_sso extends rcube_plugin
             return $args;
         }
 
+        $this->pending_secret = (string)$data['secret'];
         $args['user'] = (string)$data['email'];
-        $args['pass'] = 'MHOST_SSO:' . (string)$data['secret'];
+        $args['pass'] = 'MHOST_SSO:' . $this->pending_secret;
         $args['host'] = 'localhost';
         $args['cookiecheck'] = false;
         $args['valid'] = true;
         return $args;
     }
 
+    private function resolve_master_secret()
+    {
+        if ($this->pending_secret) {
+            return $this->pending_secret;
+        }
+        if (!empty($_SESSION['password'])) {
+            $dec = (string)rcmail::get_instance()->decrypt($_SESSION['password']);
+            if (str_starts_with($dec, 'MHOST_SSO:')) {
+                return substr($dec, 10);
+            }
+        }
+        return null;
+    }
+
     public function storage_connect($args)
     {
-        if (!empty($args['pass']) && str_starts_with((string)$args['pass'], 'MHOST_SSO:')) {
+        $secret = $this->resolve_master_secret();
+        if ($secret && !empty($args['user']) && !str_contains((string)$args['user'], '*mhost_master')) {
             $args['user'] = $args['user'] . '*mhost_master';
-            $args['pass'] = substr((string)$args['pass'], 10);
+            $args['pass'] = $secret;
         }
         return $args;
     }
 
     public function smtp_connect($args)
     {
-        if (!empty($args['smtp_pass']) && str_starts_with((string)$args['smtp_pass'], 'MHOST_SSO:')) {
-            $args['smtp_user'] = ($args['smtp_user'] ?: '%u') . '*mhost_master';
-            $args['smtp_pass'] = substr((string)$args['smtp_pass'], 10);
+        $secret = $this->resolve_master_secret();
+        if ($secret) {
+            $u = !empty($args['smtp_user']) && $args['smtp_user'] !== '%u'
+                ? (string)$args['smtp_user']
+                : (string)($_SESSION['username'] ?? '');
+            if ($u && !str_contains($u, '*mhost_master')) {
+                $args['smtp_user'] = $u . '*mhost_master';
+            }
+            $args['smtp_pass'] = $secret;
         }
         return $args;
     }
