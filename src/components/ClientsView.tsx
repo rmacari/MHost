@@ -10,13 +10,14 @@ import { QuickPlanModal } from "./QuickModals";
 interface Props {
   data: HostingOverview;
   effectiveRole: PanelRole;
+  effectiveUser?: string;
   onAction: (action: string, payload: Record<string, string>) => Promise<void>;
   onSelectClient: (username: string) => void;
   onImpersonate: (username: string) => Promise<void>;
   busy: boolean;
 }
 
-export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onImpersonate, busy }: Props) {
+export function ClientsView({ data, effectiveRole, effectiveUser = "", onAction, onSelectClient, onImpersonate, busy }: Props) {
   const { t } = useI18n();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -32,6 +33,9 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
   const [confirmText, setConfirmText] = useState("");
 
   const resellers = data.clients.filter((c) => c.role === "reseller");
+  const visibleClients = effectiveRole === "reseller"
+    ? data.clients.filter((c) => c.username !== effectiveUser)
+    : data.clients;
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -116,7 +120,7 @@ export function ClientsView({ data, effectiveRole, onAction, onSelectClient, onI
       </form>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {data.clients.map((client) => {
+        {visibleClients.map((client) => {
           const isAdmin = client.username === "mhostadmin" || client.username === "admin";
           const isSelf = effectiveRole === "reseller" && client.username === data.hostingUser;
           const canMutate = !isAdmin && !isSelf;

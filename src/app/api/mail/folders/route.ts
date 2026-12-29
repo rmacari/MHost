@@ -42,16 +42,21 @@ export async function GET(req: Request) {
             return a.path.localeCompare(b.path);
           });
       }),
-      execFileAsync("/usr/local/hestia/bin/v-list-mail-account", [access.owner, access.domain, access.account, "json"], { timeout: 6000 })
-        .then(({ stdout }) => {
-          const j = JSON.parse(stdout || "{}") as Record<string, { QUOTA?: string; U_DISK?: string }>;
-          const info = j[access.account] || Object.values(j)[0];
-          return {
-            quota: info?.QUOTA || "unlimited",
-            diskUsedMb: Number(info?.U_DISK || 0) || 0,
-          };
-        })
-        .catch(() => ({ quota: "unlimited", diskUsedMb: 0 })),
+      Promise.all([
+        execFileAsync("/usr/local/hestia/bin/v-list-mail-account", [access.owner, access.domain, access.account, "json"], { timeout: 6000 })
+          .then(({ stdout }) => {
+            const j = JSON.parse(stdout || "{}") as Record<string, { QUOTA?: string; U_DISK?: string }>;
+            const info = j[access.account] || Object.values(j)[0];
+            return { quota: info?.QUOTA || "unlimited", diskUsedMb: Number(info?.U_DISK || 0) || 0 };
+          })
+          .catch(() => ({ quota: "unlimited", diskUsedMb: 0 })),
+        execFileAsync("du", ["-sm", `/home/${access.owner}/mail/${access.domain}/${access.account}`], { timeout: 5000 })
+          .then(({ stdout }) => Number(stdout.trim().split(/\s+/)[0]) || 0)
+          .catch(() => 0),
+      ]).then(([hestiaInfo, liveMb]) => ({
+        quota: hestiaInfo.quota,
+        diskUsedMb: liveMb > 0 ? liveMb : hestiaInfo.diskUsedMb,
+      })),
     ]);
 
     return NextResponse.json(

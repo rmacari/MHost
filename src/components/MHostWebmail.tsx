@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Settings,
   ShieldAlert,
   Star,
   Trash2,
@@ -22,6 +23,7 @@ import { useCallback, useEffect, useState } from "react";
 import { InlineNotice } from "./InlineNotice";
 import { MailComposeModal } from "./MailComposeModal";
 import { MailReaderPane, type FullMailMessage } from "./MailReaderPane";
+import { MailSettingsModal, type MailboxPrefs } from "./MailSettingsModal";
 import { MHostLogoMark } from "./MHostLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -99,6 +101,15 @@ export function MHostWebmail() {
   const [loadingMsg, setLoadingMsg] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [prefs, setPrefs] = useState<MailboxPrefs>({
+    displayName: "",
+    signature: "",
+    blockExternalImages: true,
+    autoMarkRead: true,
+  });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dragUid, setDragUid] = useState<number | null>(null);
+  const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
   const [composeState, setComposeState] = useState<{
     open: boolean;
     to?: string;
@@ -146,14 +157,43 @@ export function MHostWebmail() {
 
   useEffect(() => { loadFolders(); }, [loadFolders]);
   useEffect(() => { loadMessages(activeFolder, page, query); }, [loadMessages, activeFolder, page, query]);
+  useEffect(() => {
+    if (!owner || !domain || !account) return;
+    fetch(`/api/mail/settings?${baseQs}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (j?.settings) setPrefs(j.settings); })
+      .catch(() => {});
+  }, [owner, domain, account, baseQs]);
+
+  async function savePrefs(next: MailboxPrefs) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/mail/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ owner, domain, account, ...next }),
+      });
+      const j = await res.json();
+      setNotice(j.message || j.error || "Salvo.");
+      if (j.ok) {
+        setPrefs(j.settings || next);
+        setSettingsOpen(false);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function openMessage(uid: number) {
     setSelectedUid(uid);
     setLoadingMsg(true);
-    setMessages((prev) => prev.map((m) => (m.uid === uid ? { ...m, seen: true } : m)));
+    if (prefs.autoMarkRead) {
+      setMessages((prev) => prev.map((m) => (m.uid === uid ? { ...m, seen: true } : m)));
+    }
     try {
       const res = await fetch(
-        `/api/mail/message?${baseQs}&folder=${encodeURIComponent(activeFolder)}&uid=${uid}`,
+        `/api/mail/message?${baseQs}&folder=${encodeURIComponent(activeFolder)}&uid=${uid}&autoRead=${prefs.autoMarkRead ? "1" : "0"}`,
         { cache: "no-store" }
       );
       const j = await res.json();
@@ -164,20 +204,19 @@ export function MHostWebmail() {
     }
   }
 
-  async function handleAction(action: string, extra?: { blockTarget?: string }) {
-    if (!selectedUid) return;
+  async function runMailAction(uid: number, action: string, extra?: { blockTarget?: string; targetFolder?: string }) {
     setBusy(true);
     setNotice(null);
     try {
       const res = await fetch("/api/mail/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ owner, domain, account, folder: activeFolder, uid: selectedUid, action, ...extra }),
+        body: JSON.stringify({ owner, domain, account, folder: activeFolder, uid, action, ...extra }),
       });
       const j = await res.json();
       setNotice(j.message || j.error || "Concluído.");
       if (j.ok) {
-        if (["delete", "archive", "mark-spam", "mark-ham", "move"].includes(action)) {
+        if (["delete", "archive", "mark-spam", "mark-ham", "move"].includes(action) && selectedUid === uid) {
           setSelectedUid(null);
           setActiveMessage(null);
         }
@@ -187,6 +226,28 @@ export function MHostWebmail() {
       setBusy(false);
     }
   }
+
+  async function handleAction(action: string, extra?: { blockTarget?: string }) {
+    if (!selectedUid) return;
+    await runMailAction(selectedUid, action, extra);
+  }
+
+  async function handleDropOnFolder(targetFolder: MailFolder, droppedUid: number) {
+    setDragOverFolder(null);
+    setDragUid(null);
+    if (!droppedUid || targetFolder.path === activeFolder) return;
+    const isTargetSpam = targetFolder.specialUse === "\\Junk" || /^(INBOX\.)?(spam|junk)$/i.test(targetFolder.path);
+    const isTargetInbox = targetFolder.specialUse === "\\Inbox" || targetFolder.path.toUpperCase() === "INBOX";
+    if (isTargetSpam) {
+      await runMailAction(droppedUid, "mark-spam");
+    } else if (isSpamFolder && isTargetInbox) {
+      await runMailAction(droppedUid, "mark-ham");
+    } else {
+      await runMailAction(droppedUid, "move", { targetFolder: targetFolder.path });
+    }
+  }
+
+  const sigBlock = prefs.signature.trim() ? `\n\n--\n${prefs.signature.trim()}` : "";
 
   async function handleSend(payload: { to: string; cc: string; subject: string; text: string; inReplyTo?: string }) {
     setBusy(true);
@@ -266,6 +327,14 @@ export function MHostWebmail() {
           <ThemeToggle />
           <button
             type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
+          >
+            <Settings className="h-3.5 w-3.5 text-teal-600" />
+            <span className="hidden md:inline">Configurações</span>
+          </button>
+          <button
+            type="button"
             onClick={() => { loadFolders(); loadMessages(activeFolder, page, query); }}
             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
           >
@@ -294,7 +363,7 @@ export function MHostWebmail() {
         <aside className="hidden lg:flex flex-col bg-white border-r border-slate-200/80 p-3 gap-3 overflow-y-auto">
           <button
             type="button"
-            onClick={() => setComposeState({ open: true })}
+            onClick={() => setComposeState({ open: true, body: sigBlock })}
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2.5 text-xs font-bold shadow-xs"
           >
             <PenSquare className="h-4 w-4" />Escrever e-mail
@@ -303,13 +372,26 @@ export function MHostWebmail() {
           <nav className="space-y-1 flex-1">
             {folders.map((f) => {
               const active = f.path === activeFolder;
+              const isDropTarget = dragOverFolder === f.path && f.path !== activeFolder;
               return (
                 <button
                   key={f.path}
                   type="button"
+                  onDragOver={(e) => { e.preventDefault(); if (f.path !== activeFolder) setDragOverFolder(f.path); }}
+                  onDragLeave={() => { if (dragOverFolder === f.path) setDragOverFolder(null); }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const uidStr = e.dataTransfer.getData("text/plain");
+                    const uidNum = Number(uidStr) || dragUid || 0;
+                    if (uidNum) handleDropOnFolder(f, uidNum);
+                  }}
                   onClick={() => { setActiveFolder(f.path); setPage(1); setSelectedUid(null); setActiveMessage(null); }}
                   className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                    active ? "bg-teal-50 text-teal-700 font-bold" : "text-slate-700 hover:bg-slate-50"
+                    isDropTarget
+                      ? "bg-teal-100 border-2 border-dashed border-teal-500 text-teal-800 font-bold"
+                      : active
+                        ? "bg-teal-50 text-teal-700 font-bold"
+                        : "text-slate-700 hover:bg-slate-50"
                   }`}
                 >
                   <span className="flex items-center gap-2 truncate">{folderIcon(f)}<span className="truncate">{folderLabel(f)}</span></span>
@@ -363,11 +445,20 @@ export function MHostWebmail() {
                   <button
                     key={m.uid}
                     type="button"
+                    draggable
+                    onDragStart={(e) => {
+                      setDragUid(m.uid);
+                      e.dataTransfer.setData("text/plain", String(m.uid));
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragEnd={() => { setDragUid(null); setDragOverFolder(null); }}
                     onClick={() => openMessage(m.uid)}
-                    className={`w-full text-left px-3.5 py-3 space-y-1 transition ${
-                      selected
-                        ? "bg-teal-50/80 border-l-3 border-teal-600"
-                        : "hover:bg-slate-50"
+                    className={`w-full text-left px-3.5 py-3 space-y-1 transition cursor-grab active:cursor-grabbing ${
+                      dragUid === m.uid
+                        ? "opacity-50"
+                        : selected
+                          ? "bg-teal-50/80 border-l-3 border-teal-600"
+                          : "hover:bg-slate-50"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -398,6 +489,7 @@ export function MHostWebmail() {
           folder={activeFolder}
           isSpamFolder={isSpamFolder}
           role={role}
+          blockExternalImages={prefs.blockExternalImages}
           message={activeMessage}
           loading={loadingMsg}
           busy={busy}
@@ -407,7 +499,7 @@ export function MHostWebmail() {
               open: true,
               to: m.fromAddress,
               subject: m.subject.startsWith("Re:") ? m.subject : `Re: ${m.subject}`,
-              body: `\n\n--- Em ${m.date ? new Date(m.date).toLocaleString("pt-BR") : ""}, ${m.fromName} escreveu: ---\n${m.text.slice(0, 1200)}`,
+              body: `${sigBlock}\n\n--- Em ${m.date ? new Date(m.date).toLocaleString("pt-BR") : ""}, ${m.fromName} escreveu: ---\n${m.text.slice(0, 1200)}`,
               inReplyTo: m.messageId || undefined,
             })
           }
@@ -416,7 +508,7 @@ export function MHostWebmail() {
               open: true,
               to: "",
               subject: m.subject.startsWith("Fwd:") ? m.subject : `Fwd: ${m.subject}`,
-              body: `\n\n--- Mensagem encaminhada de ${m.fromName} <${m.fromAddress}> ---\n${m.text.slice(0, 1500)}`,
+              body: `${sigBlock}\n\n--- Mensagem encaminhada de ${m.fromName} <${m.fromAddress}> ---\n${m.text.slice(0, 1500)}`,
             })
           }
         />
@@ -432,6 +524,16 @@ export function MHostWebmail() {
           busy={busy}
           onSend={handleSend}
           onClose={() => setComposeState({ open: false })}
+        />
+      )}
+
+      {settingsOpen && (
+        <MailSettingsModal
+          email={email}
+          initial={prefs}
+          busy={busy}
+          onSave={savePrefs}
+          onClose={() => setSettingsOpen(false)}
         />
       )}
     </div>

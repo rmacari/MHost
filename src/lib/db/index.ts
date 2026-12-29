@@ -145,6 +145,17 @@ export async function ensureDatabase() {
     // column already exists
   }
 
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS mailbox_settings (
+      email TEXT PRIMARY KEY,
+      display_name TEXT NOT NULL DEFAULT '',
+      signature TEXT NOT NULL DEFAULT '',
+      block_external_images INTEGER NOT NULL DEFAULT 1,
+      auto_mark_read INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL
+    );
+  `);
+
   const existing = await db.select().from(schema.servers);
   if (existing.length === 0) {
     await db.insert(schema.servers).values([

@@ -271,7 +271,7 @@ export async function POST(req: Request) {
       );
     }
 
-    lines.push('update_status "completed" 100 "Migração concluída com sucesso!"', 'echo "=== FIM DA MIGRAÇÃO ==="');
+    lines.push('v-update-user-stats 2>/dev/null || true', 'update_status "completed" 100 "Migração concluída com sucesso!"', 'echo "=== FIM DA MIGRAÇÃO ==="');
 
     fs.writeFileSync(scriptFile, lines.join("\n"), { mode: 0o700 });
     fs.writeFileSync(statusFile, JSON.stringify({ jobId, state: "running", percent: 5, step: "Iniciando migração..." }));

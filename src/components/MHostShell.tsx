@@ -208,7 +208,7 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
       ? [{ id: "domains", label: t("nav.myDomains"), icon: <Globe className="h-4 w-4" />, badge: overview?.sites.length }]
       : effectiveRole === "reseller"
         ? [
-            { id: "clients", label: t("nav.myClients"), icon: <Users className="h-4 w-4" />, badge: overview?.clients.length },
+            { id: "clients", label: t("nav.myClients"), icon: <Users className="h-4 w-4" />, badge: overview?.clients.filter((c) => c.username !== (session?.effective ?? user)).length },
             { id: "domains", label: t("nav.domains"), icon: <Globe className="h-4 w-4" />, badge: overview?.sites.length },
             { id: "plans", label: t("nav.plans"), icon: <Package className="h-4 w-4" />, badge: overview?.packages.length },
           ]
@@ -412,6 +412,7 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
           <ClientsView
             data={overview}
             effectiveRole={effectiveRole}
+            effectiveUser={session?.effective ?? user ?? ""}
             onAction={runAction}
             onSelectClient={(u) => { setClientFilter(u); setView("domains"); }}
             onImpersonate={(u) => handleImpersonate("enter", u)}

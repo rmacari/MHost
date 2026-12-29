@@ -120,9 +120,18 @@ if [[ ! -d /usr/local/hestia ]]; then
     --named no --mysql yes --postgresql no --exim yes --dovecot yes \
     --sieve yes --clamav yes --spamassassin no --iptables yes --fail2ban yes \
     --quota no --api yes --interactive no --force \
-    --hostname "$MHOST_HOSTNAME" --email "$MHOST_EMAIL" \
+    --hostname "$MHOST_HOSTNAME" --email "noreply@${MHOST_HOSTNAME}" \
     --username mhostadmin --password "$ENGINE_PASS"
   rm -f /tmp/hst-install.sh
+fi
+
+# Rebrand system notifications from HestiaCP to MHost
+if [[ -f /usr/local/hestia/conf/hestia.conf ]]; then
+  if grep -q "^APP_NAME=" /usr/local/hestia/conf/hestia.conf; then
+    sed -i "s/^APP_NAME=.*/APP_NAME='MHost'/" /usr/local/hestia/conf/hestia.conf
+  else
+    echo "APP_NAME='MHost'" >> /usr/local/hestia/conf/hestia.conf
+  fi
 fi
 
 echo ">>> [4/6] Clonando e compilando MHost em /opt/mhost..."
@@ -235,6 +244,26 @@ EOF
 nginx -t && systemctl reload nginx
 
 bash "$APP_DIR/scripts/setup-sso.sh" || true
+
+# Send official MHost welcome email (replacing legacy HestiaCP email)
+if command -v sendmail >/dev/null 2>&1 && [[ -n "${MHOST_EMAIL:-}" && "$MHOST_EMAIL" != "noreply@${MHOST_HOSTNAME}" ]]; then
+  case "$MHOST_LANG" in
+    en)
+      WELCOME_SUBJ="MHost — Panel installed successfully (${MHOST_HOSTNAME})"
+      WELCOME_BODY="Congratulations!\n\nMHost has been successfully installed on your server.\n\nPanel URL: https://${MHOST_HOSTNAME}\nAdmin User: ${MHOST_USER}\nPassword: The password defined during installation (saved in /opt/mhost/.env.local)\n\nGitHub: https://github.com/rmacari/MHost\nMHost · Developed by Ricardo Macari"
+      ;;
+    es)
+      WELCOME_SUBJ="MHost — Panel instalado con éxito (${MHOST_HOSTNAME})"
+      WELCOME_BODY="¡Felicidades!\n\nMHost fue instalado con éxito en su servidor.\n\nURL del Panel: https://${MHOST_HOSTNAME}\nUsuario Admin: ${MHOST_USER}\nContraseña: La contraseña definida en la instalación (guardada en /opt/mhost/.env.local)\n\nGitHub: https://github.com/rmacari/MHost\nMHost · Desarrollado por Ricardo Macari"
+      ;;
+    *)
+      WELCOME_SUBJ="MHost — Painel instalado com sucesso (${MHOST_HOSTNAME})"
+      WELCOME_BODY="Parabéns!\n\nO MHost foi instalado com sucesso no seu servidor.\n\nURL do Painel: https://${MHOST_HOSTNAME}\nUsuário Admin: ${MHOST_USER}\nSenha: A senha definida durante a instalação (salva em /opt/mhost/.env.local)\n\nGitHub: https://github.com/rmacari/MHost\nMHost · Desenvolvido por Ricardo Macari"
+      ;;
+  esac
+  printf "From: MHost <noreply@%s>\nTo: %s\nSubject: %s\nContent-Type: text/plain; charset=UTF-8\n\n%b\n" \
+    "$MHOST_HOSTNAME" "$MHOST_EMAIL" "$WELCOME_SUBJ" "$WELCOME_BODY" | sendmail -t || true
+fi
 
 echo ""
 echo "=========================================================="

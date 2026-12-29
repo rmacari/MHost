@@ -10,6 +10,7 @@ export async function GET(req: Request) {
   const folder = url.searchParams.get("folder") || "INBOX";
   const uid = Number(url.searchParams.get("uid") || 0);
   const downloadIdx = url.searchParams.get("download");
+  const autoRead = url.searchParams.get("autoRead") !== "0";
 
   if (!Number.isInteger(uid) || uid <= 0) {
     return NextResponse.json({ error: "UID inválido" }, { status: 400 });
@@ -29,7 +30,7 @@ export async function GET(req: Request) {
           }
         }
         // Mark as seen automatically on read (unless just downloading attachment)
-        if (downloadIdx === null) {
+        if (downloadIdx === null && autoRead) {
           await client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true }).catch(() => {});
         }
         return Buffer.concat(chunks);

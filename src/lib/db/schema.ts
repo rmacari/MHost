@@ -100,6 +100,15 @@ export const auditLogs = sqliteTable("audit_logs", {
   createdAt: text("created_at").notNull(),
 });
 
+export const mailboxSettings = sqliteTable("mailbox_settings", {
+  email: text("email").primaryKey(),
+  displayName: text("display_name").notNull().default(""),
+  signature: text("signature").notNull().default(""),
+  blockExternalImages: integer("block_external_images").notNull().default(1),
+  autoMarkRead: integer("auto_mark_read").notNull().default(1),
+  updatedAt: text("updated_at").notNull(),
+});
+
 export type ServerRecord = typeof servers.$inferSelect;
 export type NewServerRecord = typeof servers.$inferInsert;
 export type MigrationJobRecord = typeof migrationJobs.$inferSelect;

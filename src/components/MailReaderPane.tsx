@@ -4,13 +4,14 @@ import {
   Archive,
   CheckCircle2,
   Forward,
+  ImageOff,
   MailOpen,
   Paperclip,
   Reply,
   ShieldAlert,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export interface FullMailMessage {
   uid: number;
@@ -33,6 +34,7 @@ interface Props {
   folder: string;
   isSpamFolder: boolean;
   role: string;
+  blockExternalImages: boolean;
   message: FullMailMessage | null;
   loading: boolean;
   busy: boolean;
@@ -46,8 +48,11 @@ function initials(name: string) {
   return ((parts[0]?.[0] || "") + (parts[1]?.[0] || parts[0]?.[1] || "")).toUpperCase() || "M";
 }
 
-function buildSafeHtmlDoc(html: string) {
-  return `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;color:#0f172a;margin:0;padding:4px;word-wrap:break-word;}img{max-width:100%;height:auto;}a{color:#0d9488;}</style></head><body>${html}</body></html>`;
+function buildSafeHtmlDoc(html: string, blockExternalImages: boolean) {
+  const csp = blockExternalImages
+    ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:; font-src data:;">`
+    : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data: cid:; font-src https: data:;">`;
+  return `<!doctype html><html><head><meta charset="utf-8">${csp}<base target="_blank"><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;color:#0f172a;margin:0;padding:4px;word-wrap:break-word;}img{max-width:100%;height:auto;}a{color:#0d9488;}</style></head><body>${html}</body></html>`;
 }
 
 export function MailReaderPane({
@@ -57,6 +62,7 @@ export function MailReaderPane({
   folder,
   isSpamFolder,
   role,
+  blockExternalImages,
   message,
   loading,
   busy,
@@ -65,6 +71,12 @@ export function MailReaderPane({
   onForward,
 }: Props) {
   const [showSpamBox, setShowSpamBox] = useState(false);
+  const [allowImagesForUid, setAllowImagesForUid] = useState<number | null>(null);
+
+  useEffect(() => {
+    setShowSpamBox(false);
+    setAllowImagesForUid(null);
+  }, [message?.uid]);
 
   if (loading) {
     return (
@@ -212,11 +224,28 @@ export function MailReaderPane({
             </div>
           )}
 
+          {message.html && blockExternalImages && allowImagesForUid !== message.uid && /https?:\/\//i.test(message.html) && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+              <span className="inline-flex items-center gap-1.5">
+                <ImageOff className="h-3.5 w-3.5 shrink-0" />
+                Imagens externas bloqueadas por privacidade e segurança.
+              </span>
+              <button
+                type="button"
+                onClick={() => setAllowImagesForUid(message.uid)}
+                className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                Mostrar imagens neste e-mail
+              </button>
+            </div>
+          )}
+
           {message.html ? (
             <iframe
+              key={`${message.uid}-${allowImagesForUid === message.uid ? "img" : "noimg"}`}
               title="Conteúdo do e-mail"
               sandbox="allow-popups allow-popups-to-escape-sandbox"
-              srcDoc={buildSafeHtmlDoc(message.html)}
+              srcDoc={buildSafeHtmlDoc(message.html, blockExternalImages && allowImagesForUid !== message.uid)}
               className="w-full min-h-[480px] border-0 rounded-xl bg-white"
             />
           ) : (

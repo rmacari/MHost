@@ -1,7 +1,10 @@
 import os from "node:os";
+import { eq } from "drizzle-orm";
 import nodemailer from "nodemailer";
 import { NextResponse } from "next/server";
 import { recordAudit } from "@/lib/audit";
+import { db, ensureDatabase } from "@/lib/db";
+import { mailboxSettings } from "@/lib/db/schema";
 import { authorizeMailbox, findSpecialFolder, withImap } from "@/lib/mail-client";
 
 export async function POST(req: Request) {
@@ -39,8 +42,13 @@ export async function POST(req: Request) {
       socketTimeout: 15000,
     });
 
+    await ensureDatabase();
+    const mbRow = (await db.select().from(mailboxSettings).where(eq(mailboxSettings.email, access.email)))[0];
+    const displayName = (mbRow?.displayName || "").replace(/["\r\n]/g, "").trim();
+    const fromHeader = displayName ? `"${displayName}" <${access.email}>` : access.email;
+
     const mailOpts = {
-      from: access.email,
+      from: fromHeader,
       to,
       cc: cc || undefined,
       subject,
