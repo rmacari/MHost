@@ -182,6 +182,8 @@ export interface ForensicInput {
   attachmentNames?: string[];
   inlineImageNames?: string[];
   hiddenTextChars?: number;
+  rawTextLen?: number;
+  isWhitelisted?: boolean;
   returnPath: string;
   returnPathMatches: boolean;
   replyTo: string;
@@ -197,6 +199,20 @@ export interface ForensicInput {
 
 export function evaluateForensics(inp: ForensicInput) {
   const L = inp.locale;
+  if (inp.isWhitelisted && inp.spf !== "fail" && inp.dkim !== "fail" && inp.dmarc !== "fail") {
+    return {
+      verdict: "safe" as const,
+      riskScore: 0,
+      impersonatedBrand: "",
+      alerts: [] as string[],
+      hint:
+        L === "en"
+          ? `Sender (${inp.fromEmail || inp.fromDomain}) is in your global Whitelist.`
+          : L === "es"
+            ? `Remitente (${inp.fromEmail || inp.fromDomain}) permitido en su lista blanca global.`
+            : `Remetente (${inp.fromEmail || inp.fromDomain}) liberado na sua Whitelist global.`,
+    };
+  }
   const alerts: string[] = [];
   let risk = 0;
 
@@ -271,7 +287,8 @@ export function evaluateForensics(inp: ForensicInput) {
 
   // Hidden white-on-white / invisible HTML text (Bayes Poisoning / Hashbusting)
   const hiddenChars = inp.hiddenTextChars || 0;
-  if (hiddenChars >= 300) {
+  const rawTextLen = inp.rawTextLen ?? inp.plainText.length;
+  if (hiddenChars >= 4000 || (hiddenChars >= 500 && rawTextLen < 50)) {
     risk += 65;
     alerts.unshift(
       L === "en"

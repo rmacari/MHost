@@ -160,12 +160,8 @@ export function MailReaderPane({
     setInspection(null);
   }, [message?.uid]);
 
-  async function handleInspect() {
-    if (!message || inspecting) return;
-    if (inspection) {
-      setInspection(null);
-      return;
-    }
+  async function runInspectFetch() {
+    if (!message) return;
     setInspecting(true);
     try {
       const uiLocale =
@@ -178,6 +174,15 @@ export function MailReaderPane({
     } finally {
       setInspecting(false);
     }
+  }
+
+  async function handleInspect() {
+    if (!message || inspecting) return;
+    if (inspection) {
+      setInspection(null);
+      return;
+    }
+    await runInspectFetch();
   }
 
   useEffect(() => {
@@ -705,6 +710,7 @@ export function MailReaderPane({
                             disabled={busy}
                             onClick={async () => {
                               await onAction("learn-ham", { allowTarget: message.fromAddress });
+                              await runInspectFetch();
                             }}
                             title={`Liberar ${message.fromAddress} na Whitelist global`}
                             className="rounded-lg border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50"

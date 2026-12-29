@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { simpleParser } from "mailparser";
 import { NextResponse } from "next/server";
 import { authorizeMailbox, withImap } from "@/lib/mail-client";
@@ -146,7 +147,7 @@ export async function GET(req: Request) {
           return " ";
         })
         .replace(
-          /<(span|div|p|td|pre)\b[^>]*\bstyle\s*=\s*["'][^"']*(?:(?:^|[;\s])color\s*:\s*(?:#fff(?:fff)?\b|white\b|transparent\b|rgba\(\s*255\s*,\s*255\s*,\s*255)|display\s*:\s*none|opacity\s*:\s*0(?:\D|$)|font-size\s*:\s*0(?:px|pt|em|rem)?\b|visibility\s*:\s*hidden)[^"']*["'][^>]*>([\s\S]*?)<\/\1>/gi,
+          /<(span|div|p|td|pre)\b[^>]*\bstyle\s*=\s*["'][^"']*(?:(?:^|[;\s])color\s*:\s*transparent\b|display\s*:\s*none|opacity\s*:\s*0(?:\D|$)|font-size\s*:\s*0(?:px|pt|em|rem)?\b|visibility\s*:\s*hidden)[^"']*["'][^>]*>([\s\S]*?)<\/\1>/gi,
           (_m, _tag: string, inner: string) => {
             hiddenTextChars += inner.replace(/<[^>]+>/g, "").replace(/\s+/g, "").length;
             return " ";
@@ -159,9 +160,29 @@ export async function GET(req: Request) {
       .replace(/<\/?(span|b|i|u|strong|em|font|small|mark|sub|sup)\b[^>]*>/gi, "")
       .replace(/<[^>]+>/g, " ")
       .replace(/&shy;|[\u200B-\u200D\uFEFF\u00AD]/gi, "");
+    const rawTextLen = (parsed.text || "").replace(/\s+/g, "").length;
     const plainText = `${(parsed.text || "").replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "")}\n${strippedHtml}`
       .replace(/\s+/g, " ")
       .trim();
+
+    let isWhitelisted = false;
+    try {
+      const wlFile = "/etc/rspamd/local.d/mhost_whitelist.map";
+      if (fs.existsSync(wlFile)) {
+        const wlSet = new Set(
+          fs
+            .readFileSync(wlFile, "utf8")
+            .split(/\r?\n/)
+            .map((l) => l.trim().toLowerCase())
+            .filter(Boolean)
+        );
+        isWhitelisted = Boolean(
+          (fromEmail && wlSet.has(fromEmail)) ||
+            (fromDomain && wlSet.has(fromDomain)) ||
+            (fromRoot && wlSet.has(fromRoot))
+        );
+      }
+    } catch { /* ignore */ }
 
     const domainsToCheck = [fromRoot, ...links.filter((l) => l.status !== "official").map((l) => rootDomain(l.domain))].filter(Boolean);
 
@@ -192,6 +213,8 @@ export async function GET(req: Request) {
       attachmentNames,
       inlineImageNames,
       hiddenTextChars,
+      rawTextLen,
+      isWhitelisted,
       returnPath,
       returnPathMatches,
       replyTo,
