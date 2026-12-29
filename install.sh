@@ -413,9 +413,30 @@ nginx -t && systemctl reload nginx
 
 bash "$APP_DIR/scripts/setup-sso.sh" || true
 
-# Configure Rspamd global blacklist/whitelist multimap if Rspamd is installed
+# Install & configure Rspamd + Redis Bayes + Exim4 integration
+if ! command -v rspamd >/dev/null 2>&1; then
+  apt-get install -y -qq redis-server rspamd >/dev/null 2>&1 || true
+fi
 if [[ -d /etc/rspamd/local.d ]]; then
+  cat > /etc/rspamd/local.d/redis.conf <<'EOF'
+servers = "127.0.0.1";
+EOF
+  cat > /etc/rspamd/local.d/classifier-bayes.conf <<'EOF'
+backend = "redis";
+autolearn = true;
+EOF
+  if [[ ! -f /etc/rspamd/local.d/actions.conf ]]; then
+    cat > /etc/rspamd/local.d/actions.conf <<'EOF'
+reject = 15;
+add_header = 6;
+greylist = 4;
+EOF
+  fi
   touch /etc/rspamd/local.d/mhost_blacklist.map /etc/rspamd/local.d/mhost_whitelist.map
+  if [[ ! -s /etc/rspamd/local.d/mhost_blacklist.map && -f "$APP_DIR/config/rspamd/mhost_blacklist.seed.map" ]]; then
+    cp "$APP_DIR/config/rspamd/mhost_blacklist.seed.map" /etc/rspamd/local.d/mhost_blacklist.map
+    node -e 'const fs=require("fs"),lines=fs.readFileSync("/etc/rspamd/local.d/mhost_blacklist.map","utf8").split(/\r?\n/).map(s=>s.trim()).filter(Boolean),now=new Date().toISOString();fs.writeFileSync("/etc/rspamd/local.d/mhost-rules.json",JSON.stringify(lines.map(t=>({type:"block",target:t,createdAt:now})),null,2));' 2>/dev/null || true
+  fi
   cat > /etc/rspamd/local.d/multimap.conf <<'EOF'
 # MHost Global Blacklist / Whitelist maps
 MHOST_BLACKLIST_FROM {
@@ -449,6 +470,13 @@ MHOST_WHITELIST_DOMAIN {
   description = "MHost global allowed domain";
 }
 EOF
+  if [[ -f /etc/exim4/exim4.conf.template ]] && ! grep -q "variant=rspamd" /etc/exim4/exim4.conf.template; then
+    sed -i 's|^#*\s*SPAMASSASSIN\s*=.*|SPAMASSASSIN = yes|' /etc/exim4/exim4.conf.template 2>/dev/null || true
+    sed -i 's|^spamd_address\s*=.*|spamd_address = 127.0.0.1 11333 variant=rspamd|' /etc/exim4/exim4.conf.template 2>/dev/null || true
+    grep -q "variant=rspamd" /etc/exim4/exim4.conf.template || sed -i '1i spamd_address = 127.0.0.1 11333 variant=rspamd' /etc/exim4/exim4.conf.template
+    systemctl reload exim4 2>/dev/null || true
+  fi
+  systemctl enable --now redis-server rspamd 2>/dev/null || true
   systemctl reload rspamd 2>/dev/null || true
 fi
 
