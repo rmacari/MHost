@@ -24,9 +24,19 @@ export interface MailboxPrefs {
   trashRetentionDays: number;
   spamRetentionDays: number;
   unifiedInbox: boolean;
+  accountColors: Record<string, string>;
   trustedImageSenders: string[];
   filterRules: MailFilterRule[];
 }
+
+export const ACCOUNT_COLOR_PALETTE: Array<{ id: string; label: string; dot: string; pill: string }> = [
+  { id: "teal", label: "Turquesa", dot: "bg-teal-500", pill: "bg-teal-50 border-teal-200/80 text-teal-700" },
+  { id: "sky", label: "Azul", dot: "bg-sky-400", pill: "bg-sky-50 border-sky-200 text-sky-900" },
+  { id: "amber", label: "Âmbar", dot: "bg-amber-500", pill: "bg-amber-50 border-amber-200 text-amber-900" },
+  { id: "violet", label: "Roxo", dot: "bg-violet-500", pill: "bg-violet-50 border-violet-200 text-violet-700" },
+  { id: "rose", label: "Rosa", dot: "bg-rose-500", pill: "bg-rose-50 border-rose-200 text-rose-700" },
+  { id: "emerald", label: "Verde", dot: "bg-emerald-500", pill: "bg-emerald-50 border-emerald-200 text-emerald-800" },
+];
 
 interface Props {
   email: string;
@@ -75,6 +85,7 @@ export function MailSettingsModal({
   const [trashRetentionDays, setTrashRetentionDays] = useState<number>(initial.trashRetentionDays ?? 30);
   const [spamRetentionDays, setSpamRetentionDays] = useState<number>(initial.spamRetentionDays ?? 30);
   const [unifiedInbox, setUnifiedInbox] = useState<boolean>(Boolean(initial.unifiedInbox));
+  const [accountColors, setAccountColors] = useState<Record<string, string>>(initial.accountColors || {});
   const [trustedImageSenders, setTrustedImageSenders] = useState<string[]>(
     [...(initial.trustedImageSenders || [])].sort((a, b) => a.localeCompare(b))
   );
@@ -131,6 +142,7 @@ export function MailSettingsModal({
       trashRetentionDays,
       spamRetentionDays,
       unifiedInbox,
+      accountColors,
       trustedImageSenders,
       filterRules,
     });
@@ -271,21 +283,6 @@ export function MailSettingsModal({
                     <strong className="text-slate-800">Marcar como lido automaticamente ao abrir</strong>
                     <span className="block text-[11px] text-slate-500">
                       Desmarque se preferir marcar e-mails como lidos manualmente.
-                    </span>
-                  </span>
-                </label>
-
-                <label className="flex items-start gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={unifiedInbox}
-                    onChange={(e) => setUnifiedInbox(e.target.checked)}
-                    className="mt-0.5 accent-teal-600"
-                  />
-                  <span>
-                    <strong className="text-slate-800">Ativar Caixa de Entrada Unificada (Todas as Contas)</strong>
-                    <span className="block text-[11px] text-slate-500">
-                      Exibe &ldquo;Todas as Caixas&rdquo; na barra lateral mesclando os e-mails de todas as contas por data, com etiqueta colorida por conta.
                     </span>
                   </span>
                 </label>
@@ -547,9 +544,21 @@ export function MailSettingsModal({
             </div>
           ) : (
             <div className="h-full flex flex-col gap-3">
-              <p className="text-[11px] text-slate-500 shrink-0">
-                Conecte suas outras contas de e-mail (Gmail, Outlook, iCloud ou outros provedores) para ler e enviar tudo em um só lugar.
-              </p>
+              <label className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 flex items-start gap-2.5 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={unifiedInbox}
+                  onChange={(e) => setUnifiedInbox(e.target.checked)}
+                  className="mt-0.5 accent-teal-600"
+                />
+                <span>
+                  <strong className="text-slate-800">Ativar Caixa de Entrada Unificada (Todas as Contas)</strong>
+                  <span className="block text-[11px] text-slate-500">
+                    Exibe &ldquo;Todas as Caixas&rdquo; na barra lateral mesclando os e-mails de todas as contas por data, com a cor escolhida abaixo.
+                  </span>
+                </span>
+              </label>
+
               {onConnectExternal && (
                 <button
                   type="button"
@@ -559,36 +568,81 @@ export function MailSettingsModal({
                   <MailPlus className="h-4 w-4" />+ Adicionar conta de e-mail
                 </button>
               )}
+
               <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 flex-1 min-h-0 overflow-y-auto">
-                <div className="px-3.5 py-3 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="font-mono text-xs font-bold text-slate-900 truncate">{email}</div>
-                    <div className="text-[11px] text-slate-500">Conta principal · Anti-Spam e Filtros ativos</div>
-                  </div>
-                  <span className="rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[10px] font-bold text-teal-700 shrink-0">
-                    Principal
-                  </span>
-                </div>
-                {externalAccounts.map((acc) => (
-                  <div key={acc.id} className="px-3.5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50">
-                    <div className="min-w-0">
-                      <div className="font-mono text-xs font-bold text-slate-900 truncate">{acc.email}</div>
-                      <div className="text-[11px] text-slate-500 font-mono truncate">
-                        {acc.label} · {acc.imapHost}:{acc.imapPort} · {acc.smtpHost}:{acc.smtpPort}
+                {[
+                  {
+                    key: "primary",
+                    id: "",
+                    email,
+                    subtitle: "Conta principal · Anti-Spam e Filtros ativos",
+                    isPrimary: true,
+                    defaultColor: "teal",
+                  },
+                  ...externalAccounts.map((acc, idx) => ({
+                    key: acc.id,
+                    id: acc.id,
+                    email: acc.email,
+                    subtitle: `${acc.label || "Conta externa"} · Conectada`,
+                    isPrimary: false,
+                    defaultColor: ACCOUNT_COLOR_PALETTE[(idx % (ACCOUNT_COLOR_PALETTE.length - 1)) + 1].id,
+                  })),
+                ].map((item) => {
+                  const emailKey = item.email.trim().toLowerCase();
+                  const selectedColor = accountColors[emailKey] || item.defaultColor;
+                  const dotClass =
+                    ACCOUNT_COLOR_PALETTE.find((c) => c.id === selectedColor)?.dot || "bg-teal-500";
+                  return (
+                    <div key={item.key} className="px-3.5 py-3 space-y-2 hover:bg-slate-50">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-mono text-xs font-bold text-slate-900 truncate flex items-center gap-2">
+                            <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${dotClass}`} />
+                            <span className="truncate">{item.email}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500">{item.subtitle}</div>
+                        </div>
+                        {item.isPrimary ? (
+                          <span className="rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[10px] font-bold text-teal-700 shrink-0">
+                            Principal
+                          </span>
+                        ) : (
+                          onDisconnectExternal && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void onDisconnectExternal(item.id)}
+                              className="rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-[11px] font-semibold text-rose-700 shrink-0 disabled:opacity-50"
+                            >
+                              Desconectar
+                            </button>
+                          )
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                        <span>Cor da conta:</span>
+                        <div className="flex items-center gap-1.5">
+                          {ACCOUNT_COLOR_PALETTE.map((c) => {
+                            const isSel = selectedColor === c.id;
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                title={c.label}
+                                onClick={() =>
+                                  setAccountColors((prev) => ({ ...prev, [emailKey]: c.id }))
+                                }
+                                className={`h-4 w-4 rounded-full cursor-pointer transition ${c.dot} ${
+                                  isSel ? "ring-2 ring-offset-2 ring-teal-500 scale-110" : "opacity-70 hover:opacity-100"
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
-                    {onDisconnectExternal && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void onDisconnectExternal(acc.id)}
-                        className="rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-[11px] font-semibold text-rose-700 shrink-0 disabled:opacity-50"
-                      >
-                        Desconectar
-                      </button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

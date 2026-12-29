@@ -30,7 +30,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalMailAccountModal, type ExternalAccountSummary } from "./ExternalMailAccountModal";
 import { MailComposeModal } from "./MailComposeModal";
 import { MailReaderPane, type FullMailMessage } from "./MailReaderPane";
-import { MailSettingsModal, type MailboxPrefs } from "./MailSettingsModal";
+import { ACCOUNT_COLOR_PALETTE, MailSettingsModal, type MailboxPrefs } from "./MailSettingsModal";
 import { MHostLogoMark } from "./MHostLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -57,14 +57,6 @@ interface MailSummary {
 }
 
 const UNIFIED_ID = "__unified__";
-
-const ACCOUNT_TAG_STYLES = [
-  { dot: "bg-teal-500", pill: "bg-teal-50 border-teal-200/80 text-teal-700" },
-  { dot: "bg-sky-400", pill: "bg-sky-50 border-sky-200 text-sky-900" },
-  { dot: "bg-amber-500", pill: "bg-amber-50 border-amber-200 text-amber-900" },
-  { dot: "bg-emerald-500", pill: "bg-emerald-50 border-emerald-200 text-emerald-800" },
-  { dot: "bg-rose-500", pill: "bg-rose-50 border-rose-200 text-rose-700" },
-];
 
 function folderLabel(f: MailFolder) {
   const s = f.specialUse;
@@ -138,6 +130,7 @@ export function MHostWebmail() {
     trashRetentionDays: 30,
     spamRetentionDays: 30,
     unifiedInbox: false,
+    accountColors: {},
     trustedImageSenders: [],
     filterRules: [],
   });
@@ -166,6 +159,15 @@ export function MHostWebmail() {
   const primaryEmail = account && domain ? `${account}@${domain}` : "";
   const baseQs = `owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}`;
   const activeQs = activeExtId ? `${baseQs}&extId=${encodeURIComponent(activeExtId)}` : baseQs;
+
+  function getAccountColorStyle(accEmail: string, fallbackIndex = 0) {
+    const chosenId = prefs.accountColors?.[accEmail.trim().toLowerCase()];
+    if (chosenId) {
+      const found = ACCOUNT_COLOR_PALETTE.find((c) => c.id === chosenId);
+      if (found) return found;
+    }
+    return ACCOUNT_COLOR_PALETTE[fallbackIndex % ACCOUNT_COLOR_PALETTE.length];
+  }
 
   const loadExternalAccounts = useCallback(async () => {
     if (!owner || !domain || !account) return;
@@ -810,13 +812,14 @@ export function MHostWebmail() {
                       : "text-slate-600 hover:bg-white"
                   }`}
                 >
-                  <span className="h-2 w-2 rounded-full bg-teal-500 shrink-0" />
+                  <span className={`h-2 w-2 rounded-full shrink-0 ${getAccountColorStyle(primaryEmail, 0).dot}`} />
                   <span className="font-mono truncate flex-1" title={primaryEmail}>{primaryEmail}</span>
                   <span className="rounded bg-teal-500/15 px-1 text-[9px] font-bold text-teal-700 shrink-0">MHost</span>
                 </button>
 
-                {externalAccounts.map((acc) => {
+                {externalAccounts.map((acc, idx) => {
                   const isAct = activeExtId === acc.id;
+                  const accDot = getAccountColorStyle(acc.email, idx + 1).dot;
                   return (
                     <div
                       key={acc.id}
@@ -831,7 +834,7 @@ export function MHostWebmail() {
                         onClick={() => switchAccount(acc.id)}
                         className="flex items-center gap-2 min-w-0 flex-1 text-left"
                       >
-                        <span className="h-2 w-2 rounded-full bg-sky-400 shrink-0" />
+                        <span className={`h-2 w-2 rounded-full shrink-0 ${accDot}`} />
                         <span className="font-mono truncate" title={`${acc.email} (${acc.label})`}>
                           {acc.email}
                         </span>
@@ -1024,7 +1027,7 @@ export function MHostWebmail() {
                 const mExt = m.accountExtId ?? activeExtId;
                 const rowKey = `${mExt || "local"}:${m.uid}`;
                 const selected = m.uid === selectedUid && (!isUnified || mExt === selectedExtId);
-                const tagStyle = ACCOUNT_TAG_STYLES[(m.accountColorIndex ?? 0) % ACCOUNT_TAG_STYLES.length];
+                const tagStyle = getAccountColorStyle(m.accountEmail || primaryEmail, m.accountColorIndex ?? 0);
                 return (
                   <button
                     key={rowKey}

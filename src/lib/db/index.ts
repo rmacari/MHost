@@ -156,6 +156,7 @@ export async function ensureDatabase() {
       trash_retention_days INTEGER NOT NULL DEFAULT 30,
       spam_retention_days INTEGER NOT NULL DEFAULT 30,
       unified_inbox INTEGER NOT NULL DEFAULT 0,
+      account_colors_json TEXT NOT NULL DEFAULT '{}',
       trusted_image_senders_json TEXT NOT NULL DEFAULT '[]',
       filter_rules_json TEXT NOT NULL DEFAULT '[]',
       updated_at TEXT NOT NULL
@@ -164,6 +165,12 @@ export async function ensureDatabase() {
 
   try {
     await client.execute("ALTER TABLE mailbox_settings ADD COLUMN unified_inbox INTEGER NOT NULL DEFAULT 0;");
+  } catch {
+    // column already exists
+  }
+
+  try {
+    await client.execute("ALTER TABLE mailbox_settings ADD COLUMN account_colors_json TEXT NOT NULL DEFAULT '{}';");
   } catch {
     // column already exists
   }

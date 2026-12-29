@@ -12,8 +12,10 @@ import {
   Paperclip,
   Reply,
   ShieldAlert,
+  ShieldCheck,
   Star,
   Trash2,
+  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReadReceiptPolicy } from "./MailSettingsModal";
@@ -84,7 +86,7 @@ function buildSafeHtmlDoc(html: string, blockExternalImages: boolean) {
   const csp = blockExternalImages
     ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:; font-src data:;">`
     : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data: cid:; font-src https: data:;">`;
-  return `<!doctype html><html><head><meta charset="utf-8">${csp}<base target="_blank"><style>html,body{max-width:100%;overflow-x:auto;}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;color:#0f172a;margin:0;padding:18px 24px;word-wrap:break-word;background:#ffffff;}img{max-width:100%;height:auto;}table{max-width:100% !important;}a{color:#0d9488;}</style></head><body>${html}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="only light">${csp}<base target="_blank"><style>:root,html,body{color-scheme:only light !important;max-width:100%;overflow-x:auto;background:#ffffff;color:#0f172a;}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;margin:0;padding:18px 24px;word-wrap:break-word;}img{max-width:100%;height:auto;}table{max-width:100% !important;}a{color:#0d9488;}</style></head><body>${html}</body></html>`;
 }
 
 export function MailReaderPane({
@@ -123,6 +125,20 @@ export function MailReaderPane({
     targetLang: string;
   } | null>(null);
   const [translateError, setTranslateError] = useState<string | null>(null);
+  const [inspecting, setInspecting] = useState(false);
+  const [inspection, setInspection] = useState<{
+    verdict: "safe" | "warning" | "danger";
+    fromEmail: string;
+    fromDomain: string;
+    returnPath: string;
+    returnPathMatches: boolean;
+    replyTo: string;
+    spf: string;
+    dkim: string;
+    dmarc: string;
+    alerts: string[];
+    links: Array<{ domain: string; status: "official" | "external" | "suspicious"; reason: string }>;
+  } | null>(null);
   const autoSentReceipts = useRef<Set<number>>(new Set());
 
   useEffect(() => {
@@ -131,7 +147,25 @@ export function MailReaderPane({
     setDismissedReceiptUid(null);
     setTranslation(null);
     setTranslateError(null);
+    setInspection(null);
   }, [message?.uid]);
+
+  async function handleInspect() {
+    if (!message || inspecting) return;
+    if (inspection) {
+      setInspection(null);
+      return;
+    }
+    setInspecting(true);
+    try {
+      const qs = `owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}${extId ? `&extId=${encodeURIComponent(extId)}` : ""}&folder=${encodeURIComponent(folder)}&uid=${message.uid}`;
+      const res = await fetch(`/api/mail/inspect?${qs}`, { cache: "no-store" });
+      const j = await res.json();
+      if (j.ok) setInspection(j);
+    } finally {
+      setInspecting(false);
+    }
+  }
 
   useEffect(() => {
     if (
@@ -280,12 +314,27 @@ export function MailReaderPane({
             <button
               type="button"
               onClick={() => onCreateRule(message.fromAddress)}
-              title="Criar filtro automático (Sieve) para este remetente"
+              title="Criar filtro automático para este remetente"
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2 py-1.5 font-medium text-slate-700 shrink-0"
             >
               <Filter className="h-3.5 w-3.5 text-teal-600" />
             </button>
           )}
+
+          <button
+            type="button"
+            disabled={inspecting}
+            onClick={handleInspect}
+            title="Verificar autenticidade e risco de golpe (SPF, DKIM, DMARC e links)"
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-semibold transition shrink-0 disabled:opacity-50 ${
+              inspection
+                ? "border-teal-500/60 bg-teal-50 text-teal-700"
+                : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />
+            <span className="hidden xl:inline">{inspecting ? "Verificando..." : "Verificar"}</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -446,6 +495,98 @@ export function MailReaderPane({
           </div>
         )}
 
+        {inspection && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold border ${
+                  inspection.verdict === "safe"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : inspection.verdict === "warning"
+                      ? "bg-amber-50 border-amber-200 text-amber-900"
+                      : "bg-rose-50 border-rose-200 text-rose-700"
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {inspection.verdict === "safe"
+                  ? "E-mail Autêntico (Baixo risco)"
+                  : inspection.verdict === "warning"
+                    ? "Atenção (Risco moderado)"
+                    : "Suspeito / Possível Golpe (Alto risco)"}
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspection(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                title="Fechar verificação"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-[11px]">
+              {(["spf", "dkim", "dmarc"] as const).map((k) => {
+                const v = inspection[k];
+                const cls =
+                  v === "pass"
+                    ? "text-emerald-600"
+                    : v === "fail"
+                      ? "text-rose-600"
+                      : "text-amber-600";
+                return (
+                  <div key={k} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                    <div className="text-[10px] uppercase font-semibold text-slate-400">{k}</div>
+                    <div className={`font-bold uppercase ${cls}`}>
+                      {v === "pass" ? "✓ PASS" : v === "fail" ? "✗ FAIL" : v.toUpperCase()}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {inspection.alerts.length > 0 && (
+              <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 space-y-0.5 text-[11px] text-rose-700">
+                {inspection.alerts.map((al, i) => (
+                  <div key={i}>⚠ {al}</div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 font-mono">
+              {inspection.returnPath && (
+                <span>
+                  Return-Path: <strong className="text-slate-800">{inspection.returnPath}</strong>
+                </span>
+              )}
+              {inspection.replyTo && (
+                <span>
+                  Reply-To: <strong className="text-slate-800">{inspection.replyTo}</strong>
+                </span>
+              )}
+            </div>
+
+            {inspection.links.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200/70">
+                <span className="text-[10px] font-semibold text-slate-400 self-center mr-1">Links:</span>
+                {inspection.links.map((l) => (
+                  <span
+                    key={l.domain}
+                    className={`rounded-md border px-2 py-0.5 text-[10px] font-mono font-semibold ${
+                      l.status === "official"
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                        : l.status === "suspicious"
+                          ? "bg-rose-50 border-rose-200 text-rose-700"
+                          : "bg-white border-slate-200 text-slate-600"
+                    }`}
+                  >
+                    {l.domain} ({l.reason})
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {translation && (
           <div className="rounded-xl bg-teal-50 border border-teal-200 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-teal-800">
             <span className="inline-flex items-center gap-1.5">
@@ -543,6 +684,7 @@ export function MailReaderPane({
             title="Conteúdo do e-mail"
             sandbox="allow-popups allow-popups-to-escape-sandbox"
             srcDoc={buildSafeHtmlDoc(message.html, shouldBlockImages)}
+            style={{ colorScheme: "light" }}
             className="flex-1 w-full h-full border-0 bg-white"
           />
         ) : (

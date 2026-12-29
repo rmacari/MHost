@@ -140,6 +140,25 @@ async function expungeMailboxFolders(email: string, trashDays: number, spamDays:
   return cleanedFolders;
 }
 
+const ALLOWED_COLORS = new Set(["teal", "sky", "amber", "violet", "rose", "emerald"]);
+
+function parseAccountColors(raw: string | undefined): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      const email = String(k || "").trim().toLowerCase();
+      const color = String(v || "").trim().toLowerCase();
+      if (email.includes("@") && ALLOWED_COLORS.has(color)) out[email] = color;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 function normalizeReceiptPolicy(v: unknown): "never" | "ask" | "auto" {
   return v === "ask" || v === "auto" ? v : "never";
 }
@@ -173,6 +192,7 @@ function serializeSettings(row?: typeof mailboxSettings.$inferSelect) {
     trashRetentionDays: row ? normalizeRetention(row.trashRetentionDays, 30) : 30,
     spamRetentionDays: row ? normalizeRetention(row.spamRetentionDays, 30) : 30,
     unifiedInbox: row ? row.unifiedInbox === 1 : false,
+    accountColors: parseAccountColors(row?.accountColorsJson),
     trustedImageSenders: parseTrustedSenders(row?.trustedImageSendersJson),
     filterRules: parseFilterRules(row?.filterRulesJson),
   };
@@ -217,6 +237,7 @@ export async function POST(req: Request) {
       trashRetentionDays?: number;
       spamRetentionDays?: number;
       unifiedInbox?: boolean;
+      accountColors?: Record<string, string>;
       trustedImageSenders?: string[];
       filterRules?: MailFilterRule[];
     };
@@ -268,6 +289,7 @@ export async function POST(req: Request) {
         trashRetentionDays: existing ? normalizeRetention(existing.trashRetentionDays, 30) : 30,
         spamRetentionDays: existing ? normalizeRetention(existing.spamRetentionDays, 30) : 30,
         unifiedInbox: existing ? existing.unifiedInbox : 0,
+        accountColorsJson: existing?.accountColorsJson || "{}",
         trustedImageSendersJson: JSON.stringify(nextList),
         filterRulesJson: existing?.filterRulesJson || "[]",
         updatedAt: now,
@@ -295,6 +317,11 @@ export async function POST(req: Request) {
       ? parseFilterRules(JSON.stringify(body.filterRules))
       : parseFilterRules(existing?.filterRulesJson);
 
+    const colorsMap =
+      body.accountColors && typeof body.accountColors === "object"
+        ? parseAccountColors(JSON.stringify(body.accountColors))
+        : parseAccountColors(existing?.accountColorsJson);
+
     const values = {
       email: access.email,
       displayName: String(body.displayName || "").trim().slice(0, 80),
@@ -305,6 +332,7 @@ export async function POST(req: Request) {
       trashRetentionDays: normalizeRetention(body.trashRetentionDays ?? existing?.trashRetentionDays, 30),
       spamRetentionDays: normalizeRetention(body.spamRetentionDays ?? existing?.spamRetentionDays, 30),
       unifiedInbox: body.unifiedInbox !== undefined ? (body.unifiedInbox ? 1 : 0) : (existing ? existing.unifiedInbox : 0),
+      accountColorsJson: JSON.stringify(colorsMap),
       trustedImageSendersJson: JSON.stringify(trustedList),
       filterRulesJson: JSON.stringify(rulesList),
       updatedAt: now,

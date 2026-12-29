@@ -162,8 +162,7 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
             <span className="font-semibold text-slate-700">E-mail *</span>
             <input
               type="text"
-              inputMode="email"
-              name="mhost_ext_addr"
+              name="mhost_ext_mailbox"
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="none"
@@ -172,7 +171,6 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
               data-1p-ignore="true"
               data-lpignore="true"
               required
-              autoFocus
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="voce@gmail.com ou contato@suaempresa.com.br"

@@ -48,6 +48,18 @@ html.dark .text-sky-900 {
   color: #bae6fd !important;
 }
 
+html.dark .bg-violet-50 {
+  background-color: rgba(139, 92, 246, 0.16) !important;
+}
+
+html.dark .border-violet-200 {
+  border-color: rgba(167, 139, 250, 0.35) !important;
+}
+
+html.dark .text-violet-700 {
+  color: #ddd6fe !important;
+}
+
 /* Borders & Tailwind v4 dividers */
 html.dark .border-slate-100,
 html.dark .border-slate-200,
