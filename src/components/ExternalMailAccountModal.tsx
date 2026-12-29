@@ -1,7 +1,7 @@
 "use client";
 
-import { CheckCircle2, ChevronDown, ChevronRight, ExternalLink, MailPlus, Plug, RefreshCw, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CheckCircle2, ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, MailPlus, Plug, RefreshCw, X } from "lucide-react";
+import { type CSSProperties, useEffect, useState } from "react";
 
 export interface ExternalAccountSummary {
   id: string;
@@ -49,6 +49,7 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
   const [detecting, setDetecting] = useState(false);
   const [detected, setDetected] = useState<DetectedMeta | null>(null);
   const [showManual, setShowManual] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -145,9 +146,9 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
               <MailPlus className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Conectar Conta de E-mail (IMAP)</h3>
+              <h3 className="text-sm font-bold text-slate-900">Adicionar conta de e-mail</h3>
               <p className="text-[11px] text-slate-500">
-                Digite seu e-mail e senha — provedor e servidores são detectados automaticamente.
+                Digite seu e-mail e senha — o provedor é detectado automaticamente.
               </p>
             </div>
           </div>
@@ -160,9 +161,13 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
           <label className="block space-y-1">
             <span className="font-semibold text-slate-700">E-mail *</span>
             <input
-              type="email"
-              name="ext-imap-email"
+              type="text"
+              inputMode="email"
+              name="mhost_ext_addr"
               autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               data-bwignore="true"
               data-1p-ignore="true"
               data-lpignore="true"
@@ -207,19 +212,38 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
 
           <label className="block space-y-1">
             <span className="font-semibold text-slate-700">Senha (ou Senha de App) *</span>
-            <input
-              type="password"
-              name="ext-imap-secret"
-              autoComplete="new-password"
-              data-bwignore="true"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••••••••••"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs outline-none focus:border-teal-500"
-            />
+            <div className="relative">
+              <input
+                type="text"
+                name="mhost_ext_key"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-bwignore="true"
+                data-1p-ignore="true"
+                data-lpignore="true"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Digite a senha ou Senha de App"
+                style={
+                  showPassword
+                    ? undefined
+                    : ({ WebkitTextSecurity: "disc" } as CSSProperties)
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-9 font-mono text-xs outline-none focus:border-teal-500"
+              />
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setShowPassword((v) => !v)}
+                title={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
           </label>
 
           {detected?.tip && (
@@ -245,7 +269,7 @@ export function ExternalMailAccountModal({ owner, domain, account, onConnected, 
             className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-teal-600"
           >
             {showManual ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-            {showManual ? "Ocultar servidores IMAP/SMTP" : "Editar servidores IMAP/SMTP manualmente"}
+            {showManual ? "Ocultar configurações avançadas" : "Configurações avançadas do servidor"}
           </button>
 
           {showManual && (

@@ -23,6 +23,7 @@ export interface MailboxPrefs {
   readReceiptPolicy: ReadReceiptPolicy;
   trashRetentionDays: number;
   spamRetentionDays: number;
+  unifiedInbox: boolean;
   trustedImageSenders: string[];
   filterRules: MailFilterRule[];
 }
@@ -73,6 +74,7 @@ export function MailSettingsModal({
   const [readReceiptPolicy, setReadReceiptPolicy] = useState<ReadReceiptPolicy>(initial.readReceiptPolicy || "never");
   const [trashRetentionDays, setTrashRetentionDays] = useState<number>(initial.trashRetentionDays ?? 30);
   const [spamRetentionDays, setSpamRetentionDays] = useState<number>(initial.spamRetentionDays ?? 30);
+  const [unifiedInbox, setUnifiedInbox] = useState<boolean>(Boolean(initial.unifiedInbox));
   const [trustedImageSenders, setTrustedImageSenders] = useState<string[]>(
     [...(initial.trustedImageSenders || [])].sort((a, b) => a.localeCompare(b))
   );
@@ -128,6 +130,7 @@ export function MailSettingsModal({
       readReceiptPolicy,
       trashRetentionDays,
       spamRetentionDays,
+      unifiedInbox,
       trustedImageSenders,
       filterRules,
     });
@@ -191,7 +194,7 @@ export function MailSettingsModal({
                 : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
-            <Filter className="h-3.5 w-3.5" />Regras
+            <Filter className="h-3.5 w-3.5" />Filtros
             <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
               {filterRules.length}
             </span>
@@ -272,6 +275,21 @@ export function MailSettingsModal({
                   </span>
                 </label>
 
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={unifiedInbox}
+                    onChange={(e) => setUnifiedInbox(e.target.checked)}
+                    className="mt-0.5 accent-teal-600"
+                  />
+                  <span>
+                    <strong className="text-slate-800">Ativar Caixa de Entrada Unificada (Todas as Contas)</strong>
+                    <span className="block text-[11px] text-slate-500">
+                      Exibe &ldquo;Todas as Caixas&rdquo; na barra lateral mesclando os e-mails de todas as contas por data, com etiqueta colorida por conta.
+                    </span>
+                  </span>
+                </label>
+
                 <div className="pt-2 border-t border-slate-200/70 space-y-1">
                   <label className="block font-semibold text-slate-800">
                     Recibos de leitura (confirmação automática)
@@ -294,7 +312,7 @@ export function MailSettingsModal({
               <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-3">
                 <div>
                   <div className="font-semibold text-slate-800 flex items-center gap-1.5">
-                    <Trash2 className="h-4 w-4 text-teal-600" />Limpeza Automática de Pastas (Dovecot)
+                    <Trash2 className="h-4 w-4 text-teal-600" />Limpeza Automática da Lixeira e Spam
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     Remove automaticamente mensagens antigas todos os dias para economizar espaço em disco.
@@ -418,7 +436,7 @@ export function MailSettingsModal({
           ) : tab === "rules" ? (
             <div className="h-full flex flex-col gap-3">
               <p className="text-[11px] text-slate-500 shrink-0">
-                Regras automáticas executadas no servidor (<strong>Dovecot Sieve</strong>) assim que cada novo e-mail chega — funcionam mesmo com o Webmail fechado.
+                Filtros automáticos que organizam seus e-mails assim que chegam, mesmo com o webmail fechado.
               </p>
 
               <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5 shrink-0">
@@ -469,14 +487,14 @@ export function MailSettingsModal({
                   onClick={addFilterRule}
                   className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2 text-xs font-semibold"
                 >
-                  <Plus className="h-3.5 w-3.5" />Adicionar regra automática (Sieve)
+                  <Plus className="h-3.5 w-3.5" />Adicionar filtro automático
                 </button>
               </div>
 
               <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 flex-1 min-h-0 overflow-y-auto">
                 {filterRules.length === 0 ? (
                   <div className="p-6 text-center text-slate-400 text-xs">
-                    Nenhuma regra automática criada ainda. Clique em <strong>Salvar configurações</strong> após adicionar.
+                    Nenhum filtro automático criado ainda. Clique em <strong>Salvar configurações</strong> após adicionar.
                   </div>
                 ) : (
                   filterRules.map((rule) => {
@@ -530,7 +548,7 @@ export function MailSettingsModal({
           ) : (
             <div className="h-full flex flex-col gap-3">
               <p className="text-[11px] text-slate-500 shrink-0">
-                Conecte outras contas de e-mail via <strong>IMAP / SMTP</strong> (Gmail, Outlook, iCloud ou outro servidor) para centralizar leitura e envio no MHost Mail.
+                Conecte suas outras contas de e-mail (Gmail, Outlook, iCloud ou outros provedores) para ler e enviar tudo em um só lugar.
               </p>
               {onConnectExternal && (
                 <button
@@ -538,14 +556,14 @@ export function MailSettingsModal({
                   onClick={onConnectExternal}
                   className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2.5 text-xs font-semibold shrink-0"
                 >
-                  <MailPlus className="h-4 w-4" />+ Conectar conta externa (IMAP / SMTP)
+                  <MailPlus className="h-4 w-4" />+ Adicionar conta de e-mail
                 </button>
               )}
               <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 flex-1 min-h-0 overflow-y-auto">
                 <div className="px-3.5 py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="font-mono text-xs font-bold text-slate-900 truncate">{email}</div>
-                    <div className="text-[11px] text-slate-500">Conta principal local · Dovecot / Rspamd / Sieve</div>
+                    <div className="text-[11px] text-slate-500">Conta principal · Anti-Spam e Filtros ativos</div>
                   </div>
                   <span className="rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[10px] font-bold text-teal-700 shrink-0">
                     Principal

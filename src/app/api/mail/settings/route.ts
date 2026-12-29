@@ -172,6 +172,7 @@ function serializeSettings(row?: typeof mailboxSettings.$inferSelect) {
     readReceiptPolicy: normalizeReceiptPolicy(row?.readReceiptPolicy),
     trashRetentionDays: row ? normalizeRetention(row.trashRetentionDays, 30) : 30,
     spamRetentionDays: row ? normalizeRetention(row.spamRetentionDays, 30) : 30,
+    unifiedInbox: row ? row.unifiedInbox === 1 : false,
     trustedImageSenders: parseTrustedSenders(row?.trustedImageSendersJson),
     filterRules: parseFilterRules(row?.filterRulesJson),
   };
@@ -215,6 +216,7 @@ export async function POST(req: Request) {
       readReceiptPolicy?: "never" | "ask" | "auto";
       trashRetentionDays?: number;
       spamRetentionDays?: number;
+      unifiedInbox?: boolean;
       trustedImageSenders?: string[];
       filterRules?: MailFilterRule[];
     };
@@ -265,6 +267,7 @@ export async function POST(req: Request) {
         readReceiptPolicy: normalizeReceiptPolicy(existing?.readReceiptPolicy),
         trashRetentionDays: existing ? normalizeRetention(existing.trashRetentionDays, 30) : 30,
         spamRetentionDays: existing ? normalizeRetention(existing.spamRetentionDays, 30) : 30,
+        unifiedInbox: existing ? existing.unifiedInbox : 0,
         trustedImageSendersJson: JSON.stringify(nextList),
         filterRulesJson: existing?.filterRulesJson || "[]",
         updatedAt: now,
@@ -301,6 +304,7 @@ export async function POST(req: Request) {
       readReceiptPolicy: normalizeReceiptPolicy(body.readReceiptPolicy ?? existing?.readReceiptPolicy),
       trashRetentionDays: normalizeRetention(body.trashRetentionDays ?? existing?.trashRetentionDays, 30),
       spamRetentionDays: normalizeRetention(body.spamRetentionDays ?? existing?.spamRetentionDays, 30),
+      unifiedInbox: body.unifiedInbox !== undefined ? (body.unifiedInbox ? 1 : 0) : (existing ? existing.unifiedInbox : 0),
       trustedImageSendersJson: JSON.stringify(trustedList),
       filterRulesJson: JSON.stringify(rulesList),
       updatedAt: now,

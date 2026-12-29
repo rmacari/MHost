@@ -50,7 +50,21 @@ interface MailSummary {
   date: string;
   seen: boolean;
   flagged: boolean;
+  accountExtId?: string;
+  accountEmail?: string;
+  accountLabel?: string;
+  accountColorIndex?: number;
 }
+
+const UNIFIED_ID = "__unified__";
+
+const ACCOUNT_TAG_STYLES = [
+  { dot: "bg-teal-500", pill: "bg-teal-50 border-teal-200/80 text-teal-700" },
+  { dot: "bg-sky-400", pill: "bg-sky-50 border-sky-200 text-sky-900" },
+  { dot: "bg-amber-500", pill: "bg-amber-50 border-amber-200 text-amber-900" },
+  { dot: "bg-emerald-500", pill: "bg-emerald-50 border-emerald-200 text-emerald-800" },
+  { dot: "bg-rose-500", pill: "bg-rose-50 border-rose-200 text-rose-700" },
+];
 
 function folderLabel(f: MailFolder) {
   const s = f.specialUse;
@@ -108,6 +122,7 @@ export function MHostWebmail() {
   const listAbortRef = useRef<AbortController | null>(null);
   const [messages, setMessages] = useState<MailSummary[]>([]);
   const [selectedUid, setSelectedUid] = useState<number | null>(null);
+  const [selectedExtId, setSelectedExtId] = useState<string>("");
   const [activeMessage, setActiveMessage] = useState<FullMailMessage | null>(null);
 
   const [loadingList, setLoadingList] = useState(false);
@@ -122,6 +137,7 @@ export function MHostWebmail() {
     readReceiptPolicy: "never",
     trashRetentionDays: 30,
     spamRetentionDays: 30,
+    unifiedInbox: false,
     trustedImageSenders: [],
     filterRules: [],
   });
@@ -142,8 +158,11 @@ export function MHostWebmail() {
     subject?: string;
     body?: string;
     inReplyTo?: string;
+    extId?: string;
   }>({ open: false });
 
+  const isUnified = activeExtId === UNIFIED_ID;
+  const effectiveExtId = isUnified ? selectedExtId : activeExtId;
   const primaryEmail = account && domain ? `${account}@${domain}` : "";
   const baseQs = `owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(account)}`;
   const activeQs = activeExtId ? `${baseQs}&extId=${encodeURIComponent(activeExtId)}` : baseQs;
@@ -161,17 +180,18 @@ export function MHostWebmail() {
 
   const loadFolders = useCallback(async () => {
     if (!owner || !domain || !account) return;
-    const res = await fetch(`/api/mail/folders?${activeQs}`, { cache: "no-store" });
+    const qs = activeExtId === UNIFIED_ID ? baseQs : activeQs;
+    const res = await fetch(`/api/mail/folders?${qs}`, { cache: "no-store" });
     const j = await res.json();
     if (res.ok) {
-      setEmail(j.email || primaryEmail);
+      setEmail(activeExtId === UNIFIED_ID ? "Todas as Caixas" : (j.email || primaryEmail));
       setCanGlobalBlock(Boolean(j.canGlobalBlock));
       setFolders(j.folders || []);
       if (j.quota) setQuota(j.quota);
     } else {
       setNotice(j.error || "Erro ao conectar na caixa de e-mail.");
     }
-  }, [owner, domain, account, activeQs, primaryEmail]);
+  }, [owner, domain, account, activeExtId, baseQs, activeQs, primaryEmail]);
 
   const loadMessages = useCallback(
     async (fld = activeFolder, pg = page, q = query, scope = searchScope, flt = quickFilter): Promise<MailSummary[]> => {
@@ -290,7 +310,11 @@ export function MHostWebmail() {
       const j = await res.json();
       setNotice(j.message || j.error || "Salvo.");
       if (j.ok) {
-        setPrefs(j.settings || next);
+        const saved = j.settings || next;
+        setPrefs(saved);
+        if (!saved.unifiedInbox && activeExtId === UNIFIED_ID) {
+          switchAccount("");
+        }
         setSettingsOpen(false);
       }
     } finally {
@@ -447,15 +471,25 @@ export function MHostWebmail() {
     }
   }
 
-  async function openMessage(uid: number) {
+  async function openMessage(uid: number, msgExtId?: string) {
+    const targetExt = msgExtId !== undefined ? msgExtId : (isUnified ? selectedExtId : activeExtId);
     setSelectedUid(uid);
+    setSelectedExtId(targetExt);
     setLoadingMsg(true);
     if (prefs.autoMarkRead) {
-      setMessages((prev) => prev.map((m) => (m.uid === uid ? { ...m, seen: true } : m)));
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.uid === uid && (m.accountExtId ?? activeExtId) === (isUnified ? targetExt : activeExtId)
+            ? { ...m, seen: true }
+            : m
+        )
+      );
     }
     try {
+      const msgQs = targetExt ? `${baseQs}&extId=${encodeURIComponent(targetExt)}` : baseQs;
+      const folderToRead = isUnified ? "INBOX" : activeFolder;
       const res = await fetch(
-        `/api/mail/message?${activeQs}&folder=${encodeURIComponent(activeFolder)}&uid=${uid}&autoRead=${prefs.autoMarkRead ? "1" : "0"}`,
+        `/api/mail/message?${msgQs}&folder=${encodeURIComponent(folderToRead)}&uid=${uid}&autoRead=${prefs.autoMarkRead ? "1" : "0"}`,
         { cache: "no-store" }
       );
       const j = await res.json();
@@ -466,7 +500,14 @@ export function MHostWebmail() {
     }
   }
 
-  async function runMailAction(uid: number, action: string, extra?: { blockTarget?: string; targetFolder?: string; purge?: boolean }) {
+  async function runMailAction(
+    uid: number,
+    action: string,
+    extra?: { blockTarget?: string; targetFolder?: string; purge?: boolean },
+    msgExtId?: string
+  ) {
+    const targetExt = msgExtId !== undefined ? msgExtId : effectiveExtId;
+    const targetFolder = isUnified ? "INBOX" : activeFolder;
     setBusy(true);
     setNotice(null);
     try {
@@ -477,8 +518,8 @@ export function MHostWebmail() {
           owner,
           domain,
           account,
-          extId: activeExtId || undefined,
-          folder: activeFolder,
+          extId: targetExt || undefined,
+          folder: targetFolder,
           uid,
           action,
           ...extra,
@@ -487,27 +528,32 @@ export function MHostWebmail() {
       const j = await res.json();
       setNotice(j.message || j.error || "Concluído.");
       if (j.ok) {
+        const isCurrent = selectedUid === uid && (!isUnified || selectedExtId === targetExt);
         const removedCurrent =
-          ["delete", "archive", "mark-spam", "mark-ham", "move"].includes(action) && selectedUid === uid;
+          ["delete", "archive", "mark-spam", "mark-ham", "move"].includes(action) && isCurrent;
         if (removedCurrent) {
-          const idx = messages.findIndex((m) => m.uid === uid);
-          const remaining = messages.filter((m) => m.uid !== uid);
+          const idx = messages.findIndex(
+            (m) => m.uid === uid && (!isUnified || (m.accountExtId ?? "") === targetExt)
+          );
+          const remaining = messages.filter(
+            (m) => !(m.uid === uid && (!isUnified || (m.accountExtId ?? "") === targetExt))
+          );
           setMessages(remaining);
-          const nextUid = idx >= 0 ? (remaining[idx]?.uid ?? remaining[idx - 1]?.uid ?? null) : null;
-          if (nextUid) {
-            await openMessage(nextUid);
-            await Promise.all([loadMessages(activeFolder, page, query), loadFolders()]);
+          const nextMsg = idx >= 0 ? (remaining[idx] ?? remaining[idx - 1] ?? null) : null;
+          if (nextMsg) {
+            await openMessage(nextMsg.uid, isUnified ? (nextMsg.accountExtId ?? "") : activeExtId);
+            await Promise.all([loadMessages(activeFolder, page, query, searchScope, quickFilter), loadFolders()]);
           } else {
-            const [fresh] = await Promise.all([loadMessages(activeFolder, page, query), loadFolders()]);
-            if (fresh[0]?.uid) {
-              await openMessage(fresh[0].uid);
+            const [fresh] = await Promise.all([loadMessages(activeFolder, page, query, searchScope, quickFilter), loadFolders()]);
+            if (fresh[0]) {
+              await openMessage(fresh[0].uid, isUnified ? (fresh[0].accountExtId ?? "") : activeExtId);
             } else {
               setSelectedUid(null);
               setActiveMessage(null);
             }
           }
         } else {
-          await Promise.all([loadMessages(activeFolder, page, query), loadFolders()]);
+          await Promise.all([loadMessages(activeFolder, page, query, searchScope, quickFilter), loadFolders()]);
         }
       }
     } finally {
@@ -740,6 +786,21 @@ export function MHostWebmail() {
                   </button>
                 </div>
 
+                {prefs.unifiedInbox && externalAccounts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => switchAccount(UNIFIED_ID)}
+                    className={`w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] text-left transition ${
+                      isUnified
+                        ? "bg-teal-50 border border-teal-200/80 text-teal-800 font-bold"
+                        : "text-slate-600 hover:bg-white"
+                    }`}
+                  >
+                    <Inbox className="h-3.5 w-3.5 text-teal-500 shrink-0" />
+                    <span className="truncate flex-1">Todas as Caixas</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => switchAccount("")}
@@ -873,7 +934,7 @@ export function MHostWebmail() {
             >
           <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 text-xs">
             <span className="font-bold text-slate-900 truncate">
-              {currentFolderObj ? folderLabel(currentFolderObj) : activeFolder} ({totalMsgs})
+              {isUnified ? "Todas as Caixas" : (currentFolderObj ? folderLabel(currentFolderObj) : activeFolder)} ({totalMsgs})
             </span>
             <div className="flex items-center gap-1 text-[11px] text-slate-500 shrink-0">
               <span>{page}/{totalPages}</span>
@@ -960,20 +1021,24 @@ export function MHostWebmail() {
               <p className="p-6 text-center text-xs text-slate-400">Nenhuma mensagem nesta pasta.</p>
             ) : (
               messages.map((m) => {
-                const selected = m.uid === selectedUid;
+                const mExt = m.accountExtId ?? activeExtId;
+                const rowKey = `${mExt || "local"}:${m.uid}`;
+                const selected = m.uid === selectedUid && (!isUnified || mExt === selectedExtId);
+                const tagStyle = ACCOUNT_TAG_STYLES[(m.accountColorIndex ?? 0) % ACCOUNT_TAG_STYLES.length];
                 return (
                   <button
-                    key={m.uid}
+                    key={rowKey}
                     type="button"
-                    draggable
+                    draggable={!isUnified}
                     onDragStart={(e) => {
+                      if (isUnified) return;
                       setDragUid(m.uid);
                       e.dataTransfer.setData("text/plain", String(m.uid));
                       e.dataTransfer.effectAllowed = "move";
                     }}
                     onDragEnd={() => { setDragUid(null); setDragOverFolder(null); }}
-                    onClick={() => openMessage(m.uid)}
-                    className={`w-full text-left px-3.5 py-3 space-y-1 transition cursor-grab active:cursor-grabbing ${
+                    onClick={() => openMessage(m.uid, isUnified ? mExt : activeExtId)}
+                    className={`w-full text-left px-3.5 py-3 space-y-1 transition ${isUnified ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"} ${
                       dragUid === m.uid
                         ? "opacity-50"
                         : selected
@@ -996,8 +1061,14 @@ export function MHostWebmail() {
                           onClick={(e) => {
                             e.stopPropagation();
                             const nextFlag = !m.flagged;
-                            setMessages((prev) => prev.map((item) => (item.uid === m.uid ? { ...item, flagged: nextFlag } : item)));
-                            void runMailAction(m.uid, nextFlag ? "star" : "unstar");
+                            setMessages((prev) =>
+                              prev.map((item) =>
+                                item.uid === m.uid && (!isUnified || (item.accountExtId ?? "") === mExt)
+                                  ? { ...item, flagged: nextFlag }
+                                  : item
+                              )
+                            );
+                            void runMailAction(m.uid, nextFlag ? "star" : "unstar", undefined, isUnified ? mExt : activeExtId);
                           }}
                           className="p-0.5 rounded cursor-pointer hover:bg-amber-500/15"
                         >
@@ -1009,6 +1080,14 @@ export function MHostWebmail() {
                     <div className={`text-xs truncate ${!m.seen ? "font-bold text-slate-900" : "text-slate-600"}`}>
                       {m.subject}
                     </div>
+                    {isUnified && m.accountEmail && (
+                      <div className="pt-0.5">
+                        <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold ${tagStyle.pill}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${tagStyle.dot}`} />
+                          {m.accountEmail}
+                        </span>
+                      </div>
+                    )}
                   </button>
                 );
               })
@@ -1034,11 +1113,13 @@ export function MHostWebmail() {
           owner={owner}
           domain={domain}
           account={account}
-          extId={activeExtId}
-          folder={activeFolder}
-          isSpamFolder={isSpamFolder}
-          canGlobalBlock={canGlobalBlock}
-          isStarred={Boolean(messages.find((m) => m.uid === activeMessage?.uid)?.flagged)}
+          extId={effectiveExtId}
+          folder={isUnified ? "INBOX" : activeFolder}
+          isSpamFolder={!isUnified && isSpamFolder}
+          canGlobalBlock={!effectiveExtId && canGlobalBlock}
+          isStarred={Boolean(
+            messages.find((m) => m.uid === activeMessage?.uid && (!isUnified || (m.accountExtId ?? "") === selectedExtId))?.flagged
+          )}
           isVipSender={Boolean(
             activeMessage?.fromAddress &&
               (prefs.filterRules || []).some(
@@ -1078,6 +1159,7 @@ export function MHostWebmail() {
               subject: m.subject.startsWith("Re:") ? m.subject : `Re: ${m.subject}`,
               body: `${sigBlock}\n\n--- Em ${m.date ? new Date(m.date).toLocaleString("pt-BR") : ""}, ${m.fromName} escreveu: ---\n${m.text.slice(0, 1200)}`,
               inReplyTo: m.messageId || undefined,
+              extId: effectiveExtId,
             })
           }
           onForward={(m) =>
@@ -1086,6 +1168,7 @@ export function MHostWebmail() {
               to: "",
               subject: m.subject.startsWith("Fwd:") ? m.subject : `Fwd: ${m.subject}`,
               body: `${sigBlock}\n\n--- Mensagem encaminhada de ${m.fromName} <${m.fromAddress}> ---\n${m.text.slice(0, 1500)}`,
+              extId: effectiveExtId,
             })
           }
         />
@@ -1097,9 +1180,9 @@ export function MHostWebmail() {
           fromEmail={email}
           sendAccounts={[
             { id: "", email: primaryEmail, label: "Padrão · MHost" },
-            ...externalAccounts.map((a) => ({ id: a.id, email: a.email, label: a.label || "IMAP" })),
+            ...externalAccounts.map((a) => ({ id: a.id, email: a.email, label: a.label || "Externa" })),
           ]}
-          defaultExtId={activeExtId}
+          defaultExtId={composeState.extId !== undefined ? composeState.extId : (isUnified ? "" : activeExtId)}
           initialTo={composeState.to}
           initialSubject={composeState.subject}
           initialBody={composeState.body}

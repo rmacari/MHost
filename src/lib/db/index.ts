@@ -155,11 +155,18 @@ export async function ensureDatabase() {
       read_receipt_policy TEXT NOT NULL DEFAULT 'never',
       trash_retention_days INTEGER NOT NULL DEFAULT 30,
       spam_retention_days INTEGER NOT NULL DEFAULT 30,
+      unified_inbox INTEGER NOT NULL DEFAULT 0,
       trusted_image_senders_json TEXT NOT NULL DEFAULT '[]',
       filter_rules_json TEXT NOT NULL DEFAULT '[]',
       updated_at TEXT NOT NULL
     );
   `);
+
+  try {
+    await client.execute("ALTER TABLE mailbox_settings ADD COLUMN unified_inbox INTEGER NOT NULL DEFAULT 0;");
+  } catch {
+    // column already exists
+  }
 
   try {
     await client.execute("ALTER TABLE mailbox_settings ADD COLUMN trusted_image_senders_json TEXT NOT NULL DEFAULT '[]';");
