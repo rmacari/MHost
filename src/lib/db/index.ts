@@ -152,9 +152,16 @@ export async function ensureDatabase() {
       signature TEXT NOT NULL DEFAULT '',
       block_external_images INTEGER NOT NULL DEFAULT 1,
       auto_mark_read INTEGER NOT NULL DEFAULT 1,
+      trusted_image_senders_json TEXT NOT NULL DEFAULT '[]',
       updated_at TEXT NOT NULL
     );
   `);
+
+  try {
+    await client.execute("ALTER TABLE mailbox_settings ADD COLUMN trusted_image_senders_json TEXT NOT NULL DEFAULT '[]';");
+  } catch {
+    // column already exists
+  }
 
   const existing = await db.select().from(schema.servers);
   if (existing.length === 0) {

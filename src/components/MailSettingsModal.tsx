@@ -8,6 +8,7 @@ export interface MailboxPrefs {
   signature: string;
   blockExternalImages: boolean;
   autoMarkRead: boolean;
+  trustedImageSenders: string[];
 }
 
 interface Props {
@@ -23,10 +24,11 @@ export function MailSettingsModal({ email, initial, busy, onSave, onClose }: Pro
   const [signature, setSignature] = useState(initial.signature);
   const [blockExternalImages, setBlockExternalImages] = useState(initial.blockExternalImages);
   const [autoMarkRead, setAutoMarkRead] = useState(initial.autoMarkRead);
+  const [trustedImageSenders, setTrustedImageSenders] = useState<string[]>(initial.trustedImageSenders || []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    await onSave({ displayName, signature, blockExternalImages, autoMarkRead });
+    await onSave({ displayName, signature, blockExternalImages, autoMarkRead, trustedImageSenders });
   }
 
   return (
@@ -104,6 +106,32 @@ export function MailSettingsModal({ email, initial, busy, onSave, onClose }: Pro
                 </span>
               </span>
             </label>
+
+            {trustedImageSenders.length > 0 && (
+              <div className="pt-2 border-t border-slate-200/70 space-y-1.5">
+                <div className="text-[11px] font-semibold text-slate-700">
+                  Remetentes confiáveis para imagens ({trustedImageSenders.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {trustedImageSenders.map((sender) => (
+                    <span
+                      key={sender}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-mono text-slate-700"
+                    >
+                      {sender}
+                      <button
+                        type="button"
+                        title="Remover remetente confiável"
+                        onClick={() => setTrustedImageSenders((prev) => prev.filter((s) => s !== sender))}
+                        className="text-slate-400 hover:text-rose-600"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

@@ -59,8 +59,9 @@ export async function GET(req: Request) {
       })),
     ]);
 
+    const canGlobalBlock = access.ctx.effectiveRole === "admin" || access.ctx.actorRole === "admin";
     return NextResponse.json(
-      { email: access.email, role: access.ctx.effectiveRole, folders, quota: quotaInfo },
+      { email: access.email, role: access.ctx.effectiveRole, canGlobalBlock, folders, quota: quotaInfo },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err: unknown) {

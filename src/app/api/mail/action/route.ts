@@ -98,7 +98,8 @@ export async function POST(req: Request) {
           await client.messageMove(String(uid), junk, { uid: true });
 
           let blockNote = "";
-          if (body.blockTarget?.trim() && access.ctx.effectiveRole === "admin") {
+          const canGlobalBlock = access.ctx.effectiveRole === "admin" || access.ctx.actorRole === "admin";
+          if (body.blockTarget?.trim() && canGlobalBlock) {
             const blocked = await addGlobalBlacklist(body.blockTarget);
             blockNote = ` + "${blocked}" bloqueado no Anti-Spam global`;
           }

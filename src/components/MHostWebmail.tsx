@@ -84,7 +84,7 @@ export function MHostWebmail() {
   const account = params.get("account") || "";
 
   const [email, setEmail] = useState(account && domain ? `${account}@${domain}` : "");
-  const [role, setRole] = useState("client");
+  const [canGlobalBlock, setCanGlobalBlock] = useState(false);
   const [folders, setFolders] = useState<MailFolder[]>([]);
   const [quota, setQuota] = useState<{ quota: string; diskUsedMb: number }>({ quota: "unlimited", diskUsedMb: 0 });
   const [activeFolder, setActiveFolder] = useState("INBOX");
@@ -106,6 +106,7 @@ export function MHostWebmail() {
     signature: "",
     blockExternalImages: true,
     autoMarkRead: true,
+    trustedImageSenders: [],
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragUid, setDragUid] = useState<number | null>(null);
@@ -126,7 +127,7 @@ export function MHostWebmail() {
     const j = await res.json();
     if (res.ok) {
       setEmail(j.email || `${account}@${domain}`);
-      setRole(j.role || "client");
+      setCanGlobalBlock(Boolean(j.canGlobalBlock));
       setFolders(j.folders || []);
       if (j.quota) setQuota(j.quota);
     } else {
@@ -179,6 +180,25 @@ export function MHostWebmail() {
       if (j.ok) {
         setPrefs(j.settings || next);
         setSettingsOpen(false);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function trustImageSender(sender: string) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/mail/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ owner, domain, account, action: "trust-sender", sender }),
+      });
+      const j = await res.json();
+      setNotice(j.message || j.error || "Remetente salvo.");
+      if (j.ok && j.settings) {
+        setPrefs(j.settings);
       }
     } finally {
       setBusy(false);
@@ -488,12 +508,14 @@ export function MHostWebmail() {
           account={account}
           folder={activeFolder}
           isSpamFolder={isSpamFolder}
-          role={role}
+          canGlobalBlock={canGlobalBlock}
           blockExternalImages={prefs.blockExternalImages}
+          trustedImageSenders={prefs.trustedImageSenders}
           message={activeMessage}
           loading={loadingMsg}
           busy={busy}
           onAction={handleAction}
+          onTrustSender={trustImageSender}
           onReply={(m) =>
             setComposeState({
               open: true,

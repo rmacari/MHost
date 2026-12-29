@@ -33,12 +33,14 @@ interface Props {
   account: string;
   folder: string;
   isSpamFolder: boolean;
-  role: string;
+  canGlobalBlock: boolean;
   blockExternalImages: boolean;
+  trustedImageSenders: string[];
   message: FullMailMessage | null;
   loading: boolean;
   busy: boolean;
   onAction: (action: string, extra?: { blockTarget?: string }) => Promise<void>;
+  onTrustSender: (sender: string) => Promise<void>;
   onReply: (msg: FullMailMessage) => void;
   onForward: (msg: FullMailMessage) => void;
 }
@@ -61,12 +63,14 @@ export function MailReaderPane({
   account,
   folder,
   isSpamFolder,
-  role,
+  canGlobalBlock,
   blockExternalImages,
+  trustedImageSenders,
   message,
   loading,
   busy,
   onAction,
+  onTrustSender,
   onReply,
   onForward,
 }: Props) {
@@ -96,7 +100,10 @@ export function MailReaderPane({
     );
   }
 
-  const senderDomain = message.fromAddress.includes("@") ? message.fromAddress.split("@")[1] : "";
+  const senderEmail = message.fromAddress.trim().toLowerCase();
+  const senderDomain = senderEmail.includes("@") ? senderEmail.split("@")[1] : "";
+  const isTrustedSender = Boolean(senderEmail && trustedImageSenders.includes(senderEmail));
+  const shouldBlockImages = blockExternalImages && !isTrustedSender && allowImagesForUid !== message.uid;
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[#F4F6F9]">
@@ -184,7 +191,7 @@ export function MailReaderPane({
                 >
                   Spam + Treinar Rspamd
                 </button>
-                {role === "admin" && message.fromAddress && (
+                {canGlobalBlock && message.fromAddress && (
                   <button
                     type="button"
                     disabled={busy}
@@ -194,7 +201,7 @@ export function MailReaderPane({
                     Bloquear {message.fromAddress}
                   </button>
                 )}
-                {role === "admin" && senderDomain && (
+                {canGlobalBlock && senderDomain && (
                   <button
                     type="button"
                     disabled={busy}
@@ -224,28 +231,43 @@ export function MailReaderPane({
             </div>
           )}
 
-          {message.html && blockExternalImages && allowImagesForUid !== message.uid && /https?:\/\//i.test(message.html) && (
+          {message.html && shouldBlockImages && /https?:\/\//i.test(message.html) && (
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
               <span className="inline-flex items-center gap-1.5">
                 <ImageOff className="h-3.5 w-3.5 shrink-0" />
                 Imagens externas bloqueadas por privacidade e segurança.
               </span>
-              <button
-                type="button"
-                onClick={() => setAllowImagesForUid(message.uid)}
-                className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
-              >
-                Mostrar imagens neste e-mail
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAllowImagesForUid(message.uid)}
+                  className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                >
+                  Mostrar neste e-mail
+                </button>
+                {senderEmail.includes("@") && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setAllowImagesForUid(message.uid);
+                      await onTrustSender(senderEmail);
+                    }}
+                    className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50"
+                  >
+                    Sempre mostrar de {senderEmail}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
           {message.html ? (
             <iframe
-              key={`${message.uid}-${allowImagesForUid === message.uid ? "img" : "noimg"}`}
+              key={`${message.uid}-${shouldBlockImages ? "noimg" : "img"}`}
               title="Conteúdo do e-mail"
               sandbox="allow-popups allow-popups-to-escape-sandbox"
-              srcDoc={buildSafeHtmlDoc(message.html, blockExternalImages && allowImagesForUid !== message.uid)}
+              srcDoc={buildSafeHtmlDoc(message.html, shouldBlockImages)}
               className="w-full min-h-[480px] border-0 rounded-xl bg-white"
             />
           ) : (
