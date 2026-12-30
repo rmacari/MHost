@@ -117,7 +117,7 @@ export async function GET() {
       autoUpdateEnabled: autoState.enabled,
       autoUpdateHour: autoState.hour,
       lastCheckAt: autoState.lastCheckAt,
-      updateAvailable: autoState.updateAvailable,
+      updateAvailable: Boolean(autoState.updateAvailable && (!autoState.remoteCommit || autoState.remoteCommit !== gitCommit)),
       remoteCommit: autoState.remoteCommit || null,
       aptAutoUpdateEnabled: aptAuto.enabled,
       aptAutoUpdateHour: aptAuto.hour,

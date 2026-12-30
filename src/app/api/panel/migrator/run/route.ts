@@ -279,16 +279,16 @@ export async function POST(req: Request) {
         }
       }
       lines.push(
-        `echo '>>> Criando/verificando domínio ${dom} em ${targetUser} (PHP ${safePhp})'`,
-        `v-list-web-domain '${targetUser}' '${dom}' >/dev/null 2>&1 || v-add-web-domain '${targetUser}' '${dom}'`,
-        ...(isSubdomain(dom) ? [`v-delete-web-domain-alias '${targetUser}' '${dom}' 'www.${dom}' >/dev/null 2>&1 || true`] : []),
-        `if [ -f "/usr/local/hestia/data/templates/web/php-fpm/PHP-${php}.tpl" ]; then v-change-web-domain-backend-tpl '${targetUser}' '${dom}' 'PHP-${php}' >/dev/null 2>&1 || true; else echo ">>> Aviso: template PHP-${php} indisponível; mantendo PHP padrão em ${dom}"; fi`
+        `EXIST_OWNER="$(v-search-domain-owner '${dom}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
+        `if [ -n "$EXIST_OWNER" ]; then EFF_OWNER="$EXIST_OWNER"; echo ">>> Domínio ${dom} já existe em $EFF_OWNER — sincronizando (PHP ${safePhp})..."; else EFF_OWNER='${targetUser}'; echo '>>> Criando domínio ${dom} em ${targetUser} (PHP ${safePhp})'; v-add-web-domain '${targetUser}' '${dom}'; fi`,
+        ...(isSubdomain(dom) ? [`v-delete-web-domain-alias "$EFF_OWNER" '${dom}' 'www.${dom}' >/dev/null 2>&1 || true`] : []),
+        `if [ -f "/usr/local/hestia/data/templates/web/php-fpm/PHP-${php}.tpl" ]; then v-change-web-domain-backend-tpl "$EFF_OWNER" '${dom}' 'PHP-${php}' >/dev/null 2>&1 || true; else echo ">>> Aviso: template PHP-${php} indisponível; mantendo PHP padrão em ${dom}"; fi`
       );
       if (body.includeFiles !== false && s.docroot && isSafeDocroot(s.docroot)) {
         lines.push(
           `update_status "running" ${domPct} "Sincronizando arquivos de ${dom} (${domIdx + 1}/${domList.length})..."`,
-          `( rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:${s.docroot}/' '/home/${targetUser}/web/${dom}/public_html/' & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ=""; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh '/home/${targetUser}/web/${dom}/public_html' 2>/dev/null | awk '{print $1}')"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ transferidos ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; wait "$RSYNC_PID" )`,
-          `chown -R '${targetUser}:${targetUser}' '/home/${targetUser}/web/${dom}/public_html'`
+          `( rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:${s.docroot}/' "/home/$EFF_OWNER/web/${dom}/public_html/" & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ=""; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}')"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ transferidos ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; wait "$RSYNC_PID" )`,
+          `chown -R "$EFF_OWNER:$EFF_OWNER" "/home/$EFF_OWNER/web/${dom}/public_html"`
         );
       }
       lines.push(
@@ -301,8 +301,8 @@ export async function POST(req: Request) {
           `const certs=raw.match(/-----BEGIN CERTIFICATE-----[\\s\\S]*?-----END CERTIFICATE-----/g)||[];` +
           `if(key&&certs.length>0){fs.writeFileSync(p+"/"+d+".key",key[0]+"\\n");fs.writeFileSync(p+"/"+d+".crt",certs[0]+"\\n");if(certs.length>1)fs.writeFileSync(p+"/"+d+".ca",certs.slice(1).join("\\n")+"\\n");}' "$SSL_TMP" '${dom}'; ` +
           `if [ -s "$SSL_TMP/${dom}.key" ] && [ -s "$SSL_TMP/${dom}.crt" ] && openssl x509 -in "$SSL_TMP/${dom}.crt" -noout -checkend 0 >/dev/null 2>&1; then ` +
-          `v-delete-web-domain-ssl '${targetUser}' '${dom}' 2>/dev/null || true; ` +
-          `v-add-web-domain-ssl '${targetUser}' '${dom}' "$SSL_TMP" && echo ">>> Certificado SSL de ${dom} transferido e ativado!" || echo ">>> Aviso: falha ao instalar SSL de ${dom}"; ` +
+          `v-delete-web-domain-ssl "$EFF_OWNER" '${dom}' 2>/dev/null || true; ` +
+          `v-add-web-domain-ssl "$EFF_OWNER" '${dom}' "$SSL_TMP" && echo ">>> Certificado SSL de ${dom} transferido e ativado!" || echo ">>> Aviso: falha ao instalar SSL de ${dom}"; ` +
           `fi; fi ) || true`
       );
     }
