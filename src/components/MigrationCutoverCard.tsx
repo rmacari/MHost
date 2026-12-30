@@ -1,6 +1,6 @@
 "use client";
 
-import { Cloud, ShieldCheck } from "lucide-react";
+import { Cloud, Search, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { CloudflareAccountCard } from "./CloudflareAccountCard";
 import { InlineNotice } from "./InlineNotice";
@@ -11,15 +11,43 @@ interface CfZone {
   status: string;
 }
 
-export function MigrationCutoverCard({ migratedDomains }: { migratedDomains: string[] }) {
+interface PlannedChange {
+  zone: string;
+  type: "A" | "TXT";
+  name: string;
+  oldValue: string;
+  newValue: string;
+  proxied: boolean | null;
+  action: "update" | "create";
+}
+
+const IPV4_RE = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
+
+export function MigrationCutoverCard({
+  migratedDomains,
+  originHost,
+}: {
+  migratedDomains: string[];
+  originHost?: string;
+}) {
   const [connected, setConnected] = useState(false);
   const [serverIp, setServerIp] = useState("");
+  const [oldIp, setOldIp] = useState(() => (originHost && IPV4_RE.test(originHost.trim()) ? originHost.trim() : ""));
   const [zones, setZones] = useState<CfZone[]>([]);
   const [picked, setPicked] = useState<string[]>(migratedDomains);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [simulating, setSimulating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [plannedChanges, setPlannedChanges] = useState<PlannedChange[]>([]);
+  const [preservedCount, setPreservedCount] = useState<number | null>(null);
   const [results, setResults] = useState<Array<{ domain: string; ok: boolean; detail: string }>>([]);
+
+  useEffect(() => {
+    if (originHost && IPV4_RE.test(originHost.trim()) && !oldIp) {
+      setOldIp(originHost.trim());
+    }
+  }, [originHost, oldIp]);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/panel/cloudflare/account");
@@ -40,23 +68,36 @@ export function MigrationCutoverCard({ migratedDomains }: { migratedDomains: str
   const toggle = (d: string) =>
     setPicked((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
 
-  async function applyCutover() {
-    if (!confirmed || picked.length === 0) return;
-    setBusy(true);
+  async function runCutover(dryRun: boolean) {
+    if (!dryRun && !confirmed) return;
+    if (picked.length === 0) return;
+    if (dryRun) setSimulating(true);
+    else setBusy(true);
     setMsg(null);
     try {
       const res = await fetch("/api/panel/cloudflare/account", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "bulk-cutover", domains: picked, confirmed: true }),
+        body: JSON.stringify({
+          action: "bulk-cutover",
+          domains: picked,
+          oldIp: oldIp.trim(),
+          dryRun,
+          confirmed: !dryRun,
+        }),
       });
       const j = await res.json();
       setMsg(j.message || j.error || "Concluído.");
+      if (Array.isArray(j.plannedChanges)) setPlannedChanges(j.plannedChanges);
+      if (typeof j.preservedCount === "number") setPreservedCount(j.preservedCount);
       if (Array.isArray(j.results)) setResults(j.results);
     } finally {
+      setSimulating(false);
       setBusy(false);
     }
   }
+
+  const eligibleCount = picked.filter(hasZone).length;
 
   return (
     <div className="space-y-4">
@@ -68,29 +109,54 @@ export function MigrationCutoverCard({ migratedDomains }: { migratedDomains: str
             <div>
               <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
                 <Cloud className="h-4 w-4 text-orange-500" />
-                Virada de DNS na Cloudflare (Cutover Seguro)
+                Virada Inteligente de DNS na Cloudflare (Cutover Completo)
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Os IPs só serão alterados após sua verificação e confirmação explícita abaixo.
+                Substitui todos os registros <strong>A</strong> (raiz, www, mail, webmail, ftp, subdomínios) e <strong>TXT (SPF ip4:)</strong> que apontam para o IP antigo, preservando registros externos.
               </p>
             </div>
             {serverIp && (
-              <span className="rounded-xl bg-slate-100 px-3 py-1 text-xs font-mono text-teal-700">
+              <span className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-mono font-semibold text-emerald-700">
                 Novo IP: {serverIp}
               </span>
             )}
           </div>
 
-          <div className="space-y-2 text-xs font-mono">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="font-semibold text-slate-700">IP antigo (origem):</label>
+              <input
+                value={oldIp}
+                onChange={(e) => setOldIp(e.target.value)}
+                placeholder="ex: 168.227.239.37"
+                className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs text-slate-900"
+              />
+              <span className="text-slate-400">→</span>
+              <span className="font-mono font-semibold text-teal-700">{serverIp || "IP deste servidor"}</span>
+            </div>
+            <button
+              type="button"
+              disabled={simulating || busy || eligibleCount === 0}
+              onClick={() => void runCutover(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3.5 py-1.5 font-semibold disabled:opacity-40"
+            >
+              <Search className="h-3.5 w-3.5" />
+              {simulating ? "Simulando na Cloudflare..." : "Simular alterações (Dry-Run)"}
+            </button>
+          </div>
+
+          <div className="space-y-1.5 text-xs font-mono max-h-56 overflow-auto pr-1">
             {migratedDomains.map((dom) => {
               const found = hasZone(dom);
               return (
-                <label key={dom} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3.5 py-2.5 cursor-pointer">
+                <label key={dom} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3.5 py-2 cursor-pointer">
                   <span className="flex items-center gap-2 font-semibold text-slate-900">
                     <input type="checkbox" disabled={!found} checked={found && picked.includes(dom)} onChange={() => toggle(dom)} className="accent-teal-600" />
                     {dom}
                   </span>
-                  <span className="text-slate-500">A (@ e www) → {serverIp || "IP deste servidor"}</span>
+                  <span className="text-slate-500 text-[11px]">
+                    {oldIp.trim() ? `Todos A (${oldIp.trim()}) + SPF → ${serverIp || "novo IP"}` : `A → ${serverIp || "IP deste servidor"}`}
+                  </span>
                   <span className={`rounded-full px-2.5 py-0.5 font-sans text-[11px] ${found ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
                     {found ? "Zona Cloudflare OK" : "Fora desta conta"}
                   </span>
@@ -99,22 +165,69 @@ export function MigrationCutoverCard({ migratedDomains }: { migratedDomains: str
             })}
           </div>
 
+          {plannedChanges.length > 0 && (
+            <div className="rounded-xl border border-indigo-200 bg-slate-50 overflow-hidden">
+              <div className="px-3.5 py-2 border-b border-indigo-200 bg-indigo-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-indigo-900">
+                  Registros mapeados ({plannedChanges.length} a atualizar)
+                </span>
+                {preservedCount !== null && (
+                  <span className="rounded-full bg-white border border-indigo-200 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+                    {preservedCount} registro(s) externo(s) preservado(s)
+                  </span>
+                )}
+              </div>
+              <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                <table className="w-full text-left text-[11px] font-mono">
+                  <thead className="bg-white border-b border-slate-200 text-slate-500 font-sans">
+                    <tr>
+                      <th className="px-3 py-1.5 font-semibold">Registro</th>
+                      <th className="px-3 py-1.5 font-semibold">Tipo</th>
+                      <th className="px-3 py-1.5 font-semibold">Valor Atual</th>
+                      <th className="px-3 py-1.5 font-semibold">Novo Valor</th>
+                      <th className="px-3 py-1.5 font-semibold">Proxy</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {plannedChanges.map((c, idx) => (
+                      <tr key={`${c.type}-${c.name}-${idx}`}>
+                        <td className="px-3 py-1.5 font-semibold text-slate-900">{c.name}</td>
+                        <td className="px-3 py-1.5">
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${c.type === "TXT" ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200"}`}>
+                            {c.type}
+                          </span>
+                        </td>
+                        <td className="px-3 py-1.5 text-rose-600 max-w-[200px] truncate" title={c.oldValue}>{c.oldValue}</td>
+                        <td className="px-3 py-1.5 text-emerald-700 max-w-[220px] truncate" title={c.newValue}>{c.newValue}</td>
+                        <td className="px-3 py-1.5 font-sans text-slate-500">
+                          {c.proxied === null ? "—" : c.proxied ? "Proxied" : "DNS Only"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           <div className="rounded-xl bg-amber-50 border border-amber-300/70 p-4 space-y-3 text-xs">
             <label className="flex items-start gap-2.5 cursor-pointer text-amber-900">
               <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5 accent-amber-600" />
               <span>
-                <strong>Confirmação obrigatória:</strong> Já verifiquei que os arquivos, bancos e funcionamento dos sites migrados estão OK neste servidor e autorizo atualizar os registros <code>A (@ e www)</code> na Cloudflare.
+                <strong>Confirmação obrigatória:</strong> revisei os sites na Auditoria (e na simulação acima) e autorizo atualizar os registros <code>A</code> e <code>TXT (SPF)</code> do IP antigo para <code>{serverIp || "este servidor"}</code> na Cloudflare.
               </span>
             </label>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-amber-800/80 inline-flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5" />MX, TXT, SPF, DKIM e Proxy são preservados.</span>
+              <span className="text-amber-800/80 inline-flex items-center gap-1">
+                <ShieldCheck className="h-3.5 w-3.5" />Registros externos, MX e DKIM permanecem intactos; mail/ftp ficam DNS Only.
+              </span>
               <button
                 type="button"
-                disabled={busy || !confirmed || picked.filter(hasZone).length === 0}
-                onClick={applyCutover}
+                disabled={busy || simulating || !confirmed || eligibleCount === 0}
+                onClick={() => void runCutover(false)}
                 className="rounded-xl bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 font-semibold disabled:opacity-40"
               >
-                {busy ? "Alterando DNS..." : `Alterar IP na Cloudflare agora (${picked.filter(hasZone).length})`}
+                {busy ? "Alterando DNS..." : `Alterar DNS na Cloudflare agora (${eligibleCount})`}
               </button>
             </div>
           </div>

@@ -773,7 +773,7 @@ export function UniversalMigratorView({ data, onDone }: Props) {
             />
           )}
           {auditDomains.length > 0 && (
-            <MigrationCutoverCard migratedDomains={auditDomains.map((d) => d.domain)} />
+            <MigrationCutoverCard migratedDomains={auditDomains.map((d) => d.domain)} originHost={effectiveAuditHost} />
           )}
         </div>
       )}

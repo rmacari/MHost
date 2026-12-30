@@ -94,11 +94,14 @@ export async function POST(req: Request) {
   }
 
   if (action === "bulk-cutover") {
-    if (body.confirmed !== true) {
+    const dryRun = body.dryRun === true;
+    if (!dryRun && body.confirmed !== true) {
       return NextResponse.json({ ok: false, error: "Confirmação explícita obrigatória antes de alterar IPs na Cloudflare." }, { status: 400 });
     }
     const domains = Array.isArray(body.domains) ? body.domains.map((d) => String(d).trim().toLowerCase()).filter(Boolean) : [];
     if (domains.length === 0) return NextResponse.json({ ok: false, error: "Selecione pelo menos um domínio." }, { status: 400 });
+    const rawOldIp = typeof body.oldIp === "string" ? body.oldIp.trim() : "";
+    const oldIp = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(rawOldIp) ? rawOldIp : "";
     const accRows = await db.select().from(cloudflareAccounts).where(eq(cloudflareAccounts.owner, ctx.effective));
     if (!accRows[0]) return NextResponse.json({ ok: false, error: "Conecte sua conta Cloudflare primeiro." }, { status: 400 });
     const ip = await detectPublicIp();
@@ -108,26 +111,160 @@ export async function POST(req: Request) {
     const zRes = await cfFetch("/zones?per_page=100", token);
     const zones = (zRes?.result ?? []) as Array<{ id: string; name: string }>;
     const results: Array<{ domain: string; ok: boolean; detail: string }> = [];
+    const plannedChanges: Array<{
+      zone: string;
+      type: "A" | "TXT";
+      name: string;
+      oldValue: string;
+      newValue: string;
+      proxied: boolean | null;
+      action: "update" | "create";
+    }> = [];
+    let preservedCount = 0;
 
+    // Group selected domains by Cloudflare zone so each zone is scanned once
+    const zoneDomains = new Map<string, { zone: { id: string; name: string }; doms: string[] }>();
     for (const dom of domains) {
-      const zone = zones.find((z) => z.name.toLowerCase() === rootDomain(dom));
+      const zone = zones.find((z) => dom === z.name.toLowerCase() || dom.endsWith(`.${z.name.toLowerCase()}`));
       if (!zone) {
         results.push({ domain: dom, ok: false, detail: "Zona não encontrada na conta Cloudflare." });
         continue;
       }
-      const existing = await cfFetch(`/zones/${zone.id}/dns_records?type=A&per_page=100`, token);
-      const list = (existing?.result ?? []) as Array<{ id: string; name: string; proxied?: boolean }>;
-      for (const targetName of [dom, `www.${dom}`]) {
-        const found = list.find((r) => r.name.toLowerCase() === targetName.toLowerCase());
-        const payload = { type: "A", name: targetName, content: ip, ttl: 1, proxied: found ? Boolean(found.proxied) : true };
-        const path = found ? `/zones/${zone.id}/dns_records/${found.id}` : `/zones/${zone.id}/dns_records`;
-        await cfFetch(path, token, { method: found ? "PUT" : "POST", body: JSON.stringify(payload) });
-      }
-      results.push({ domain: dom, ok: true, detail: `A (@ e www) apontados para ${ip}` });
+      const entry = zoneDomains.get(zone.id) ?? { zone, doms: [] };
+      entry.doms.push(dom);
+      zoneDomains.set(zone.id, entry);
     }
+
+    const isMailOrFtp = (name: string) => /^(mail|webmail|smtp|imap|pop|pop3|ftp|cpanel|plesk|autodiscover)\./i.test(name);
+
+    for (const { zone, doms } of zoneDomains.values()) {
+      const [aRes, txtRes] = await Promise.all([
+        cfFetch(`/zones/${zone.id}/dns_records?type=A&per_page=200`, token),
+        cfFetch(`/zones/${zone.id}/dns_records?type=TXT&per_page=200`, token),
+      ]);
+      const aList = (aRes?.result ?? []) as Array<{ id: string; name: string; content: string; ttl?: number; proxied?: boolean }>;
+      const txtList = (txtRes?.result ?? []) as Array<{ id: string; name: string; content: string; ttl?: number }>;
+
+      const handledRecordIds = new Set<string>();
+      const handledNames = new Set<string>();
+      let zoneUpdated = 0;
+
+      // 1) Update ALL A records pointing to oldIp (apex, www, mail, webmail, ftp, smtp, subdomains...)
+      if (oldIp) {
+        for (const rec of aList) {
+          if (rec.content.trim() === oldIp) {
+            handledRecordIds.add(rec.id);
+            handledNames.add(rec.name.toLowerCase());
+            const nextProxied = isMailOrFtp(rec.name) ? false : Boolean(rec.proxied);
+            plannedChanges.push({
+              zone: zone.name,
+              type: "A",
+              name: rec.name,
+              oldValue: rec.content,
+              newValue: ip,
+              proxied: nextProxied,
+              action: "update",
+            });
+            if (!dryRun) {
+              await cfFetch(`/zones/${zone.id}/dns_records/${rec.id}`, token, {
+                method: "PUT",
+                body: JSON.stringify({ type: "A", name: rec.name, content: ip, ttl: rec.ttl || 1, proxied: nextProxied }),
+              });
+            }
+            zoneUpdated++;
+          } else {
+            preservedCount++;
+          }
+        }
+
+        // 2) Update TXT (SPF) records containing ip4:<oldIp>
+        const spfRe = new RegExp(`ip4:${oldIp.replace(/\./g, "\\.")}(?![0-9.])`, "g");
+        for (const rec of txtList) {
+          if (spfRe.test(rec.content)) {
+            const newContent = rec.content.replace(spfRe, `ip4:${ip}`);
+            plannedChanges.push({
+              zone: zone.name,
+              type: "TXT",
+              name: rec.name,
+              oldValue: rec.content,
+              newValue: newContent,
+              proxied: null,
+              action: "update",
+            });
+            if (!dryRun) {
+              await cfFetch(`/zones/${zone.id}/dns_records/${rec.id}`, token, {
+                method: "PUT",
+                body: JSON.stringify({ type: "TXT", name: rec.name, content: newContent, ttl: rec.ttl || 1 }),
+              });
+            }
+            zoneUpdated++;
+          } else {
+            preservedCount++;
+          }
+        }
+      }
+
+      // 3) Ensure each selected migrated domain (and www. ONLY for apex domains) points to new IP
+      for (const dom of doms) {
+        const isApex = dom === zone.name.toLowerCase();
+        const targets = isApex ? [dom, `www.${dom}`] : [dom];
+        for (const targetName of targets) {
+          if (handledNames.has(targetName.toLowerCase())) continue;
+          const found = aList.find((r) => r.name.toLowerCase() === targetName.toLowerCase());
+          if (found && handledRecordIds.has(found.id)) continue;
+          if (found && found.content.trim() === ip) continue;
+          const nextProxied = found ? Boolean(found.proxied) : true;
+          plannedChanges.push({
+            zone: zone.name,
+            type: "A",
+            name: targetName,
+            oldValue: found ? found.content : "(novo)",
+            newValue: ip,
+            proxied: nextProxied,
+            action: found ? "update" : "create",
+          });
+          if (!dryRun) {
+            const recPath = found ? `/zones/${zone.id}/dns_records/${found.id}` : `/zones/${zone.id}/dns_records`;
+            await cfFetch(recPath, token, {
+              method: found ? "PUT" : "POST",
+              body: JSON.stringify({ type: "A", name: targetName, content: ip, ttl: found?.ttl || 1, proxied: nextProxied }),
+            });
+          }
+          zoneUpdated++;
+        }
+      }
+
+      results.push({
+        domain: zone.name,
+        ok: true,
+        detail: dryRun
+          ? `${zoneUpdated} registro(s) a atualizar nesta zona`
+          : `${zoneUpdated} registro(s) atualizado(s) para ${ip}`,
+      });
+    }
+
     const okCount = results.filter((r) => r.ok).length;
-    await recordAudit({ ctx, action: "cf-cutover", target: domains.join(", "), detail: `${okCount}/${domains.length} domínio(s) -> ${ip}`, ok: okCount > 0 });
-    return NextResponse.json({ ok: okCount > 0, results, message: `DNS atualizado na Cloudflare em ${okCount}/${domains.length} domínio(s) para ${ip}.` });
+    if (!dryRun) {
+      await recordAudit({
+        ctx,
+        action: "cf-cutover",
+        target: domains.join(", "),
+        detail: `${plannedChanges.length} registro(s) A/TXT em ${okCount} zona(s) (${oldIp || "auto"} -> ${ip})`,
+        ok: okCount > 0,
+      });
+    }
+    return NextResponse.json({
+      ok: okCount > 0,
+      dryRun,
+      serverIp: ip,
+      oldIp,
+      plannedChanges,
+      preservedCount,
+      results,
+      message: dryRun
+        ? `Simulação concluída: ${plannedChanges.length} registro(s) A/TXT prontos para atualizar (${preservedCount} externo(s) preservado(s)). Nenhuma alteração foi feita.`
+        : `DNS atualizado na Cloudflare: ${plannedChanges.length} registro(s) A/TXT apontados para ${ip} (${preservedCount} externo(s) preservado(s)).`,
+    });
   }
 
   if (action === "bulk-under-attack") {
