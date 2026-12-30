@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { MHostLoadingSplash } from "@/components/MHostLoadingSplash";
 import { MHostShell } from "@/components/MHostShell";
 import { getSessionContext } from "@/lib/auth";
 import { fetchHostingOverview } from "@/lib/panel/local-hestia";
@@ -22,13 +23,7 @@ async function PanelLoader() {
 
 export default function HomePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center text-sm text-slate-500">
-          Carregando MHost...
-        </div>
-      }
-    >
+    <Suspense fallback={<MHostLoadingSplash variant="panel" />}>
       <PanelLoader />
     </Suspense>
   );

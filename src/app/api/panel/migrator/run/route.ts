@@ -240,20 +240,27 @@ export async function POST(req: Request) {
 
     if (body.includeDbs !== false && (body.databases ?? []).length > 0) {
       lines.push(
-        'update_status "running" 65 "Migrando bancos MariaDB..."',
+        'update_status "running" 65 "Migrando bancos MariaDB (preservando nomes, usuários e senhas)..."',
         'DB_CLI="$(command -v mariadb || command -v mysql)"',
       );
       for (const d of body.databases) {
         const targetUser = ownerForDomain(d.domain);
         const dbName = safeToken(d.name, "Banco");
-        const shortName = dbName.replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 24);
-        const fullDb = `${targetUser}_${shortName}`;
         lines.push(
-          `echo ">>> Importando banco ${dbName} -> ${fullDb}"`,
-          `v-add-database '${targetUser}' '${shortName}' '${shortName}' "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" >/dev/null 2>&1 || true`,
+          `echo ">>> Importando banco ${dbName} (nome, usuário e senha preservados) -> dono ${targetUser}"`,
+          `"$DB_CLI" -e "CREATE DATABASE IF NOT EXISTS \\\`${dbName}\\\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" 2>/dev/null || true`,
+          `ORIG_DBUSER="${dbName}"`,
+          `DB_GRANTS_SQL="$(ssh ${sshOpt} '${sshUser}@${host}' "mysql -N -B -e \\"SELECT DISTINCT User, Host FROM mysql.db WHERE (Db='${dbName}' OR REPLACE(Db,'\\\\\\\\_','_')='${dbName}') AND User NOT IN ('root','admin','mariadb.sys','mysql.sys','mysql.session','debian-sys-maint','pma','roundcube','phpmyadmin','apsc','horde','')\\" 2>/dev/null | while IFS=\$'\\t' read -r U H; do echo \\"\\$U\\" | grep -Eq '^[a-zA-Z0-9._-]+\$' || continue; echo \\"\\$H\\" | grep -Eq '^[a-zA-Z0-9.%_:-]+\$' || continue; mysql -N -B -e \\"SHOW CREATE USER '\\$U'@'\\$H'\\" 2>/dev/null | sed -E 's/^CREATE USER /CREATE USER IF NOT EXISTS /; s/ PASSWORD EXPIRE DEFAULT//g; s/ FAILED_LOGIN_ATTEMPTS [0-9]+//g; s/ PASSWORD_LOCK_TIME [0-9]+//g; s/$/;/' ; mysql -N -B -e \\"SHOW GRANTS FOR '\\$U'@'\\$H'\\" 2>/dev/null | sed 's/$/;/' ; done" 2>/dev/null || true)"`,
+          `if [ -n "$DB_GRANTS_SQL" ]; then printf '%s\\nFLUSH PRIVILEGES;\\n' "$DB_GRANTS_SQL" | "$DB_CLI" --force 2>/dev/null || true; FIRST_U="$(printf '%s\\n' "$DB_GRANTS_SQL" | grep -m1 -oE "CREATE USER IF NOT EXISTS '[^']+'" | sed -E "s/.*'([^']+)'/\\1/" || true)"; [ -n "$FIRST_U" ] && ORIG_DBUSER="$FIRST_U"; fi`,
           `ssh ${sshOpt} '${sshUser}@${host}' "mysqldump --single-transaction --routines --triggers '${dbName}'" | ` +
-            `sed -E 's/\\/\\*!50017 DEFINER=[^*]+\\*\\///g; s/DEFINER=\`[^\`]+\`@\`[^\`]+\`//g; s/\`${dbName}\`\\./\`${fullDb}\`./g' | ` +
-            `"$DB_CLI" --force '${fullDb}' || echo ">>> Aviso: falha parcial ao importar ${dbName} -> ${fullDb} (continuando migração...)"`
+            `sed -E 's/\\/\\*!50017 DEFINER=[^*]+\\*\\///g; s/DEFINER=\`[^\`]+\`@\`[^\`]+\`//g' | ` +
+            `"$DB_CLI" --force '${dbName}' || echo ">>> Aviso: falha parcial ao importar ${dbName} (continuando migração...)"`,
+          `DB_CONF="/usr/local/hestia/data/users/${targetUser}/db.conf"; touch "$DB_CONF"; ` +
+            `if ! grep -q "^DB='${dbName}' " "$DB_CONF" 2>/dev/null; then ` +
+            `echo "DB='${dbName}' DBUSER='$ORIG_DBUSER' MD5='' HOST='localhost' TYPE='mysql' CHARSET='utf8mb4' U_DISK='0' SUSPENDED='no' TIME='$(date +%H:%M:%S)' DATE='$(date +%Y-%m-%d)'" >> "$DB_CONF"; ` +
+            `DB_CNT="$(grep -c "^DB=" "$DB_CONF" 2>/dev/null || echo 0)"; ` +
+            `sed -i "s/^U_DATABASES=.*/U_DATABASES='$DB_CNT'/" "/usr/local/hestia/data/users/${targetUser}/user.conf" 2>/dev/null || true; ` +
+            `fi`
         );
       }
     }
