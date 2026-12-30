@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Eye, Loader2, RefreshCw, ShieldCheck, Wrench, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, Download, ExternalLink, Eye, Loader2, RefreshCw, ShieldCheck, Wrench, X, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "@/i18n/context";
 import type { DatabaseItem, SiteItem } from "@/lib/adapters/types";
@@ -63,6 +63,18 @@ const I18N = {
     fixPermsBtn: (n: number) => `Corrigir permissões (${n} com 403)`,
     fixingPerms: "Corrigindo permissões...",
     noDb: "— Sem DB",
+    localTestTitle: "Testar navegação completa no seu computador antes de virar o DNS",
+    localTestBadge: "Opcional · Windows & Mac/Linux",
+    localTestDesc: "A Auditoria e o botão Visualizar acima já testam tudo sem mexer no seu computador. Use os scripts abaixo apenas se quiser navegar no site inteiro (ex.: login em /wp-admin) pelo navegador apontando temporariamente para este servidor.",
+    winTitle: "Windows (10 / 11)",
+    winDesc: "Atualiza automaticamente o arquivo hosts do Windows (pede permissão de Administrador) e executa ipconfig /flushdns.",
+    unixTitle: "macOS / Linux",
+    unixDesc: "Atualiza apenas o bloco # MHOST-PREVIEW em /etc/hosts (pede senha sudo) e limpa o cache DNS do sistema.",
+    dlEnableWin: "Baixar Ativar (.bat)",
+    dlRevertWin: "Baixar Reverter (.bat)",
+    dlEnableUnix: "Baixar Ativar (.command)",
+    dlRevertUnix: "Baixar Reverter (.command)",
+    manualHint: "Prefere editar manualmente?",
     hostsHint: "Cole temporariamente no seu /etc/hosts (Mac/Linux/Windows) para navegar nos sites rodando neste servidor antes de virar o DNS:",
   },
   en: {
@@ -90,6 +102,18 @@ const I18N = {
     fixPermsBtn: (n: number) => `Fix permissions (${n} with 403)`,
     fixingPerms: "Fixing permissions...",
     noDb: "— No DB",
+    localTestTitle: "Test full browsing on your computer before switching DNS",
+    localTestBadge: "Optional · Windows & Mac/Linux",
+    localTestDesc: "The Audit and Preview buttons above already test everything without touching your computer. Use the scripts below only if you want to browse full pages (e.g. /wp-admin login) from your browser pointed temporarily to this server.",
+    winTitle: "Windows (10 / 11)",
+    winDesc: "Automatically updates Windows hosts file (prompts for Administrator) and runs ipconfig /flushdns.",
+    unixTitle: "macOS / Linux",
+    unixDesc: "Updates only the # MHOST-PREVIEW block in /etc/hosts (prompts for sudo) and flushes system DNS cache.",
+    dlEnableWin: "Download Enable (.bat)",
+    dlRevertWin: "Download Revert (.bat)",
+    dlEnableUnix: "Download Enable (.command)",
+    dlRevertUnix: "Download Revert (.command)",
+    manualHint: "Prefer editing manually?",
     hostsHint: "Temporarily paste into your local /etc/hosts to test websites on this server before switching DNS:",
   },
   es: {
@@ -117,12 +141,94 @@ const I18N = {
     fixPermsBtn: (n: number) => `Corregir permisos (${n} con 403)`,
     fixingPerms: "Corrigiendo permisos...",
     noDb: "— Sin BD",
+    localTestTitle: "Probar navegación completa en tu equipo antes de cambiar el DNS",
+    localTestBadge: "Opcional · Windows & Mac/Linux",
+    localTestDesc: "La Auditoría y el botón Ver ya prueban todo sin tocar tu equipo. Usa los scripts de abajo solo si quieres navegar el sitio completo (ej. acceso a /wp-admin) desde tu navegador apuntando temporalmente a este servidor.",
+    winTitle: "Windows (10 / 11)",
+    winDesc: "Actualiza automáticamente el archivo hosts de Windows (solicita Administrador) y ejecuta ipconfig /flushdns.",
+    unixTitle: "macOS / Linux",
+    unixDesc: "Actualiza solo el bloque # MHOST-PREVIEW en /etc/hosts (solicita sudo) y limpia la caché DNS.",
+    dlEnableWin: "Descargar Activar (.bat)",
+    dlRevertWin: "Descargar Revertir (.bat)",
+    dlEnableUnix: "Descargar Activar (.command)",
+    dlRevertUnix: "Descargar Revertir (.command)",
+    manualHint: "¿Prefieres editar manualmente?",
     hostsHint: "Pega temporalmente en tu /etc/hosts local para probar los sitios en este servidor antes de cambiar el DNS:",
   },
 } as const;
 
 function fmtMb(mb: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
+}
+
+function downloadTextFile(filename: string, content: string) {
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function buildWindowsHostsBat(hostsBlock: string, mode: "enable" | "revert"): string {
+  const cleanLines = hostsBlock
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+  const appendCmds =
+    mode === "enable"
+      ? [
+          "echo # MHOST-PREVIEW-START>> \"%HOSTS%\"",
+          ...cleanLines.map((l) => `echo ${l}>> "%HOSTS%"`),
+          "echo # MHOST-PREVIEW-END>> \"%HOSTS%\"",
+        ]
+      : [];
+  const lines = [
+    "@echo off",
+    "chcp 65001 >nul",
+    "net session >nul 2>&1 || (powershell -NoProfile -Command \"Start-Process -FilePath '%~f0' -Verb RunAs\" & exit /b)",
+    "set \"HOSTS=%SystemRoot%\\System32\\drivers\\etc\\hosts\"",
+    "powershell -NoProfile -Command \"$p=$env:HOSTS; $c=Get-Content -Raw $p; $c=[regex]::Replace($c,'(?ms)^# MHOST-PREVIEW-START.*?# MHOST-PREVIEW-END\\r?\\n?',''); Set-Content -NoNewline -Path $p -Value $c\"",
+    ...appendCmds,
+    "ipconfig /flushdns >nul",
+    mode === "enable"
+      ? "echo [OK] Preview MHost ATIVADO no Windows! Reabra o navegador para testar."
+      : "echo [OK] Preview MHost REVERTIDO no Windows! DNS voltou ao normal.",
+    "pause",
+  ];
+  return lines.join("\r\n") + "\r\n";
+}
+
+function buildUnixHostsCommand(hostsBlock: string, mode: "enable" | "revert"): string {
+  const cleanLines = hostsBlock
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+  const lines = [
+    "#!/usr/bin/env bash",
+    "set -e",
+    "echo 'Atualizando /etc/hosts (MHost Preview)...'",
+    "TMP_H=\"$(mktemp)\"",
+    "awk '/^# MHOST-PREVIEW-START/{skip=1;next} /^# MHOST-PREVIEW-END/{skip=0;next} !skip' /etc/hosts > \"$TMP_H\"",
+    ...(mode === "enable"
+      ? [
+          "cat <<'EOF' >> \"$TMP_H\"",
+          "# MHOST-PREVIEW-START",
+          ...cleanLines,
+          "# MHOST-PREVIEW-END",
+          "EOF",
+        ]
+      : []),
+    "sudo cp \"$TMP_H\" /etc/hosts && rm -f \"$TMP_H\"",
+    "if command -v dscacheutil >/dev/null 2>&1; then dscacheutil -flushcache 2>/dev/null || true; sudo killall -HUP mDNSResponder 2>/dev/null || true; elif command -v resolvectl >/dev/null 2>&1; then sudo resolvectl flush-caches 2>/dev/null || true; fi",
+    mode === "enable"
+      ? "echo '[OK] Preview MHost ATIVADO! Pode testar seus sites no navegador.'"
+      : "echo '[OK] Preview MHost REVERTIDO! DNS voltou ao normal.'",
+  ];
+  return lines.join("\n") + "\n";
 }
 
 export function MigrationAuditCard({ host, port, sshUser, domains, databases }: Props) {
@@ -216,20 +322,6 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
             >
               {fixingPerms ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wrench className="h-3.5 w-3.5" />}
               {fixingPerms ? L.fixingPerms : L.fixPermsBtn(count403)}
-            </button>
-          )}
-          {result?.hostsBlock && (
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(result.hostsBlock);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2500);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700"
-            >
-              <Copy className="h-3.5 w-3.5" />
-              {copied ? L.copied : L.copyHosts}
             </button>
           )}
           <button
@@ -387,12 +479,72 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
           </div>
 
           {result.hostsBlock && (
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-medium text-slate-500">{L.hostsHint}</p>
-              <pre className="rounded-xl bg-slate-900 text-teal-300 p-3 font-mono text-[11px] max-h-36 overflow-auto whitespace-pre">
-                {result.hostsBlock}
-              </pre>
-            </div>
+            <details className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
+              <summary className="cursor-pointer list-none flex flex-wrap items-center justify-between gap-2 font-semibold text-slate-800">
+                <span>{L.localTestTitle}</span>
+                <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[10px] font-bold text-teal-700">
+                  {L.localTestBadge}
+                </span>
+              </summary>
+              <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">{L.localTestDesc}</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                  <div className="font-bold text-slate-900">{L.winTitle}</div>
+                  <p className="text-[11px] text-slate-500">{L.winDesc}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => downloadTextFile("mhost-preview-ativar.bat", buildWindowsHostsBat(result.hostsBlock, "enable"))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700"
+                    >
+                      <Download className="h-3.5 w-3.5" />{L.dlEnableWin}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadTextFile("mhost-preview-reverter.bat", buildWindowsHostsBat(result.hostsBlock, "revert"))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700"
+                    >
+                      <Download className="h-3.5 w-3.5" />{L.dlRevertWin}
+                    </button>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                  <div className="font-bold text-slate-900">{L.unixTitle}</div>
+                  <p className="text-[11px] text-slate-500">{L.unixDesc}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => downloadTextFile("mhost-preview-ativar.command", buildUnixHostsCommand(result.hostsBlock, "enable"))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700"
+                    >
+                      <Download className="h-3.5 w-3.5" />{L.dlEnableUnix}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadTextFile("mhost-preview-reverter.command", buildUnixHostsCommand(result.hostsBlock, "revert"))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700"
+                    >
+                      <Download className="h-3.5 w-3.5" />{L.dlRevertUnix}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-200">
+                <span className="text-[11px] text-slate-500">{L.manualHint}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(result.hostsBlock);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2500);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                >
+                  <Copy className="h-3 w-3" />
+                  {copied ? L.copied : L.copyHosts}
+                </button>
+              </div>
+            </details>
           )}
         </>
       )}
