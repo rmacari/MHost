@@ -193,7 +193,10 @@ export async function POST(req: Request) {
     }
 
     const ensuredUsers = new Set<string>();
-    for (const s of body.domains ?? []) {
+    const domList = body.domains ?? [];
+    for (let domIdx = 0; domIdx < domList.length; domIdx++) {
+      const s = domList[domIdx];
+      const domPct = Math.min(60, 25 + Math.round(((domIdx + 1) / Math.max(1, domList.length)) * 35));
       const dom = safeToken(s.domain, "Domínio");
       const targetUser = ownerForDomain(dom);
       const safePhp = safeToken(s.phpVersion || "8.3", "PHP");
@@ -219,8 +222,8 @@ export async function POST(req: Request) {
       );
       if (body.includeFiles !== false && s.docroot && isSafeDocroot(s.docroot)) {
         lines.push(
-          `update_status "running" 35 "Sincronizando arquivos de ${dom}..."`,
-          `rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:${s.docroot}/' '/home/${targetUser}/web/${dom}/public_html/'`,
+          `update_status "running" ${domPct} "Sincronizando arquivos de ${dom} (${domIdx + 1}/${domList.length})..."`,
+          `( rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:${s.docroot}/' '/home/${targetUser}/web/${dom}/public_html/' & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ=""; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh '/home/${targetUser}/web/${dom}/public_html' 2>/dev/null | awk '{print $1}')"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ transferidos ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; wait "$RSYNC_PID" )`,
           `chown -R '${targetUser}:${targetUser}' '/home/${targetUser}/web/${dom}/public_html'`
         );
       }
