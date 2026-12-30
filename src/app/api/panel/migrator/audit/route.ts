@@ -116,13 +116,23 @@ export async function POST(req: Request) {
       const keyPath = fs.existsSync(customKeyPath) ? customKeyPath : defaultKeyPath;
       const sshOpt = `-i '${keyPath}' -p ${sshPort} -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new`;
       const srcScript = [
-        'echo "===SRC_TABLES==="; mysql -N -B -e "SELECT table_schema, COUNT(*) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
+        'echo "===SRC_TABLES==="',
+        'mysql -N -B -e "SELECT table_schema, COUNT(*) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
         'echo "===SRC_DU==="',
         ...safeDomains
           .filter((d) => d.docroot)
-          .map((d) => `echo "${d.domain}|$(du -sm '${d.docroot}' 2>/dev/null | awk '{print $1}' || echo 0)"`),
-      ].join("; ");
-      const srcRes = await runOnHost(`ssh ${sshOpt} '${sshUser}@${host}' ${JSON.stringify(srcScript)}`, 60000);
+          .map((d) => {
+            const endsWithPublic = /\/public\/?$/.test(d.docroot);
+            const parentDir = endsWithPublic ? d.docroot.replace(/\/public\/?$/, "") : "";
+            return endsWithPublic && parentDir
+              ? `P='${d.docroot}'; [ -f '${parentDir}/artisan' ] && P='${parentDir}'; echo "${d.domain}|$(du -sm "$P" 2>/dev/null | awk '{print $1}' || echo 0)"`
+              : `echo "${d.domain}|$(du -sm '${d.docroot}' 2>/dev/null | awk '{print $1}' || echo 0)"`;
+          }),
+      ].join("\n");
+      const srcRes = await runOnHost(
+        `ssh ${sshOpt} '${sshUser}@${host}' bash -s <<'MHOST_AUDIT_EOF'\n${srcScript}\nMHOST_AUDIT_EOF`,
+        120000,
+      );
       const sOut = srcRes.stdout || "";
       for (const line of (sOut.split("===SRC_TABLES===")[1]?.split("===SRC_DU===")[0] || "").split("\n")) {
         const [schema, cnt] = line.trim().split(/\s+/);

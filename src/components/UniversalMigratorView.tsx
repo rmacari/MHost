@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, KeyRound, Lock, Play, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, KeyRound, Lock, Play, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n/context";
 import type { PanelInventory } from "@/lib/adapters/types";
@@ -321,6 +321,26 @@ export function UniversalMigratorView({ data, onDone }: Props) {
   const toggle = (d: string) =>
     setSelected((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
 
+  const localMigratedSites = data.sites
+    .filter((d) => d.owner !== "mhostadmin")
+    .map((d) => ({
+      domain: d.domain,
+      owner: d.owner,
+      phpVersion: d.phpVersion || "8.3",
+      docroot: "",
+      sslEnabled: d.ssl,
+      status: "active" as const,
+    }));
+  const auditDomains =
+    inventory && selected.length > 0
+      ? inventory.sites.filter((s) => selected.includes(s.domain))
+      : localMigratedSites;
+  const auditDatabases =
+    inventory && selected.length > 0
+      ? inventory.databases.filter((d) => selected.includes(d.domain))
+      : [];
+  const canOpenAudit = auditDomains.length > 0;
+
   return (
     <div className="space-y-6">
       {/* Stepper */}
@@ -329,10 +349,10 @@ export function UniversalMigratorView({ data, onDone }: Props) {
           { n: 1 as const, label: "1. Conectar Servidor" },
           { n: 2 as const, label: "2. Ambiente & Sites" },
           { n: 3 as const, label: "3. Migração ao Vivo" },
-          { n: 4 as const, label: "4. Concluir & DNS" },
+          { n: 4 as const, label: "4. Auditoria & DNS" },
         ].map((s) => (
-          <button key={s.n} type="button" onClick={() => { if (s.n === 1 || (s.n === 2 && inventory) || (s.n >= 3 && jobId)) setStep(s.n); }}
-            className={`rounded-xl px-3.5 py-2 font-medium ${step === s.n ? "bg-teal-600 text-white" : "bg-white border border-slate-200 text-slate-500"}`}>
+          <button key={s.n} type="button" onClick={() => { if (s.n === 1 || (s.n === 2 && inventory) || (s.n === 3 && jobId) || (s.n === 4 && canOpenAudit)) setStep(s.n); }}
+            className={`rounded-xl px-3.5 py-2 font-medium ${step === s.n ? "bg-teal-600 text-white" : s.n === 4 && canOpenAudit ? "bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100" : "bg-white border border-slate-200 text-slate-500"}`}>
             {s.label}
           </button>
         ))}
@@ -354,6 +374,29 @@ export function UniversalMigratorView({ data, onDone }: Props) {
               ))}
             </div>
           </div>
+          {localMigratedSites.length > 0 && (
+            <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ShieldCheck className="h-4 w-4 text-indigo-600 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900">
+                    Já existem {localMigratedSites.length} site(s) migrado(s) neste servidor
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Abra direto a Auditoria de Espelho, corrigir permissões (403) e o Comparador Visual sem rodar a migração de novo.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStep(4)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 font-semibold shrink-0"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Auditar & Comparar ({localMigratedSites.length})
+              </button>
+            </div>
+          )}
           {savedProfile?.hasSecret && (
             <div className="rounded-xl bg-teal-50/80 border border-teal-300/80 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -517,9 +560,14 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                         Conta única
                       </button>
                     </div>
-                    <button type="button" disabled={loading || selected.length === 0} onClick={handleRunMigration} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 font-semibold disabled:opacity-50">
-                      <Play className="h-3.5 w-3.5" />Migrar {selected.length} site(s)
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" disabled={loading || selected.length === 0} onClick={() => setStep(4)} className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3.5 py-2 font-semibold disabled:opacity-50">
+                        <ShieldCheck className="h-3.5 w-3.5" />Pular para Auditoria & Comparador
+                      </button>
+                      <button type="button" disabled={loading || selected.length === 0} onClick={handleRunMigration} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 font-semibold disabled:opacity-50">
+                        <Play className="h-3.5 w-3.5" />Migrar {selected.length} site(s)
+                      </button>
+                    </div>
                   </div>
 
                   {migMode === "reseller-per-site" ? (
@@ -686,27 +734,43 @@ export function UniversalMigratorView({ data, onDone }: Props) {
       {/* STEP 4 */}
       {step === 4 && (
         <div className="space-y-4">
-          <div className="rounded-2xl bg-white border border-emerald-500/40 shadow-sm p-6 space-y-4">
-            <div className="flex items-center gap-2 text-emerald-600 font-semibold">
-              <CheckCircle2 className="h-5 w-5" />Migração concluída com sucesso!
+          {jobState?.state === "completed" ? (
+            <div className="rounded-2xl bg-white border border-emerald-500/40 shadow-sm p-6 space-y-4">
+              <div className="flex items-center gap-2 text-emerald-600 font-semibold">
+                <CheckCircle2 className="h-5 w-5" />Migração concluída com sucesso!
+              </div>
+              <p className="text-sm text-slate-500">Os domínios selecionados já aparecem em <strong>Assinaturas & Domínios</strong>. Teste o funcionamento neste servidor antes de confirmar a virada de DNS na Cloudflare abaixo.</p>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <button type="button" onClick={handleRunMigration} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 font-medium"><RefreshCw className="h-3.5 w-3.5" />Re-sincronizar delta</button>
+                <button type="button" onClick={() => setStep(2)} className="rounded-xl bg-teal-600 text-white px-4 py-2 font-medium">Migrar mais domínios</button>
+              </div>
             </div>
-            <p className="text-sm text-slate-500">Os domínios selecionados já aparecem em <strong>Assinaturas & Domínios</strong>. Teste o funcionamento neste servidor antes de confirmar a virada de DNS na Cloudflare abaixo.</p>
-            <div className="flex flex-wrap gap-2 text-xs">
-              <button type="button" onClick={handleRunMigration} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 font-medium"><RefreshCw className="h-3.5 w-3.5" />Re-sincronizar delta</button>
-              <button type="button" onClick={() => setStep(2)} className="rounded-xl bg-teal-600 text-white px-4 py-2 font-medium">Migrar mais domínios</button>
+          ) : (
+            <div className="rounded-2xl bg-white border border-indigo-200 shadow-sm p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-indigo-700 font-semibold text-sm">
+                  <ShieldCheck className="h-4 w-4" />Auditoria, Comparador Visual & Virada de DNS ({auditDomains.length} site(s))
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {inventory ? "Comparando origem mapeada × este servidor MHost sem precisar rodar a migração novamente." : "Auditando os sites já hospedados neste servidor. Para comparar tamanhos e tabelas com o servidor de origem, conecte-o no Passo 1 e clique em Pular para Auditoria."}
+                </p>
+              </div>
+              <button type="button" onClick={() => setStep(inventory ? 2 : 1)} className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-3.5 py-1.5 text-xs font-semibold">
+                {inventory ? "Voltar para Ambiente & Sites" : "Conectar origem (Orig × Dest)"}
+              </button>
             </div>
-          </div>
-          {jobState?.state === "completed" && selected.length > 0 && inventory && (
+          )}
+          {auditDomains.length > 0 && (
             <MigrationAuditCard
-              host={host.trim()}
+              host={inventory ? host.trim() : ""}
               port={Number(port) || 22}
               sshUser={sshUser.trim() || "root"}
-              domains={inventory.sites.filter((s) => selected.includes(s.domain))}
-              databases={inventory.databases.filter((d) => selected.includes(d.domain))}
+              domains={auditDomains}
+              databases={auditDatabases}
             />
           )}
-          {jobState?.state === "completed" && selected.length > 0 && (
-            <MigrationCutoverCard migratedDomains={selected} />
+          {auditDomains.length > 0 && (
+            <MigrationCutoverCard migratedDomains={auditDomains.map((d) => d.domain)} />
           )}
         </div>
       )}

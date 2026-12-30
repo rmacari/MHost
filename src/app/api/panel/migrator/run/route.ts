@@ -320,6 +320,10 @@ export async function POST(req: Request) {
             : [`SRC_DOC='${s.docroot}'`]),
           `( set +e +o pipefail; START_SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}' || true)"; rsync -rltz --no-owner --no-group --no-perms --omit-dir-times --ignore-errors -e "ssh ${sshOpt}" "${sshUser}@${host}:$SRC_DOC/" "/home/$EFF_OWNER/web/${dom}/public_html/" & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ="$START_SZ"; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}' || true)"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ em disco ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; wait "$RSYNC_PID"; RC=$?; if [ "$RC" -ne 0 ]; then echo ">>> Aviso: rsync de ${dom} encerrou com código $RC (arquivo temporário/permissão na origem) — continuando migração..."; fi; exit 0 )`,
           `chown -R "$EFF_OWNER:$EFF_OWNER" "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`,
+          `chown "$EFF_OWNER:www-data" "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`,
+          `chmod 0751 "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`,
+          `find "/home/$EFF_OWNER/web/${dom}/public_html" -mindepth 1 -type d -exec chmod 0755 {} + 2>/dev/null || true`,
+          `find "/home/$EFF_OWNER/web/${dom}/public_html" -type f -exec chmod 0644 {} + 2>/dev/null || true`,
           // Auto-detect & configure WordPress, Laravel, Node.js (PM2), and Docker apps
           `( set +e; WEB_DIR="/home/$EFF_OWNER/web/${dom}/public_html"; ` +
             `if [ -f "$WEB_DIR/wp-config.php" ]; then ` +

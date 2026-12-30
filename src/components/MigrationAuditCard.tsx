@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Eye, Loader2, RefreshCw, ShieldCheck, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Eye, Loader2, RefreshCw, ShieldCheck, Wrench, X, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "@/i18n/context";
 import type { DatabaseItem, SiteItem } from "@/lib/adapters/types";
@@ -60,6 +60,9 @@ const I18N = {
     newDest: "Novo Servidor (MHost Local)",
     openNewTab: "Abrir Destino em nova aba",
     close: "Fechar",
+    fixPermsBtn: (n: number) => `Corrigir permissões (${n} com 403)`,
+    fixingPerms: "Corrigindo permissões...",
+    noDb: "— Sem DB",
     hostsHint: "Cole temporariamente no seu /etc/hosts (Mac/Linux/Windows) para navegar nos sites rodando neste servidor antes de virar o DNS:",
   },
   en: {
@@ -84,6 +87,9 @@ const I18N = {
     newDest: "New Server (Local MHost)",
     openNewTab: "Open Destination in new tab",
     close: "Close",
+    fixPermsBtn: (n: number) => `Fix permissions (${n} with 403)`,
+    fixingPerms: "Fixing permissions...",
+    noDb: "— No DB",
     hostsHint: "Temporarily paste into your local /etc/hosts to test websites on this server before switching DNS:",
   },
   es: {
@@ -108,6 +114,9 @@ const I18N = {
     newDest: "Nuevo Servidor (MHost Local)",
     openNewTab: "Abrir Destino en nueva pestaña",
     close: "Cerrar",
+    fixPermsBtn: (n: number) => `Corregir permisos (${n} con 403)`,
+    fixingPerms: "Corrigiendo permisos...",
+    noDb: "— Sin BD",
     hostsHint: "Pega temporalmente en tu /etc/hosts local para probar los sitios en este servidor antes de cambiar el DNS:",
   },
 } as const;
@@ -125,6 +134,35 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
   const [onlyAlerts, setOnlyAlerts] = useState(false);
   const [copied, setCopied] = useState(false);
   const [previewDomain, setPreviewDomain] = useState<string | null>(null);
+  const [fixingPerms, setFixingPerms] = useState(false);
+
+  const count403 = result ? result.rows.filter((r) => r.httpCode === "403").length : 0;
+
+  async function handleFixPerms() {
+    if (!result) return;
+    const targets = result.rows.filter((r) => r.httpCode === "403").map((r) => r.domain);
+    const list = targets.length > 0 ? targets : domains.map((d) => d.domain);
+    if (list.length === 0) return;
+    setFixingPerms(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/panel/migrator/fix-perms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domains: list }),
+      });
+      const j = await res.json();
+      if (!res.ok || !j.ok) {
+        setError(j.error || "Falha ao corrigir permissões.");
+      } else {
+        await runAudit();
+      }
+    } catch {
+      setError("Erro de rede ao corrigir permissões.");
+    } finally {
+      setFixingPerms(false);
+    }
+  }
 
   async function runAudit() {
     setLoading(true);
@@ -169,6 +207,17 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
           <p className="text-xs text-slate-500 mt-0.5">{L.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {count403 > 0 && (
+            <button
+              type="button"
+              disabled={fixingPerms || loading}
+              onClick={() => void handleFixPerms()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-2 text-xs font-semibold text-amber-800 disabled:opacity-50"
+            >
+              {fixingPerms ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wrench className="h-3.5 w-3.5" />}
+              {fixingPerms ? L.fixingPerms : L.fixPermsBtn(count403)}
+            </button>
+          )}
           {result?.hostsBlock && (
             <button
               type="button"
@@ -246,24 +295,65 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
-                {visibleRows.map((r) => (
+                {visibleRows.map((r) => {
+                  const codeNum = Number(r.httpCode) || 0;
+                  const httpOk = codeNum >= 200 && codeNum < 400 && !r.dbError;
+                  const httpWarn = codeNum === 403 || codeNum === 401;
+                  const filesDiff =
+                    r.srcMb !== null &&
+                    r.srcMb > 5 &&
+                    Math.abs(r.destMb - r.srcMb) / Math.max(1, r.srcMb) > 0.15;
+                  const dbMismatch =
+                    r.dbError || (r.dbCount > 0 && r.srcTables !== null && r.destTables < r.srcTables);
+                  return (
                   <tr key={r.domain}>
                     <td className="px-3 py-2 font-sans">
                       <div className="font-semibold text-slate-900">{r.domain}</div>
                       {r.owner && <div className="text-[10px] text-slate-500">Cliente: {r.owner}</div>}
                     </td>
                     <td className="px-3 py-2">
-                      <span className={r.dbError || Number(r.httpCode) >= 500 ? "text-rose-600 font-bold" : "text-slate-700"}>
-                        {r.httpCode}
-                      </span>
+                      {httpOk ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                          <CheckCircle2 className="h-3 w-3" />{r.httpCode}
+                        </span>
+                      ) : httpWarn ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+                          <AlertTriangle className="h-3 w-3" />{r.httpCode}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                          <XCircle className="h-3 w-3" />{r.dbError ? "DB" : r.httpCode}
+                        </span>
+                      )}
                     </td>
-                    <td className="px-3 py-2 text-slate-700">
-                      {r.srcMb !== null ? `${fmtMb(r.srcMb)} × ${fmtMb(r.destMb)}` : fmtMb(r.destMb)}
+                    <td className="px-3 py-2">
+                      {r.srcMb !== null ? (
+                        <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${filesDiff ? "bg-amber-50 border-amber-200 text-amber-700" : "bg-emerald-50 border-emerald-200 text-emerald-700"}`}>
+                          {filesDiff ? <AlertTriangle className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
+                          {fmtMb(r.srcMb)} × {fmtMb(r.destMb)}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <CheckCircle2 className="h-3 w-3" />{fmtMb(r.destMb)}
+                        </span>
+                      )}
                     </td>
-                    <td className="px-3 py-2 text-slate-700">
-                      {r.dbCount === 0
-                        ? "0 DB"
-                        : `${r.dbCount} DB · ${r.destTables}${r.srcTables !== null ? `/${r.srcTables}` : ""} tab.`}
+                    <td className="px-3 py-2">
+                      {r.dbCount === 0 ? (
+                        <span className="inline-flex items-center rounded-full bg-slate-50 border border-slate-200 px-2 py-0.5 text-[10px] font-sans font-medium text-slate-500">
+                          {L.noDb}
+                        </span>
+                      ) : dbMismatch ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                          <XCircle className="h-3 w-3" />
+                          {r.dbCount} DB · {r.destTables}{r.srcTables !== null ? `/${r.srcTables}` : ""} tab.
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <CheckCircle2 className="h-3 w-3" />
+                          {r.dbCount} DB · {r.destTables}{r.srcTables !== null ? `/${r.srcTables}` : ""} tab.
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2 font-sans">
                       {r.status === "ok" ? (
@@ -290,7 +380,8 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
