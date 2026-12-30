@@ -340,15 +340,19 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
           <p className="text-xs text-slate-500 mt-0.5">{L.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {count403 > 0 && (
+          {result && (
             <button
               type="button"
               disabled={fixingPerms || loading}
               onClick={() => void handleFixPerms()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-2 text-xs font-semibold text-amber-800 disabled:opacity-50"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold disabled:opacity-50 ${
+                count403 > 0
+                  ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800"
+                  : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
+              }`}
             >
               {fixingPerms ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wrench className="h-3.5 w-3.5" />}
-              {fixingPerms ? L.fixingPerms : L.fixPermsBtn(count403)}
+              {fixingPerms ? L.fixingPerms : count403 > 0 ? L.fixPermsBtn(count403) : "Reparar permissões / index"}
             </button>
           )}
           <button
@@ -450,7 +454,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                     (r.srcFiles !== null && r.srcFiles > 20 && Math.abs(r.destFiles - r.srcFiles) / Math.max(1, r.srcFiles) > 0.1);
                   const hasMail = r.destMailCount > 0 || (r.srcMailCount ?? 0) > 0 || r.destMailMb > 0 || (r.srcMailMb ?? 0) > 0;
                   const mailDiff =
-                    (r.srcMailCount !== null && r.destMailCount < r.srcMailCount) ||
+                    (r.srcMailCount !== null && r.destMailCount !== r.srcMailCount) ||
                     (r.srcMailMb !== null && r.srcMailMb > 5 && Math.abs(r.destMailMb - r.srcMailMb) / Math.max(1, r.srcMailMb) > 0.15);
                   const dbMismatch =
                     r.dbError || (r.dbCount > 0 && r.srcTables !== null && r.destTables < r.srcTables);
@@ -657,7 +661,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                   <span className="font-mono text-[11px] text-slate-500">https://{previewDomain}</span>
                 </div>
                 <iframe
-                  src={`https://${previewDomain}`}
+                  src={`/api/panel/migrator/preview?domain=${encodeURIComponent(previewDomain)}&side=origin`}
                   title={`Origin ${previewDomain}`}
                   className="w-full h-[55vh] bg-white"
                   sandbox="allow-scripts allow-same-origin"

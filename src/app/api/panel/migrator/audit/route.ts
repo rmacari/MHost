@@ -150,7 +150,7 @@ export async function POST(req: Request) {
         'echo "===SRC_TABLES==="',
         'mysql -N -B -e "SELECT table_schema, COUNT(*), ROUND(COALESCE(SUM(data_length + index_length), 0) / 1048576) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
         'PLESK_DOCS="$(mysql -N -B psa -e "SELECT d.name, h.www_root FROM domains d JOIN hosting h ON h.dom_id=d.id" 2>/dev/null || true)"',
-        'PLESK_MAILS="$(mysql -N -B psa -e "SELECT d.name, COUNT(*) FROM mail m JOIN domains d ON d.id=m.dom_id WHERE m.postbox=\'true\' GROUP BY d.name" 2>/dev/null || true)"',
+        'PLESK_MAILS="$(mysql -N -B psa -e "SELECT d.name, COUNT(*) FROM mail m JOIN domains d ON d.id=m.dom_id GROUP BY d.name" 2>/dev/null || true)"',
         'echo "===SRC_DOMS==="',
         ...safeDomains.map((d) => {
           const endsWithPublic = d.docroot && /\/public\/?$/.test(d.docroot);
@@ -276,7 +276,7 @@ export async function POST(req: Request) {
       status = status === "error" ? "error" : "warn";
       notes.push(`Qtd arq.: ${destFiles}/${srcFiles}`);
     }
-    if (srcMailCount !== null && destMailCount < srcMailCount) {
+    if (srcMailCount !== null && destMailCount !== srcMailCount) {
       status = status === "error" ? "error" : "warn";
       notes.push(`E-mails: ${destMailCount}/${srcMailCount}`);
     }

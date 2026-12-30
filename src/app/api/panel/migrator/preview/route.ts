@@ -25,15 +25,24 @@ export async function GET(req: Request) {
     return new NextResponse("Domain not found on this server", { status: 404 });
   }
 
-  const fetchCmd = [
-    'export PATH="$PATH:/usr/local/hestia/bin"',
-    'TARGET_IP="$(v-list-sys-ips plain 2>/dev/null | head -n1 | awk \'{print $1}\' || true)"',
-    '[ -z "$TARGET_IP" ] && TARGET_IP="$(hostname -I 2>/dev/null | awk \'{print $1}\' || true)"',
-    '[ -z "$TARGET_IP" ] && TARGET_IP="127.0.0.1"',
-    `BODY="$(curl -k -sSL --max-time 8 --max-redirs 5 --resolve "${domain}:443:$TARGET_IP" --resolve "${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" 'https://${domain}/' 2>/dev/null || true)"`,
-    `if [ -z "$BODY" ]; then BODY="$(curl -sSL --max-time 8 --max-redirs 5 --resolve "${domain}:80:$TARGET_IP" --resolve "${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" 'http://${domain}/' 2>/dev/null || true)"; fi`,
-    `printf '%s' "$BODY"`,
-  ].join("\n");
+  const side = url.searchParams.get("side") === "origin" ? "origin" : "dest";
+
+  const fetchCmd =
+    side === "origin"
+      ? [
+          `BODY="$(curl -k -sSL --max-time 8 --max-redirs 5 'https://${domain}/' 2>/dev/null || true)"`,
+          `if [ -z "$BODY" ]; then BODY="$(curl -sSL --max-time 8 --max-redirs 5 'http://${domain}/' 2>/dev/null || true)"; fi`,
+          `printf '%s' "$BODY"`,
+        ].join("\n")
+      : [
+          'export PATH="$PATH:/usr/local/hestia/bin"',
+          'TARGET_IP="$(v-list-sys-ips plain 2>/dev/null | head -n1 | awk \'{print $1}\' || true)"',
+          '[ -z "$TARGET_IP" ] && TARGET_IP="$(hostname -I 2>/dev/null | awk \'{print $1}\' || true)"',
+          '[ -z "$TARGET_IP" ] && TARGET_IP="127.0.0.1"',
+          `BODY="$(curl -k -sSL --max-time 8 --max-redirs 5 --resolve "${domain}:443:$TARGET_IP" --resolve "${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" 'https://${domain}/' 2>/dev/null || true)"`,
+          `if [ -z "$BODY" ]; then BODY="$(curl -sSL --max-time 8 --max-redirs 5 --resolve "${domain}:80:$TARGET_IP" --resolve "${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" 'http://${domain}/' 2>/dev/null || true)"; fi`,
+          `printf '%s' "$BODY"`,
+        ].join("\n");
 
   const res = await runOnHost(fetchCmd, 15000);
   let html = res.stdout || "";

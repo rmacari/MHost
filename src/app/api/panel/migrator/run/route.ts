@@ -324,6 +324,7 @@ export async function POST(req: Request) {
           `chmod 0751 "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`,
           `find "/home/$EFF_OWNER/web/${dom}/public_html" -mindepth 1 -type d -exec chmod 0755 {} + 2>/dev/null || true`,
           `find "/home/$EFF_OWNER/web/${dom}/public_html" -type f -exec chmod 0644 {} + 2>/dev/null || true`,
+          `if [ -f "/home/$EFF_OWNER/web/${dom}/public_html/index.php" ] && [ -f "/home/$EFF_OWNER/web/${dom}/public_html/index.html" ] && grep -qi "working on it" "/home/$EFF_OWNER/web/${dom}/public_html/index.html" 2>/dev/null; then rm -f "/home/$EFF_OWNER/web/${dom}/public_html/index.html"; fi`,
           // Auto-detect & configure WordPress, Laravel, Node.js (PM2), and Docker apps
           `( set +e; WEB_DIR="/home/$EFF_OWNER/web/${dom}/public_html"; ` +
             `if [ -f "$WEB_DIR/wp-config.php" ]; then ` +
@@ -342,6 +343,7 @@ export async function POST(req: Request) {
             `if [ -f "$WEB_DIR/artisan" ] && [ -f "$WEB_DIR/public/index.php" ]; then ` +
             `  echo ">>> Laravel detectado em ${dom} — configurando docroot /public, permissões e extensões PHP ${safePhp}..."; ` +
             `  v-change-web-domain-docroot "$EFF_OWNER" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true; ` +
+            `  [ -f "$WEB_DIR/public/.htaccess" ] && [ -f "$WEB_DIR/.htaccess" ] && rm -f "$WEB_DIR/.htaccess"; ` +
             `  chmod -R 775 "$WEB_DIR/storage" "$WEB_DIR/bootstrap/cache" 2>/dev/null || true; ` +
             `  LV_PKGS=""; for EXT in mbstring xml bcmath intl zip curl mysql gd; do P="php${safePhp}-$EXT"; dpkg -s "$P" >/dev/null 2>&1 || { apt-cache show "$P" >/dev/null 2>&1 && LV_PKGS="$LV_PKGS $P"; }; done; ` +
             `  if [ -n "$LV_PKGS" ]; then DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq $LV_PKGS >/dev/null 2>&1 && systemctl reload "php${safePhp}-fpm" >/dev/null 2>&1 || true; fi; ` +
