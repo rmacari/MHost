@@ -370,9 +370,13 @@ export async function POST(req: Request) {
         }
       }
       const php = safeToken(p.phpVersion || "8.3", "PHP").replace(".", "_");
+      const applyMhostLanding = ` && (if [ -f /opt/mhost/config/skel/index.html ]; then cp -f /opt/mhost/config/skel/index.html /usr/local/hestia/data/templates/web/skel/document_root/index.html 2>/dev/null || true; cp -f /opt/mhost/config/skel/index.html /home/${owner}/web/${domain}/public_html/index.html 2>/dev/null && chown ${owner}:${owner} /home/${owner}/web/${domain}/public_html/index.html && chmod 0644 /home/${owner}/web/${domain}/public_html/index.html || true; fi)`;
       if (ctx.effectiveRole === "client" || (ctx.effectiveRole === "reseller" && owner === ctx.effective)) {
         // Cliente (ou revenda adicionando domínio na própria conta) mantém o plano atual da conta
-        cmd += `v-add-web-domain ${owner} ${domain} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
+        const stripWww = isSubdomain(domain)
+          ? ` && (v-delete-web-domain-alias ${owner} ${domain} www.${domain} >/dev/null 2>&1 || true)`
+          : "";
+        cmd += `v-add-web-domain ${owner} ${domain}${stripWww} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}${applyMhostLanding}`;
       } else {
         const pkg = safeToken((p.packageName || "").trim(), "Plano de hospedagem");
         if (!pkg) {
@@ -392,7 +396,7 @@ export async function POST(req: Request) {
         const stripWww = isSubdomain(domain)
           ? ` && (v-delete-web-domain-alias ${owner} ${domain} www.${domain} >/dev/null 2>&1 || true)`
           : "";
-        cmd += `${pkgCheck} && ${applyPkg} && v-add-web-domain ${owner} ${domain}${stripWww} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
+        cmd += `${pkgCheck} && ${applyPkg} && v-add-web-domain ${owner} ${domain}${stripWww} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}${applyMhostLanding}`;
       }
     } else if (body.action === "enable-ssl") {
       const owner = safeToken(p.owner, "Cliente");

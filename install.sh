@@ -423,6 +423,12 @@ server {
 }
 EOF
 
+# Install MHost branded default landing page for new domains
+if [[ -f "$APP_DIR/config/skel/index.html" && -d /usr/local/hestia/data/templates/web/skel/document_root ]]; then
+  cp -f "$APP_DIR/config/skel/index.html" /usr/local/hestia/data/templates/web/skel/document_root/index.html
+  chmod 0644 /usr/local/hestia/data/templates/web/skel/document_root/index.html
+fi
+
 /usr/local/hestia/bin/v-add-web-domain mhostadmin "$MHOST_HOSTNAME" >/dev/null 2>&1 || true
 /usr/local/hestia/bin/v-add-letsencrypt-domain mhostadmin "$MHOST_HOSTNAME" 2>/dev/null || true
 /usr/local/hestia/bin/v-change-web-domain-proxy-tpl mhostadmin "$MHOST_HOSTNAME" mhost-proxy yes 2>/dev/null || true
