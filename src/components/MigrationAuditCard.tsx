@@ -283,7 +283,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
       const res = await fetch("/api/panel/migrator/fix-perms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domains: list }),
+        body: JSON.stringify({ domains: list, host, port, sshUser }),
       });
       const j = await res.json();
       if (!res.ok || !j.ok) {
