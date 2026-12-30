@@ -331,14 +331,15 @@ export function UniversalMigratorView({ data, onDone }: Props) {
       sslEnabled: d.ssl,
       status: "active" as const,
     }));
-  const auditDomains =
-    inventory && selected.length > 0
-      ? inventory.sites.filter((s) => selected.includes(s.domain))
-      : localMigratedSites;
-  const auditDatabases =
-    inventory && selected.length > 0
-      ? inventory.databases.filter((d) => selected.includes(d.domain))
-      : [];
+  const auditDomains = inventory
+    ? inventory.sites
+    : localMigratedSites;
+  const auditDatabases = inventory
+    ? inventory.databases
+    : [];
+  const effectiveAuditHost = (inventory ? host.trim() : "") || (savedProfile?.hasSecret ? savedProfile.host : "");
+  const effectiveAuditPort = Number(inventory ? port : (savedProfile?.port || port)) || 22;
+  const effectiveAuditUser = (inventory ? sshUser.trim() : "") || savedProfile?.username || sshUser.trim() || "root";
   const canOpenAudit = auditDomains.length > 0;
 
   return (
@@ -561,8 +562,8 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                       </button>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <button type="button" disabled={loading || selected.length === 0} onClick={() => setStep(4)} className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3.5 py-2 font-semibold disabled:opacity-50">
-                        <ShieldCheck className="h-3.5 w-3.5" />Pular para Auditoria & Comparador
+                      <button type="button" disabled={loading || auditDomains.length === 0} onClick={() => setStep(4)} className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3.5 py-2 font-semibold disabled:opacity-50">
+                        <ShieldCheck className="h-3.5 w-3.5" />Auditar todos ({auditDomains.length})
                       </button>
                       <button type="button" disabled={loading || selected.length === 0} onClick={handleRunMigration} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 font-semibold disabled:opacity-50">
                         <Play className="h-3.5 w-3.5" />Migrar {selected.length} site(s)
@@ -752,19 +753,21 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                   <ShieldCheck className="h-4 w-4" />Auditoria, Comparador Visual & Virada de DNS ({auditDomains.length} site(s))
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {inventory ? "Comparando origem mapeada × este servidor MHost sem precisar rodar a migração novamente." : "Auditando os sites já hospedados neste servidor. Para comparar tamanhos e tabelas com o servidor de origem, conecte-o no Passo 1 e clique em Pular para Auditoria."}
+                  {effectiveAuditHost
+                    ? `Comparação automática Origem (${effectiveAuditHost}) × este servidor MHost — sem precisar reconectar ou re-migrar.`
+                    : "Auditando os sites hospedados neste servidor. Conecte um servidor de origem no Passo 1 para habilitar a comparação Origem × Destino."}
                 </p>
               </div>
               <button type="button" onClick={() => setStep(inventory ? 2 : 1)} className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-3.5 py-1.5 text-xs font-semibold">
-                {inventory ? "Voltar para Ambiente & Sites" : "Conectar origem (Orig × Dest)"}
+                {inventory ? "Voltar para Ambiente & Sites" : "Voltar para Conectar Servidor"}
               </button>
             </div>
           )}
           {auditDomains.length > 0 && (
             <MigrationAuditCard
-              host={inventory ? host.trim() : ""}
-              port={Number(port) || 22}
-              sshUser={sshUser.trim() || "root"}
+              host={effectiveAuditHost}
+              port={effectiveAuditPort}
+              sshUser={effectiveAuditUser}
               domains={auditDomains}
               databases={auditDatabases}
             />

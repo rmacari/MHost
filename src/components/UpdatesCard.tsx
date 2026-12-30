@@ -3,6 +3,7 @@
 import { ArrowUpCircle, CheckCircle2, Clock, RefreshCw, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "@/i18n/context";
+import pkg from "../../package.json";
 
 interface UpdatesState {
   mhostVersion: string;
@@ -24,6 +25,8 @@ interface UpdatesState {
   remoteCommit?: string | null;
   aptAutoUpdateEnabled?: boolean;
   aptAutoUpdateHour?: number;
+  aptLastRunAt?: string | null;
+  serverTimezone?: string;
 }
 
 interface ConfirmDialog {
@@ -341,7 +344,7 @@ export function UpdatesCard() {
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-sm text-slate-900">{t("updates.mhostPanel")}</span>
             <span className={`rounded-full px-2.5 py-0.5 font-mono ${info?.updateAvailable ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-700"}`}>
-              v{info?.mhostVersion ?? "2.0.3"}{info?.updateAvailable ? " · Nova versão" : ""}
+              v{info?.mhostVersion ?? pkg.version}{info?.updateAvailable ? " · Nova versão" : ""}
             </span>
           </div>
           <p className="text-slate-500">
@@ -394,7 +397,7 @@ export function UpdatesCard() {
               setDialog({
                 action: "mhost-update",
                 title: "Verificar e atualizar o MHost?",
-                subtitle: `github.com/rmacari/MHost · v${info?.mhostVersion ?? "2.0.3"} (${info?.gitCommit ?? "main"})`,
+                subtitle: `github.com/rmacari/MHost · v${info?.mhostVersion ?? pkg.version} (${info?.gitCommit ?? "main"})`,
                 description:
                   "O MHost vai consultar o GitHub primeiro. Se já estiver na versão mais recente, nada será reiniciado. Se houver atualização, o build e reinício ocorrerão mantendo você nesta mesma tela.",
                 confirmLabel: "Confirmar atualização",
@@ -420,6 +423,13 @@ export function UpdatesCard() {
               {info?.aptPackages?.length ? info.aptPackages.slice(0, 6).join(", ") : "Nenhum pacote pendente."}
               {info?.rebootRequired ? " · Reboot recomendado" : ""}
             </p>
+            {(info?.serverTimezone || info?.aptLastRunAt) && (
+              <p className="text-[11px] text-slate-500">
+                {info.serverTimezone ? `Fuso do servidor (cron): ${info.serverTimezone}` : ""}
+                {info.serverTimezone && info.aptLastRunAt ? " · " : ""}
+                {info.aptLastRunAt ? `Último auto-update: ${formatCheckTime(info.aptLastRunAt)}` : ""}
+              </p>
+            )}
             <div className="rounded-xl bg-white border border-slate-200/90 p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="inline-flex items-center gap-2 font-medium text-slate-800 cursor-pointer select-none">

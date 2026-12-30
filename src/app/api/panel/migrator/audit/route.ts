@@ -149,6 +149,7 @@ export async function POST(req: Request) {
       const srcScript = [
         'echo "===SRC_TABLES==="',
         'mysql -N -B -e "SELECT table_schema, COUNT(*), ROUND(COALESCE(SUM(data_length + index_length), 0) / 1048576) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
+        'PLESK_DOCS="$(mysql -N -B psa -e "SELECT d.name, h.www_root FROM domains d JOIN hosting h ON h.dom_id=d.id" 2>/dev/null || true)"',
         'echo "===SRC_DOMS==="',
         ...safeDomains.map((d) => {
           const endsWithPublic = d.docroot && /\/public\/?$/.test(d.docroot);
@@ -157,7 +158,9 @@ export async function POST(req: Request) {
             ? endsWithPublic && parentDir
               ? `P='${d.docroot}'; [ -f '${parentDir}/artisan' ] && P='${parentDir}'`
               : `P='${d.docroot}'`
-            : `P=""`;
+            : `P="$(printf '%s\\n' "$PLESK_DOCS" | awk -F'\\t' -v dom='${d.domain}' '$1==dom {print $2; exit}')"; ` +
+              `[ -z "$P" ] && [ -d "/var/www/vhosts/${d.domain}/httpdocs" ] && P="/var/www/vhosts/${d.domain}/httpdocs"; ` +
+              `if [ -n "$P" ] && echo "$P" | grep -qE '/public/?$'; then PP="$(dirname "$P")"; [ -f "$PP/artisan" ] && P="$PP"; fi`;
           return (
             `${docAssign}; SMB=""; SFC=""; ` +
             `if [ -n "$P" ] && [ -d "$P" ]; then SMB="$(du -sm "$P" 2>/dev/null | awk '{print $1}' || echo 0)"; SFC="$(find "$P" -type f 2>/dev/null | wc -l | tr -d '[:space:]' || echo 0)"; fi; ` +

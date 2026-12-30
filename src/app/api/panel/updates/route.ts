@@ -15,13 +15,13 @@ const AUTO_CRON_FILE = "/etc/cron.d/mhost-auto-update";
 const APT_AUTO_STATE_FILE = "/opt/mhost/data/apt-auto-update.json";
 const APT_AUTO_CRON_FILE = "/etc/cron.d/mhost-apt-auto-update";
 
-function parseAptAutoState(raw: string): { enabled: boolean; hour: number } {
+function parseAptAutoState(raw: string): { enabled: boolean; hour: number; lastRunAt: string | null } {
   try {
-    const p = JSON.parse(raw) as { enabled?: boolean; hour?: number };
+    const p = JSON.parse(raw) as { enabled?: boolean; hour?: number; lastRunAt?: string };
     const hour = typeof p.hour === "number" && Number.isInteger(p.hour) && p.hour >= 0 && p.hour <= 23 ? p.hour : 3;
-    return { enabled: Boolean(p.enabled), hour };
+    return { enabled: Boolean(p.enabled), hour, lastRunAt: typeof p.lastRunAt === "string" ? p.lastRunAt : null };
   } catch {
-    return { enabled: false, hour: 3 };
+    return { enabled: false, hour: 3, lastRunAt: null };
   }
 }
 
@@ -82,6 +82,7 @@ export async function GET() {
     `echo "===SELF_LOG==="; tail -n 25 ${SELF_LOG_FILE} 2>/dev/null || true`,
     `echo "===AUTO_STATE==="; cat ${AUTO_STATE_FILE} 2>/dev/null || echo "{}"`,
     `echo "===APT_AUTO==="; cat ${APT_AUTO_STATE_FILE} 2>/dev/null || echo "{}"`,
+    `echo "===TZ==="; timedatectl show -p Timezone --value 2>/dev/null || date +%Z`,
   ].join(" ; ");
 
   const res = await runOnHost(cmd, 20000);
@@ -98,7 +99,8 @@ export async function GET() {
   const selfStatus = (out.split("===SELF_STATUS===")[1]?.split("===SELF_LOG===")[0] || "idle").trim();
   const selfLog = (out.split("===SELF_LOG===")[1]?.split("===AUTO_STATE===")[0] || "").trim();
   const autoState = parseAutoState((out.split("===AUTO_STATE===")[1]?.split("===APT_AUTO===")[0] || "{}").trim());
-  const aptAuto = parseAptAutoState((out.split("===APT_AUTO===")[1] || "{}").trim());
+  const aptAuto = parseAptAutoState((out.split("===APT_AUTO===")[1]?.split("===TZ===")[0] || "{}").trim());
+  const serverTimezone = (out.split("===TZ===")[1] || "").trim().split("\n")[0]?.trim() || "UTC";
 
   return NextResponse.json(
     {
@@ -121,6 +123,8 @@ export async function GET() {
       remoteCommit: autoState.remoteCommit || null,
       aptAutoUpdateEnabled: aptAuto.enabled,
       aptAutoUpdateHour: aptAuto.hour,
+      aptLastRunAt: aptAuto.lastRunAt,
+      serverTimezone,
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -138,8 +142,10 @@ export async function POST(req: Request) {
   if (body.action === "set-apt-auto-update") {
     const enabled = Boolean(body.enabled);
     const hour = typeof body.hour === "number" && Number.isInteger(body.hour) && body.hour >= 0 && body.hour <= 23 ? body.hour : 3;
-    const b64 = Buffer.from(JSON.stringify({ enabled, hour }, null, 2), "utf8").toString("base64");
-    const aptCmd = `flock -n /tmp/mhost-apt-auto.lock bash -c 'DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs -o APT::Get::Always-Include-Phased-Updates=true -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"' > ${LOG_FILE} 2>&1`;
+    const curRes = await runOnHost(`cat ${APT_AUTO_STATE_FILE} 2>/dev/null || echo "{}"`, 5000);
+    const prevApt = parseAptAutoState(curRes.stdout.trim());
+    const b64 = Buffer.from(JSON.stringify({ enabled, hour, lastRunAt: prevApt.lastRunAt }, null, 2), "utf8").toString("base64");
+    const aptCmd = `flock -n /tmp/mhost-apt-auto.lock bash -c 'DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get update -qq && DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get dist-upgrade -y -o APT::Get::Always-Include-Phased-Updates=true -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" && DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get autoremove -y -qq && node -e "const fs=require(\\"fs\\"),p=\\"${APT_AUTO_STATE_FILE}\\";let d={enabled:true,hour:${hour}};try{d=JSON.parse(fs.readFileSync(p,\\"utf8\\"))}catch{};d.lastRunAt=new Date().toISOString();fs.writeFileSync(p,JSON.stringify(d,null,2))"' > ${LOG_FILE} 2>&1`;
     const cronContent = `SHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n0 ${hour} * * * root ${aptCmd}\n`;
     const cronB64 = Buffer.from(cronContent, "utf8").toString("base64");
     const saveCmd = enabled
@@ -283,7 +289,7 @@ export async function POST(req: Request) {
     const bgCmd = [
       `echo running > ${STATUS_FILE}`,
       `rm -f ${LOG_FILE}`,
-      `nohup bash -c 'set -o pipefail; { echo ">>> Atualizando listas APT..."; DEBIAN_FRONTEND=noninteractive apt-get update; echo ">>> Aplicando atualizações de segurança da série LTS (sem troca de versão do SO e sem remoção de pacotes)..."; DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs -o APT::Get::Always-Include-Phased-Updates=true -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"; } > ${LOG_FILE} 2>&1 && echo done > ${STATUS_FILE} || echo error > ${STATUS_FILE}' >/dev/null 2>&1 &`,
+      `nohup bash -c 'set -o pipefail; { echo ">>> Atualizando listas APT..."; DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get update; echo ">>> Aplicando atualizações de segurança da série LTS (sem troca de versão do SO e sem reboot automático)..."; DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get dist-upgrade -y -o APT::Get::Always-Include-Phased-Updates=true -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"; DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get autoremove -y -qq || true; } > ${LOG_FILE} 2>&1 && echo done > ${STATUS_FILE} || echo error > ${STATUS_FILE}' >/dev/null 2>&1 &`,
     ].join(" && ");
 
     const res = await runOnHost(bgCmd, 15000);
