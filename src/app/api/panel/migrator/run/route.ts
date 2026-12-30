@@ -320,13 +320,27 @@ export async function POST(req: Request) {
             : [`SRC_DOC='${s.docroot}'`]),
           `( set +e +o pipefail; START_SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}' || true)"; rsync -rltz --no-owner --no-group --no-perms --omit-dir-times --ignore-errors -e "ssh ${sshOpt}" "${sshUser}@${host}:$SRC_DOC/" "/home/$EFF_OWNER/web/${dom}/public_html/" & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ="$START_SZ"; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}' || true)"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ em disco ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; wait "$RSYNC_PID"; RC=$?; if [ "$RC" -ne 0 ]; then echo ">>> Aviso: rsync de ${dom} encerrou com código $RC (arquivo temporário/permissão na origem) — continuando migração..."; fi; exit 0 )`,
           `chown -R "$EFF_OWNER:$EFF_OWNER" "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`,
-          // Auto-detect & configure Laravel, Node.js (PM2), and Docker apps
+          // Auto-detect & configure WordPress, Laravel, Node.js (PM2), and Docker apps
           `( set +e; WEB_DIR="/home/$EFF_OWNER/web/${dom}/public_html"; ` +
+            `if [ -f "$WEB_DIR/wp-config.php" ]; then ` +
+            `  echo ">>> WordPress detectado em ${dom} — ajustando caminhos legados, permissões e extensões PHP ${safePhp}..."; ` +
+            `  for CFG in "$WEB_DIR/.user.ini" "$WEB_DIR/.htaccess" "$WEB_DIR/wordfence-waf.php" "$WEB_DIR/wp-config.php"; do ` +
+            `    if [ -f "$CFG" ] && [ -n "$SRC_DOC" ] && grep -qF "$SRC_DOC" "$CFG" 2>/dev/null; then ` +
+            `      sed -i "s|$SRC_DOC|$WEB_DIR|g" "$CFG" 2>/dev/null || true; ` +
+            `      echo "    ... caminho legado atualizado em $(basename "$CFG")"; ` +
+            `    fi; ` +
+            `  done; ` +
+            `  for WPD in "$WEB_DIR/wp-content/uploads" "$WEB_DIR/wp-content/cache" "$WEB_DIR/wp-content/upgrade"; do [ -d "$WPD" ] && chmod -R 775 "$WPD" 2>/dev/null || true; done; ` +
+            `  WP_PKGS=""; for EXT in imagick gd intl zip xml mbstring curl mysql exif soap; do P="php${safePhp}-$EXT"; dpkg -s "$P" >/dev/null 2>&1 || { apt-cache show "$P" >/dev/null 2>&1 && WP_PKGS="$WP_PKGS $P"; }; done; ` +
+            `  if [ -n "$WP_PKGS" ]; then DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq $WP_PKGS >/dev/null 2>&1 && systemctl reload "php${safePhp}-fpm" >/dev/null 2>&1 || true; fi; ` +
+            `  if ! command -v wp >/dev/null 2>&1; then curl -fsSL https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar -o /usr/local/bin/wp 2>/dev/null && chmod +x /usr/local/bin/wp || true; fi; ` +
+            `fi; ` +
             `if [ -f "$WEB_DIR/artisan" ] && [ -f "$WEB_DIR/public/index.php" ]; then ` +
             `  echo ">>> Laravel detectado em ${dom} — configurando docroot /public, permissões e extensões PHP ${safePhp}..."; ` +
             `  v-change-web-domain-docroot "$EFF_OWNER" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true; ` +
             `  chmod -R 775 "$WEB_DIR/storage" "$WEB_DIR/bootstrap/cache" 2>/dev/null || true; ` +
-            `  DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq "php${safePhp}-mbstring" "php${safePhp}-xml" "php${safePhp}-bcmath" "php${safePhp}-intl" "php${safePhp}-zip" "php${safePhp}-curl" "php${safePhp}-mysql" "php${safePhp}-gd" >/dev/null 2>&1 || true; ` +
+            `  LV_PKGS=""; for EXT in mbstring xml bcmath intl zip curl mysql gd; do P="php${safePhp}-$EXT"; dpkg -s "$P" >/dev/null 2>&1 || { apt-cache show "$P" >/dev/null 2>&1 && LV_PKGS="$LV_PKGS $P"; }; done; ` +
+            `  if [ -n "$LV_PKGS" ]; then DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq $LV_PKGS >/dev/null 2>&1 && systemctl reload "php${safePhp}-fpm" >/dev/null 2>&1 || true; fi; ` +
             `fi; ` +
             `if [ -f "$WEB_DIR/package.json" ] && [ ! -f "$WEB_DIR/artisan" ] && [ ! -f "$WEB_DIR/wp-config.php" ]; then ` +
             `  echo ">>> App Node.js detectado em ${dom} — garantindo PM2 instalado..."; ` +
@@ -386,7 +400,13 @@ export async function POST(req: Request) {
       const mailDoms = [...new Set(body.mails.map((m) => safeToken(m.domain, "Domínio mail")))];
       for (const md of mailDoms) {
         const targetUser = ownerForDomain(md);
-        lines.push(`v-add-mail-domain '${targetUser}' '${md}' 2>/dev/null || true`);
+        lines.push(
+          `MAIL_OWNER="$(v-search-domain-owner '${md}' mail 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
+          `[ -z "$MAIL_OWNER" ] && MAIL_OWNER="$(v-search-domain-owner '${md}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
+          `[ -z "$MAIL_OWNER" ] && MAIL_OWNER='${targetUser}'`,
+          `v-change-user-package "$MAIL_OWNER" 'default' 2>/dev/null || true`,
+          `v-add-mail-domain "$MAIL_OWNER" '${md}' >/dev/null 2>&1 || true`
+        );
       }
       for (const m of body.mails.filter((x) => x.type === "mailbox")) {
         const [localPart, md] = m.address.split("@");
@@ -397,11 +417,13 @@ export async function POST(req: Request) {
         const srcOwner = safeToken(body.domains?.find((d) => d.domain === md)?.owner || "root", "Owner");
         const mailSrc = resolveMaildirSource(body.sourceType, srcOwner, safeMd, safeLocal);
         lines.push(
-          `v-add-mail-account '${targetUser}' '${safeMd}' '${safeLocal}' "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" 2>/dev/null || true`,
-          `rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:${mailSrc}' '/home/${targetUser}/mail/${safeMd}/${safeLocal}/' 2>/dev/null || true`,
-          `chown -R '${targetUser}:mail' '/home/${targetUser}/mail/${safeMd}/${safeLocal}' 2>/dev/null || true`,
-          `chmod 0750 '/home/${targetUser}/mail/${safeMd}/${safeLocal}' 2>/dev/null || true`,
-          `find '/home/${targetUser}/mail/${safeMd}/${safeLocal}' -maxdepth 2 -name 'dovecot*.index*' -delete 2>/dev/null || true`
+          `MAIL_OWNER="$(v-search-domain-owner '${safeMd}' mail 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
+          `[ -z "$MAIL_OWNER" ] && MAIL_OWNER='${targetUser}'`,
+          `v-add-mail-account "$MAIL_OWNER" '${safeMd}' '${safeLocal}' "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" >/dev/null 2>&1 || true`,
+          `rsync -rltz --no-owner --no-group --no-perms --omit-dir-times --ignore-errors -e "ssh ${sshOpt}" '${sshUser}@${host}:${mailSrc}' "/home/$MAIL_OWNER/mail/${safeMd}/${safeLocal}/" 2>/dev/null || true`,
+          `chown -R "$MAIL_OWNER:mail" "/home/$MAIL_OWNER/mail/${safeMd}/${safeLocal}" 2>/dev/null || true`,
+          `chmod 0750 "/home/$MAIL_OWNER/mail/${safeMd}/${safeLocal}" 2>/dev/null || true`,
+          `find "/home/$MAIL_OWNER/mail/${safeMd}/${safeLocal}" -maxdepth 2 -name 'dovecot*.index*' -delete 2>/dev/null || true`
         );
       }
     }
