@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Copy, Loader2, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Eye, Loader2, RefreshCw, ShieldCheck, X, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "@/i18n/context";
 import type { DatabaseItem, SiteItem } from "@/lib/adapters/types";
@@ -52,6 +52,14 @@ const I18N = {
     colFiles: "Arquivos (Orig × Dest)",
     colDbs: "Bancos (Tabelas)",
     colStatus: "Status",
+    colPreview: "Visual",
+    previewBtn: "Visualizar",
+    previewTitle: (d: string) => `Comparação Visual — ${d}`,
+    previewSub: "Compare a página atual no ar com o novo servidor MHost sem alterar o DNS.",
+    liveOrigin: "Servidor Atual (DNS Público)",
+    newDest: "Novo Servidor (MHost Local)",
+    openNewTab: "Abrir Destino em nova aba",
+    close: "Fechar",
     hostsHint: "Cole temporariamente no seu /etc/hosts (Mac/Linux/Windows) para navegar nos sites rodando neste servidor antes de virar o DNS:",
   },
   en: {
@@ -68,6 +76,14 @@ const I18N = {
     colFiles: "Files (Src × Dest)",
     colDbs: "Databases (Tables)",
     colStatus: "Status",
+    colPreview: "Visual",
+    previewBtn: "Preview",
+    previewTitle: (d: string) => `Visual Comparison — ${d}`,
+    previewSub: "Compare the live site with the new MHost server without changing DNS.",
+    liveOrigin: "Current Server (Public DNS)",
+    newDest: "New Server (Local MHost)",
+    openNewTab: "Open Destination in new tab",
+    close: "Close",
     hostsHint: "Temporarily paste into your local /etc/hosts to test websites on this server before switching DNS:",
   },
   es: {
@@ -84,6 +100,14 @@ const I18N = {
     colFiles: "Archivos (Orig × Dest)",
     colDbs: "Bases (Tablas)",
     colStatus: "Estado",
+    colPreview: "Visual",
+    previewBtn: "Ver",
+    previewTitle: (d: string) => `Comparación Visual — ${d}`,
+    previewSub: "Compara el sitio actual en línea con el nuevo servidor MHost sin cambiar el DNS.",
+    liveOrigin: "Servidor Actual (DNS Público)",
+    newDest: "Nuevo Servidor (MHost Local)",
+    openNewTab: "Abrir Destino en nueva pestaña",
+    close: "Cerrar",
     hostsHint: "Pega temporalmente en tu /etc/hosts local para probar los sitios en este servidor antes de cambiar el DNS:",
   },
 } as const;
@@ -100,6 +124,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
   const [result, setResult] = useState<AuditResponse | null>(null);
   const [onlyAlerts, setOnlyAlerts] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [previewDomain, setPreviewDomain] = useState<string | null>(null);
 
   async function runAudit() {
     setLoading(true);
@@ -217,6 +242,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                   <th className="px-3 py-2 font-semibold">{L.colFiles}</th>
                   <th className="px-3 py-2 font-semibold">{L.colDbs}</th>
                   <th className="px-3 py-2 font-semibold">{L.colStatus}</th>
+                  <th className="px-3 py-2 font-semibold text-right">{L.colPreview}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
@@ -254,6 +280,15 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                         </span>
                       )}
                     </td>
+                    <td className="px-3 py-2 text-right font-sans">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDomain(r.domain)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 text-[11px] font-semibold text-teal-700"
+                      >
+                        <Eye className="h-3 w-3" />{L.previewBtn}
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -269,6 +304,62 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
             </div>
           )}
         </>
+      )}
+
+      {previewDomain && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4" onClick={() => setPreviewDomain(null)}>
+          <div className="w-full max-w-6xl rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">{L.previewTitle(previewDomain)}</h4>
+                <p className="text-xs text-slate-500">{L.previewSub}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`/api/panel/migrator/preview?domain=${encodeURIComponent(previewDomain)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-700"
+                >
+                  {L.openNewTab} <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDomain(null)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />{L.close}
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-700">
+                  <span>{L.liveOrigin}</span>
+                  <span className="font-mono text-[11px] text-slate-500">https://{previewDomain}</span>
+                </div>
+                <iframe
+                  src={`https://${previewDomain}`}
+                  title={`Origin ${previewDomain}`}
+                  className="w-full h-[55vh] bg-white"
+                  sandbox="allow-scripts allow-same-origin"
+                />
+              </div>
+              <div className="rounded-xl border border-teal-300 overflow-hidden">
+                <div className="bg-teal-50 border-b border-teal-200 px-3 py-2 flex items-center justify-between text-xs font-semibold text-teal-800">
+                  <span>{L.newDest}</span>
+                  <span className="font-mono text-[11px] text-teal-700">127.0.0.1</span>
+                </div>
+                <iframe
+                  src={`/api/panel/migrator/preview?domain=${encodeURIComponent(previewDomain)}`}
+                  title={`Destination ${previewDomain}`}
+                  className="w-full h-[55vh] bg-white"
+                  sandbox="allow-scripts allow-same-origin"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
