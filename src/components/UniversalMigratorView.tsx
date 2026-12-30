@@ -40,6 +40,13 @@ export function UniversalMigratorView({ data, onDone }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [migMode, setMigMode] = useState<"preserve" | "single">("preserve");
   const [includePlans, setIncludePlans] = useState(true);
+  const [planStrategy, setPlanStrategy] = useState<"copy" | "target">("copy");
+  const defaultMHostPlan =
+    data.packages.find((p) => p.isDefault)?.name ||
+    data.packages.find((p) => p.name !== "system")?.name ||
+    data.packages[0]?.name ||
+    "default";
+  const [targetPlan, setTargetPlan] = useState(defaultMHostPlan);
   const [includeAccounts, setIncludeAccounts] = useState(true);
   const [includeFiles, setIncludeFiles] = useState(true);
   const [includeDbs, setIncludeDbs] = useState(true);
@@ -84,6 +91,8 @@ export function UniversalMigratorView({ data, onDone }: Props) {
         if (p.migMode === "preserve" || p.migMode === "single") setMigMode(p.migMode);
         if (typeof p.targetUser === "string" && p.targetUser) setTargetUser(p.targetUser);
         if (typeof p.includePlans === "boolean") setIncludePlans(p.includePlans);
+        if (p.planStrategy === "copy" || p.planStrategy === "target") setPlanStrategy(p.planStrategy);
+        if (typeof p.targetPlan === "string" && p.targetPlan) setTargetPlan(p.targetPlan);
         if (typeof p.includeAccounts === "boolean") setIncludeAccounts(p.includeAccounts);
         if (typeof p.includeFiles === "boolean") setIncludeFiles(p.includeFiles);
         if (typeof p.includeDbs === "boolean") setIncludeDbs(p.includeDbs);
@@ -112,6 +121,8 @@ export function UniversalMigratorView({ data, onDone }: Props) {
           migMode,
           targetUser,
           includePlans,
+          planStrategy,
+          targetPlan,
           includeAccounts,
           includeFiles,
           includeDbs,
@@ -231,7 +242,8 @@ export function UniversalMigratorView({ data, onDone }: Props) {
           sourceType: inventory.sourceType,
           mode: (inventory.accounts?.length || inventory.plans?.length) ? migMode : "single",
           targetUser,
-          includePlans: isSync ? false : includePlans,
+          includePlans: isSync ? false : (planStrategy === "copy" && includePlans),
+          targetPlan: isSync ? "" : (planStrategy === "target" ? targetPlan : ""),
           includeAccounts: isSync ? false : includeAccounts,
           includeFiles,
           includeDbs,
@@ -448,9 +460,6 @@ export function UniversalMigratorView({ data, onDone }: Props) {
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap gap-4 text-xs text-slate-600">
-                    {Boolean(inventory.plans?.length) && (
-                      <label className="flex items-center gap-1.5"><input type="checkbox" checked={includePlans} onChange={(e) => setIncludePlans(e.target.checked)} className="accent-teal-600" />Planos & cotas ({inventory.plans?.length})</label>
-                    )}
                     {Boolean(inventory.accounts?.length) && (
                       <label className="flex items-center gap-1.5"><input type="checkbox" checked={includeAccounts} onChange={(e) => setIncludeAccounts(e.target.checked)} className="accent-teal-600" />Revendas & clientes ({inventory.accounts?.length})</label>
                     )}
@@ -462,6 +471,43 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                         <input type="checkbox" checked={includeAntiSpam} onChange={(e) => setIncludeAntiSpam(e.target.checked)} className="accent-emerald-600" />
                         Regras Anti-Spam (Rspamd{inventory.spamAssassinFiles?.length ? ` + ${inventory.spamAssassinFiles.length} arquivos SpamAssassin .cf` : ` · ${inventory.rspamdRulesCount}`})
                       </label>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-slate-700">Planos:</span>
+                    <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+                      {Boolean(inventory.plans?.length) && (
+                        <button
+                          type="button"
+                          onClick={() => { setPlanStrategy("copy"); setIncludePlans(true); }}
+                          className={`rounded-lg px-2.5 py-1 font-medium ${planStrategy === "copy" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}
+                        >
+                          Copiar da origem ({inventory.plans?.length})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => { setPlanStrategy("target"); setIncludePlans(false); }}
+                        className={`rounded-lg px-2.5 py-1 font-medium ${planStrategy === "target" || !inventory.plans?.length ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}
+                      >
+                        Usar plano padrão do MHost
+                      </button>
+                    </div>
+                    {(planStrategy === "target" || !inventory.plans?.length) && (
+                      <select
+                        value={targetPlan}
+                        onChange={(e) => setTargetPlan(e.target.value)}
+                        className="rounded-xl border border-teal-300 bg-white px-3 py-1.5 font-semibold text-slate-800"
+                      >
+                        {data.packages.filter((p) => p.name !== "system").map((p) => (
+                          <option key={p.name} value={p.name}>
+                            Plano: {p.name} ({p.diskQuotaMb === "unlimited" ? "∞" : `${p.diskQuotaMb} MB`})
+                          </option>
+                        ))}
+                      </select>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -485,7 +531,7 @@ export function UniversalMigratorView({ data, onDone }: Props) {
             );
           })()}
 
-          {migMode === "preserve" && (inventory.plans?.length ?? 0) > 0 && (
+          {migMode === "preserve" && planStrategy === "copy" && (inventory.plans?.length ?? 0) > 0 && (
             <div className="space-y-1.5">
               <div className="text-[11px] font-semibold text-slate-500 uppercase">Planos detectados que serão recriados</div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">

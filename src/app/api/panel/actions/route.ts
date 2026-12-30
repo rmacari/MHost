@@ -192,6 +192,32 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: false, error: "Sem permissão para backup desta conta." }, { status: 403 });
       }
       cmd += `v-backup-user ${u} no`;
+    } else if (body.action === "change-plan") {
+      const u = safeToken(p.username, "Usuário");
+      const pkg = safeToken(p.packageName, "Plano");
+      if (ctx.effectiveRole === "client" || !(await canAccessOwner(ctx, u))) {
+        return NextResponse.json({ ok: false, error: "Sem permissão para alterar o plano desta conta." }, { status: 403 });
+      }
+      if (u === "root" || (ctx.effectiveRole === "reseller" && (u === "mhostadmin" || u === "admin" || u === ctx.effective))) {
+        return NextResponse.json({ ok: false, error: "Esta conta administrativa não pode ter o plano alterado por revenda." }, { status: 403 });
+      }
+      if (ctx.effectiveRole === "reseller") {
+        const pkgOwner = await getPackageOwner(pkg);
+        if (pkgOwner && pkgOwner !== "admin" && pkgOwner !== ctx.effective) {
+          return NextResponse.json({ ok: false, error: "Sem permissão para aplicar este plano." }, { status: 403 });
+        }
+      }
+      const res = await runOnHost(
+        `test -f '/usr/local/hestia/data/packages/${pkg}.pkg' && ${cmd}v-change-user-package '${u}' '${pkg}'`,
+        20000,
+      );
+      await recordAudit({ ctx, action: "change-plan", target: u, detail: `Plano alterado para ${pkg}`, ok: res.exitCode === 0 });
+      return NextResponse.json({
+        ok: res.exitCode === 0,
+        message: res.exitCode === 0
+          ? `Plano de ${u} atualizado para ${pkg} com sucesso.`
+          : res.stderr.trim() || res.stdout.trim() || `Erro ao aplicar plano ${pkg}.`,
+      });
     } else if (body.action === "delete-client") {
       const u = safeToken(p.username, "Usuário");
       if (ctx.effectiveRole === "client" || !(await canAccessOwner(ctx, u))) {

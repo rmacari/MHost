@@ -1,10 +1,11 @@
 "use client";
 
-import { Globe, HardDrive, LogIn, PauseCircle, PlayCircle, Plus, Trash2, UserCheck, Users } from "lucide-react";
+import { ArrowUpDown, Globe, HardDrive, LogIn, PauseCircle, PlayCircle, Plus, Trash2, UserCheck, Users } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
 import type { HostingOverview } from "@/lib/panel/types";
+import { ChangePlanModal } from "./ChangePlanModal";
 import { QuickPlanModal } from "./QuickModals";
 
 interface Props {
@@ -29,6 +30,7 @@ export function ClientsView({ data, effectiveRole, effectiveUser = "", onAction,
   const [packageName, setPackageName] = useState(defaultPkgName);
   const effectivePkg = packageName && data.packages.some((p) => p.name === packageName) ? packageName : defaultPkgName;
   const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [changePlanClient, setChangePlanClient] = useState<{ username: string; currentPlan: string; domainCount: number } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ username: string; role: string; webDomains: number; databases: number } | null>(null);
   const [confirmText, setConfirmText] = useState("");
 
@@ -234,6 +236,22 @@ export function ClientsView({ data, effectiveRole, effectiveUser = "", onAction,
                       type="button"
                       disabled={busy}
                       onClick={() =>
+                        setChangePlanClient({
+                          username: client.username,
+                          currentPlan: client.packageName || "default",
+                          domainCount: client.webDomains,
+                        })
+                      }
+                      className="col-span-2 inline-flex items-center justify-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                    >
+                      <ArrowUpDown className="h-3 w-3" />Up / Downgrade de Plano
+                    </button>
+                  )}
+                  {canMutate && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
                         onAction(
                           client.suspended ? "unsuspend-client" : "suspend-client",
                           { username: client.username }
@@ -321,6 +339,20 @@ export function ClientsView({ data, effectiveRole, effectiveUser = "", onAction,
             </div>
           </div>
         </div>
+      )}
+      {changePlanClient && (
+        <ChangePlanModal
+          open
+          username={changePlanClient.username}
+          domainCount={changePlanClient.domainCount}
+          currentPlan={changePlanClient.currentPlan}
+          packages={data.packages}
+          busy={busy}
+          onClose={() => setChangePlanClient(null)}
+          onApply={async (pkg) => {
+            await onAction("change-plan", { username: changePlanClient.username, packageName: pkg });
+          }}
+        />
       )}
       {planModalOpen && (
         <QuickPlanModal

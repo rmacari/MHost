@@ -72,6 +72,7 @@ export async function POST(req: Request) {
     mode?: "preserve" | "single";
     targetUser: string;
     includePlans?: boolean;
+    targetPlan?: string;
     includeAccounts?: boolean;
     includeFiles?: boolean;
     includeDbs?: boolean;
@@ -117,7 +118,8 @@ export async function POST(req: Request) {
       'update_status "running" 8 "Preparando planos, revendas e clientes..."',
     ];
 
-    if (preserve && body.includePlans !== false && (body.plans ?? []).length > 0) {
+    const overridePlan = body.targetPlan?.trim() ? safeToken(body.targetPlan.trim(), "Plano padrão") : "";
+    if (preserve && !overridePlan && body.includePlans !== false && (body.plans ?? []).length > 0) {
       for (const pl of body.plans ?? []) {
         const pName = safeToken(pl.safeName || pl.name, "Plano");
         if (pName === "default" || pName === "system") continue;
@@ -140,7 +142,7 @@ export async function POST(req: Request) {
       for (const acc of sorted) {
         const u = safeToken(acc.username, "Conta");
         if (u === "mhostadmin" || u === "admin" || u === "root") continue;
-        const plan = safeToken(acc.planName || "default", "Plano");
+        const plan = overridePlan || safeToken(acc.planName || "default", "Plano");
         const firstAccDom = (body.domains ?? []).find((d) => d.accountUser === u)?.domain;
         const email = safeEmail(acc.email, u, firstAccDom);
         const pwd = crypto.randomBytes(12).toString("base64url").slice(0, 14);
@@ -198,7 +200,7 @@ export async function POST(req: Request) {
       const php = safePhp.replace(".", "_");
       if (!ensuredUsers.has(targetUser)) {
         ensuredUsers.add(targetUser);
-        const autoPlan = safeToken(s.planName || "default", "Plano");
+        const autoPlan = overridePlan || safeToken(s.planName || "default", "Plano");
         if (!accountPasswords.has(targetUser) && targetUser !== "mhostadmin") {
           const pwd = crypto.randomBytes(12).toString("base64url").slice(0, 14);
           const autoEmail = safeEmail(undefined, targetUser, dom);

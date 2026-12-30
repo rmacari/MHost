@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowRight, Globe, Lock, LogIn, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowUpDown, Globe, Lock, LogIn, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
+import { ChangePlanModal } from "./ChangePlanModal";
 import { QuickClientModal, QuickPlanModal } from "./QuickModals";
 
 interface Props {
@@ -44,6 +45,7 @@ export function DomainsView({
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [deleteSite, setDeleteSite] = useState<DomainItem | null>(null);
+  const [planTarget, setPlanTarget] = useState<{ username: string; domain: string; currentPlan: string; domainCount: number } | null>(null);
   const [confirmDomain, setConfirmDomain] = useState("");
   const [verifyInfo, setVerifyInfo] = useState<{ domain: string; verifyHost: string; verifyValue: string; serverIp: string } | null>(null);
   const panelHost = (data.system.hostname || "").trim().toLowerCase();
@@ -237,7 +239,13 @@ export function DomainsView({
                 <span className="h-10 w-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0"><Globe className="h-5 w-5" /></span>
                 <div className="min-w-0">
                   <h3 className="font-semibold text-slate-900 truncate">{site.domain}</h3>
-                  <p className="text-xs text-slate-500">Cliente: {site.owner}</p>
+                  <p className="text-xs text-slate-500 truncate">
+                    Cliente: {site.owner}
+                    {(() => {
+                      const c = data.clients.find((cl) => cl.username === site.owner);
+                      return c?.packageName ? ` · Plano: ${c.packageName}` : "";
+                    })()}
+                  </p>
                 </div>
               </div>
               {site.ssl ? (
@@ -255,7 +263,26 @@ export function DomainsView({
               <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${site.suspended ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
                 {site.suspended ? t("common.suspended") : t("common.active")}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!isClient && !(effectiveRole === "reseller" && site.owner === data.hostingUser) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const c = data.clients.find((cl) => cl.username === site.owner);
+                      setPlanTarget({
+                        username: site.owner,
+                        domain: site.domain,
+                        currentPlan: c?.packageName || "default",
+                        domainCount: c?.webDomains ?? 1,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    <ArrowUpDown className="h-3 w-3" />Plano
+                  </button>
+                )}
                 {onImpersonate && !isClient && site.owner !== data.hostingUser && (
                   <button
                     type="button"
@@ -289,6 +316,22 @@ export function DomainsView({
           </div>
         ))}
       </div>
+
+      {planTarget && (
+        <ChangePlanModal
+          open
+          username={planTarget.username}
+          domainLabel={planTarget.domain}
+          domainCount={planTarget.domainCount}
+          currentPlan={planTarget.currentPlan}
+          packages={data.packages}
+          busy={busy}
+          onClose={() => setPlanTarget(null)}
+          onApply={async (pkg) => {
+            await onAction("change-plan", { username: planTarget.username, packageName: pkg });
+          }}
+        />
+      )}
 
       {deleteSite && (
         <div
