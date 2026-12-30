@@ -353,7 +353,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
               }`}
             >
               {fixingPerms ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wrench className="h-3.5 w-3.5" />}
-              {fixingPerms ? L.fixingPerms : count403 > 0 ? L.fixPermsBtn(count403) : "Reparar permissões / index"}
+              {fixingPerms ? L.fixingPerms : count403 > 0 ? L.fixPermsBtn(count403) : "Reparar permissões / DB / index"}
             </button>
           )}
           <button

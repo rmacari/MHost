@@ -37,6 +37,25 @@ export async function POST(req: Request) {
         `  if [ -f "$D/index.php" ] && [ -f "$D/index.html" ] && grep -qiE "working on it|MHOST-DEFAULT-SKELETON" "$D/index.html" 2>/dev/null; then rm -f "$D/index.html"; fi; ` +
         `  if [ -f "$D/artisan" ] && [ -f "$D/public/index.php" ]; then v-change-web-domain-docroot "$O" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true; [ -f "$D/public/.htaccess" ] && [ -f "$D/.htaccess" ] && rm -f "$D/.htaccess"; chmod -R 0775 "$D/storage" "$D/bootstrap/cache" 2>/dev/null || true; fi; ` +
         `  if [ -f "$D/wp-config.php" ]; then for WPD in "$D/wp-content/uploads" "$D/wp-content/cache" "$D/wp-content/upgrade"; do [ -d "$WPD" ] && chmod -R 0775 "$WPD" 2>/dev/null || true; done; fi; ` +
+        `  node -e 'const fs=require("fs"),cp=require("child_process"),dir=process.argv[1];` +
+        `const bad=new Set(["root","admin","mariadb.sys","mysql.sys","mysql.session","debian-sys-maint",""]);` +
+        `const esc=(s)=>s.replace(/\\\\/g,"\\\\\\\\").replace(/\x27/g,"\x27\x27");` +
+        `const pairs=[];` +
+        `for(const f of ["wp-config.php","config.php"]){const p=dir+"/"+f;if(!fs.existsSync(p))continue;const t=fs.readFileSync(p,"utf8");` +
+        `const mDb=t.match(/define\\s*\\(\\s*["\x27]DB_NAME["\x27]\\s*,\\s*["\x27]([^"\x27]+)["\x27]/);` +
+        `const mU=t.match(/define\\s*\\(\\s*["\x27]DB_USER["\x27]\\s*,\\s*["\x27]([^"\x27]+)["\x27]/);` +
+        `const mP=t.match(/define\\s*\\(\\s*["\x27]DB_PASSWORD["\x27]\\s*,\\s*["\x27]([^"\x27]*)["\x27]/);` +
+        `if(mDb&&mU&&mP)pairs.push([mDb[1],mU[1],mP[1]]);}` +
+        `if(fs.existsSync(dir+"/.env")){const t=fs.readFileSync(dir+"/.env","utf8");` +
+        `const get=(k)=>{const m=t.match(new RegExp("^"+k+"\\\\s*=\\\\s*(.*)$","m"));return m?m[1].trim().replace(/^["\x27]|["\x27]$/g,""):"";};` +
+        `const db=get("DB_DATABASE"),u=get("DB_USERNAME"),pw=get("DB_PASSWORD");if(db&&u)pairs.push([db,u,pw]);}` +
+        `for(const [db,u,pw] of pairs){` +
+        `if(bad.has(u)||!/^[a-zA-Z0-9._-]+$/.test(u)||!/^[a-zA-Z0-9_$-]+$/.test(db))continue;` +
+        `const chk=cp.spawnSync("mariadb",["-N","-B","-e","SHOW DATABASES LIKE \x27"+esc(db)+"\x27"],{encoding:"utf8"});` +
+        `if(!(chk.stdout||"").trim())continue;` +
+        `const sql=["localhost","127.0.0.1","%"].map((h)=>"CREATE USER IF NOT EXISTS \x27"+esc(u)+"\x27@\x27"+h+"\x27 IDENTIFIED BY \x27"+esc(pw)+"\x27; ALTER USER \x27"+esc(u)+"\x27@\x27"+h+"\x27 IDENTIFIED BY \x27"+esc(pw)+"\x27; GRANT ALL PRIVILEGES ON \`"+db+"\`.* TO \x27"+esc(u)+"\x27@\x27"+h+"\x27;").join("\\n")+"\\nFLUSH PRIVILEGES;\\n";` +
+        `cp.spawnSync("mariadb",["--force"],{input:sql,encoding:"utf8"});}` +
+        `' "$D" 2>/dev/null || true; ` +
         `  FIXED=$((FIXED + 1)); ` +
         `fi`,
     ),

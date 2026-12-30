@@ -96,7 +96,7 @@ export async function POST(req: Request) {
         `BODY_TMP="$(mktemp)"; CODE="$(curl -k -sSL --max-time 6 --max-redirs 3 --resolve "${domain}:443:$TARGET_IP" --resolve "${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" -o "$BODY_TMP" -w '%{http_code}' 'https://${domain}/' 2>/dev/null || true)"; ` +
         `[ -z "$CODE" ] && CODE="000"; ` +
         `if [ "$CODE" = "000" ]; then CODE="$(curl -sSL --max-time 6 --max-redirs 3 --resolve "${domain}:80:$TARGET_IP" --resolve "${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" -o "$BODY_TMP" -w '%{http_code}' 'http://${domain}/' 2>/dev/null || true)"; [ -z "$CODE" ] && CODE="000"; fi; ` +
-        `DBERR="0"; grep -qiE "Error establishing a database connection|SQLSTATE\\[|Access denied for user|Fatal error:" "$BODY_TMP" 2>/dev/null && DBERR="1"; rm -f "$BODY_TMP"; ` +
+        `DBERR="0"; grep -qiE "Error establishing a database connection|Erro ao estabelecer uma conex|SQLSTATE\\[|Access denied for user|Fatal error:" "$BODY_TMP" 2>/dev/null && DBERR="1"; rm -f "$BODY_TMP"; ` +
         `echo "${domain}|$O|$CODE|$DBERR|$SSL|$MB|$FCNT|$MCNT|$MMB|$MMSG"`,
     ),
   ].join("\n");

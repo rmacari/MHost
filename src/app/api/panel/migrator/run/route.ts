@@ -386,7 +386,16 @@ export async function POST(req: Request) {
           `echo ">>> Importando banco ${dbName} (nome, usuário e senha preservados) -> dono ${targetUser}"`,
           `"$DB_CLI" -e "CREATE DATABASE IF NOT EXISTS \\\`${dbName}\\\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" 2>/dev/null || true`,
           `ORIG_DBUSER="${dbName}"`,
-          `DB_GRANTS_SQL="$(ssh ${sshOpt} '${sshUser}@${host}' "mysql -N -B -e \\"SELECT DISTINCT User, Host FROM mysql.db WHERE (Db='${dbName}' OR REPLACE(Db,'\\\\\\\\_','_')='${dbName}') AND User NOT IN ('root','admin','mariadb.sys','mysql.sys','mysql.session','debian-sys-maint','pma','roundcube','phpmyadmin','apsc','horde','')\\" 2>/dev/null | while IFS=\$'\\t' read -r U H; do echo \\"\\$U\\" | grep -Eq '^[a-zA-Z0-9._-]+\$' || continue; echo \\"\\$H\\" | grep -Eq '^[a-zA-Z0-9.%_:-]+\$' || continue; mysql -N -B -e \\"SHOW CREATE USER '\\$U'@'\\$H'\\" 2>/dev/null | sed -E 's/^CREATE USER /CREATE USER IF NOT EXISTS /; s/ PASSWORD EXPIRE DEFAULT//g; s/ FAILED_LOGIN_ATTEMPTS [0-9]+//g; s/ PASSWORD_LOCK_TIME [0-9]+//g; s/$/;/' ; mysql -N -B -e \\"SHOW GRANTS FOR '\\$U'@'\\$H'\\" 2>/dev/null | sed 's/$/;/' ; done" 2>/dev/null || true)"`,
+          `DB_GRANTS_SQL="$(ssh ${sshOpt} '${sshUser}@${host}' bash -s -- '${dbName}' <<'MHOST_DBGRANTS_EOF' 2>/dev/null || true\n` +
+            `DBN="$1"\n` +
+            `mysql -N -B -e "SELECT DISTINCT User, Host FROM mysql.db WHERE (Db='$DBN' OR REPLACE(Db, CHAR(92), '')='$DBN') AND User NOT IN ('root','admin','mariadb.sys','mysql.sys','mysql.session','debian-sys-maint','pma','roundcube','phpmyadmin','apsc','horde','')" 2>/dev/null | while read -r U H; do\n` +
+            `  echo "$U" | grep -Eq '^[a-zA-Z0-9._-]+$' || continue\n` +
+            `  echo "$H" | grep -Eq '^[a-zA-Z0-9.%_:-]+$' || continue\n` +
+            `  mysql -N -B -e "SHOW CREATE USER '$U'@'$H'" 2>/dev/null | sed -E 's/^CREATE USER /CREATE USER IF NOT EXISTS /; s/ PASSWORD EXPIRE DEFAULT//g; s/ FAILED_LOGIN_ATTEMPTS [0-9]+//g; s/ PASSWORD_LOCK_TIME [0-9]+//g; s/$/;/'\n` +
+            `  mysql -N -B -e "SHOW GRANTS FOR '$U'@'$H'" 2>/dev/null | sed 's/$/;/'\n` +
+            `done\n` +
+            `MHOST_DBGRANTS_EOF\n` +
+            `)"`,
           `if [ -n "$DB_GRANTS_SQL" ]; then printf '%s\\nFLUSH PRIVILEGES;\\n' "$DB_GRANTS_SQL" | "$DB_CLI" --force 2>/dev/null || true; FIRST_U="$(printf '%s\\n' "$DB_GRANTS_SQL" | grep -m1 -oE "CREATE USER IF NOT EXISTS '[^']+'" | sed -E "s/.*'([^']+)'/\\1/" || true)"; [ -n "$FIRST_U" ] && ORIG_DBUSER="$FIRST_U"; fi`,
           `ssh ${sshOpt} '${sshUser}@${host}' "mysqldump --single-transaction --routines --triggers '${dbName}'" | ` +
             `sed -E 's/\\/\\*!50017 DEFINER=[^*]+\\*\\///g; s/DEFINER=\`[^\`]+\`@\`[^\`]+\`//g' | ` +
