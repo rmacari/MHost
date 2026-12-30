@@ -358,7 +358,8 @@ export async function POST(req: Request) {
     } else if (body.action === "enable-ssl") {
       const owner = safeToken(p.owner, "Cliente");
       if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });
-      cmd += `v-add-letsencrypt-domain ${owner} ${safeToken(p.domain, "Domínio")}`;
+      const dom = safeToken(p.domain, "Domínio");
+      cmd += `(getent ahostsv4 'www.${dom}' >/dev/null 2>&1 || v-delete-web-domain-alias '${owner}' '${dom}' 'www.${dom}' >/dev/null 2>&1 || true) && v-add-letsencrypt-domain '${owner}' '${dom}'`;
     } else if (body.action === "change-php") {
       const owner = safeToken(p.owner, "Cliente");
       if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });

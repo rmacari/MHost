@@ -166,6 +166,7 @@ export async function POST(req: Request) {
     `}`,
     `TPLEOF`,
     `v-add-web-domain mhostadmin "$NEW_HOST" >/dev/null 2>&1 || true`,
+    `v-delete-web-domain-alias mhostadmin "$NEW_HOST" "www.$NEW_HOST" >/dev/null 2>&1 || true`,
     `v-change-web-domain-proxy-tpl mhostadmin "$NEW_HOST" default >/dev/null 2>&1 || true`,
     `v-add-letsencrypt-domain mhostadmin "$NEW_HOST"`,
     `v-change-web-domain-proxy-tpl mhostadmin "$NEW_HOST" mhost-proxy`,
