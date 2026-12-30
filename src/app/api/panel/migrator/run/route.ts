@@ -70,8 +70,10 @@ export async function POST(req: Request) {
     port?: number;
     sshUser?: string;
     sourceType?: SourceKind;
-    mode?: "preserve" | "single";
+    mode?: "reseller-per-site" | "preserve" | "single";
     targetUser: string;
+    resellerUser?: string;
+    resellerPlan?: string;
     includePlans?: boolean;
     targetPlan?: string;
     includeAccounts?: boolean;
@@ -91,7 +93,14 @@ export async function POST(req: Request) {
     const sshUser = safeToken(body.sshUser || "root", "Usuário SSH");
     const sshPort = Number(body.port || 22);
     const defaultTargetUser = safeToken(body.targetUser, "Cliente destino");
-    const preserve = body.mode !== "single";
+    const isResellerPerSite = body.mode === "reseller-per-site";
+    const preserve = body.mode === "preserve";
+    const resellerUser = isResellerPerSite
+      ? safeToken((body.resellerUser || defaultTargetUser).trim(), "Revenda")
+      : "";
+    const resellerPlan = isResellerPerSite && body.resellerPlan?.trim()
+      ? safeToken(body.resellerPlan.trim(), "Plano da Revenda")
+      : "default";
     const { privateKeyPath: defaultKeyPath } = await ensureMigrationPublicKey();
     const customKeyPath = path.join(process.cwd(), "data", "mhost_custom_key");
     if (!fs.existsSync(customKeyPath)) {
@@ -138,10 +147,45 @@ export async function POST(req: Request) {
     }
 
     const accountPasswords = new Map<string, string>();
+    // Map each domain to an isolated client account when running in commercial Reseller + 1 Client per Site mode
+    const clientByDomain = new Map<string, string>();
+    if (isResellerPerSite) {
+      const used = new Set<string>(["root", "admin", "mhostadmin", resellerUser.toLowerCase()]);
+      const stripTld = (d: string) =>
+        d.toLowerCase().replace(/\.(com|net|org|tur|adv|ind|gov|edu)\.br$/, "").replace(/\.(com|net|org|io|br|host|app|dev)$/, "");
+      for (const s of body.domains ?? []) {
+        let base = stripTld(s.domain).replace(/[^a-z0-9]/g, "");
+        if (!base || /^\d/.test(base)) base = `c${base || "site"}`;
+        base = base.slice(0, 20);
+        let candidate = base;
+        let idx = 2;
+        while (used.has(candidate)) {
+          candidate = `${base.slice(0, 18)}${idx++}`;
+        }
+        used.add(candidate);
+        clientByDomain.set(s.domain, candidate);
+      }
+
+      if (resellerUser !== "mhostadmin" && resellerUser !== "admin" && resellerUser !== "root") {
+        const resPwd = crypto.randomBytes(12).toString("base64url").slice(0, 14);
+        const firstDom = (body.domains ?? [])[0]?.domain;
+        const resEmail = safeEmail(undefined, resellerUser, firstDom);
+        accountPasswords.set(resellerUser, resPwd);
+        await registerPanelAccount({ username: resellerUser, password: resPwd, role: "reseller", resellerOwner: null });
+        lines.push(
+          `echo ">>> Criando/verificando Revenda: ${resellerUser} (Plano: ${resellerPlan})"`,
+          `RES_PLAN='${resellerPlan}'; v-list-user-packages plain | awk '{print $1}' | grep -qx "$RES_PLAN" || RES_PLAN="default"`,
+          `v-list-user '${resellerUser}' >/dev/null 2>&1 || v-add-user '${resellerUser}' '${resPwd}' '${resEmail}' "$RES_PLAN"`,
+          `v-change-user-package '${resellerUser}' "$RES_PLAN" 2>/dev/null || true`,
+        );
+      }
+    }
+
     const domCountByUser = new Map<string, number>();
     for (const s of body.domains ?? []) {
-      const owner =
-        preserve && s.accountUser && s.accountUser !== "admin" && s.accountUser !== "root"
+      const owner = isResellerPerSite
+        ? (clientByDomain.get(s.domain) || defaultTargetUser)
+        : preserve && s.accountUser && s.accountUser !== "admin" && s.accountUser !== "root"
           ? safeToken(s.accountUser, "Cliente")
           : defaultTargetUser;
       domCountByUser.set(owner, (domCountByUser.get(owner) ?? 0) + 1);
@@ -178,6 +222,7 @@ export async function POST(req: Request) {
     }
 
     const ownerForDomain = (dom: string): string => {
+      if (isResellerPerSite) return clientByDomain.get(dom) || defaultTargetUser;
       if (!preserve) return defaultTargetUser;
       const found = (body.domains ?? []).find((s) => s.domain === dom);
       if (found?.accountUser && found.accountUser !== "admin" && found.accountUser !== "root") {
@@ -222,18 +267,20 @@ export async function POST(req: Request) {
         if (!accountPasswords.has(targetUser) && targetUser !== "mhostadmin") {
           const pwd = crypto.randomBytes(12).toString("base64url").slice(0, 14);
           const autoEmail = safeEmail(undefined, targetUser, dom);
-          const autoRole: "reseller" | "client" = (domCountByUser.get(targetUser) ?? 0) > 1 ? "reseller" : "client";
-          await registerPanelAccount({ username: targetUser, password: pwd, role: autoRole, resellerOwner: null });
+          const autoRole: "reseller" | "client" = !isResellerPerSite && (domCountByUser.get(targetUser) ?? 0) > 1 ? "reseller" : "client";
+          const autoReseller = isResellerPerSite ? resellerUser : null;
+          await registerPanelAccount({ username: targetUser, password: pwd, role: autoRole, resellerOwner: autoReseller });
           lines.push(
-            `echo ">>> Criando/verificando ${autoRole === "reseller" ? "Revenda" : "Cliente"}: ${targetUser} (${autoEmail})"`,
+            `echo ">>> Criando/verificando ${autoRole === "reseller" ? "Revenda" : "Cliente"}: ${targetUser}${autoReseller ? ` (Revenda: ${autoReseller})` : ""} · Plano: ${autoPlan}"`,
             `EFF_PLAN='${autoPlan}'; v-list-user-packages plain | awk '{print $1}' | grep -qx "$EFF_PLAN" || EFF_PLAN="default"`,
             `v-list-user '${targetUser}' >/dev/null 2>&1 || v-add-user '${targetUser}' '${pwd}' '${autoEmail}' "$EFF_PLAN"`,
+            `v-change-user-package '${targetUser}' "$EFF_PLAN" 2>/dev/null || true`,
           );
         }
       }
       lines.push(
         `echo '>>> Criando/verificando domínio ${dom} em ${targetUser} (PHP ${safePhp})'`,
-        `v-add-web-domain '${targetUser}' '${dom}' >/dev/null 2>&1 || true`,
+        `v-list-web-domain '${targetUser}' '${dom}' >/dev/null 2>&1 || v-add-web-domain '${targetUser}' '${dom}'`,
         ...(isSubdomain(dom) ? [`v-delete-web-domain-alias '${targetUser}' '${dom}' 'www.${dom}' >/dev/null 2>&1 || true`] : []),
         `if [ -f "/usr/local/hestia/data/templates/web/php-fpm/PHP-${php}.tpl" ]; then v-change-web-domain-backend-tpl '${targetUser}' '${dom}' 'PHP-${php}' >/dev/null 2>&1 || true; else echo ">>> Aviso: template PHP-${php} indisponível; mantendo PHP padrão em ${dom}"; fi`
       );

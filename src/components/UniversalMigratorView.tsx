@@ -38,12 +38,20 @@ export function UniversalMigratorView({ data, onDone }: Props) {
 
   const [inventory, setInventory] = useState<PanelInventory | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
-  const [migMode, setMigMode] = useState<"preserve" | "single">("preserve");
-  const [includePlans, setIncludePlans] = useState(true);
-  const [planStrategy, setPlanStrategy] = useState<"copy" | "target">("copy");
+  const [migMode, setMigMode] = useState<"reseller-per-site" | "preserve" | "single">("reseller-per-site");
+  const [resellerUser, setResellerUser] = useState("");
+  const defaultResellerPlan =
+    data.packages.find((p) => p.planType === "reseller")?.name ||
+    data.packages.find((p) => p.name === "default")?.name ||
+    data.packages[0]?.name ||
+    "default";
+  const [resellerPlan, setResellerPlan] = useState(defaultResellerPlan);
+  const [includePlans, setIncludePlans] = useState(false);
+  const [planStrategy, setPlanStrategy] = useState<"copy" | "target">("target");
   const defaultMHostPlan =
+    data.packages.find((p) => p.isDefault && p.planType !== "reseller")?.name ||
     data.packages.find((p) => p.isDefault)?.name ||
-    data.packages.find((p) => p.name !== "system")?.name ||
+    data.packages.find((p) => p.name !== "system" && p.planType !== "reseller")?.name ||
     data.packages[0]?.name ||
     "default";
   const [targetPlan, setTargetPlan] = useState(defaultMHostPlan);
@@ -88,7 +96,9 @@ export function UniversalMigratorView({ data, onDone }: Props) {
         if (typeof p.sshUser === "string" && p.sshUser) setSshUser(p.sshUser);
         if (typeof p.port === "string" && p.port) setPort(p.port);
         if (p.authMode === "key" || p.authMode === "password") setAuthMode(p.authMode);
-        if (p.migMode === "preserve" || p.migMode === "single") setMigMode(p.migMode);
+        if (p.migMode === "reseller-per-site" || p.migMode === "preserve" || p.migMode === "single") setMigMode(p.migMode);
+        if (typeof p.resellerUser === "string" && p.resellerUser) setResellerUser(p.resellerUser);
+        if (typeof p.resellerPlan === "string" && p.resellerPlan) setResellerPlan(p.resellerPlan);
         if (typeof p.targetUser === "string" && p.targetUser) setTargetUser(p.targetUser);
         if (typeof p.includePlans === "boolean") setIncludePlans(p.includePlans);
         if (p.planStrategy === "copy" || p.planStrategy === "target") setPlanStrategy(p.planStrategy);
@@ -119,6 +129,8 @@ export function UniversalMigratorView({ data, onDone }: Props) {
           port,
           authMode,
           migMode,
+          resellerUser,
+          resellerPlan,
           targetUser,
           includePlans,
           planStrategy,
@@ -240,10 +252,12 @@ export function UniversalMigratorView({ data, onDone }: Props) {
           port: Number(port),
           sshUser: sshUser.trim(),
           sourceType: inventory.sourceType,
-          mode: (inventory.accounts?.length || inventory.plans?.length) ? migMode : "single",
+          mode: migMode,
           targetUser,
-          includePlans: isSync ? false : (planStrategy === "copy" && includePlans),
-          targetPlan: isSync ? "" : (planStrategy === "target" ? targetPlan : ""),
+          resellerUser: migMode === "reseller-per-site" ? (resellerUser.trim() || inventory.accounts?.[0]?.username || "revenda") : undefined,
+          resellerPlan: migMode === "reseller-per-site" ? resellerPlan : undefined,
+          includePlans: isSync || migMode === "reseller-per-site" ? false : (planStrategy === "copy" && includePlans),
+          targetPlan: isSync ? "" : (migMode === "reseller-per-site" || planStrategy === "target" ? targetPlan : ""),
           includeAccounts: isSync ? false : includeAccounts,
           includeFiles,
           includeDbs,
@@ -475,57 +489,93 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-700">Planos:</span>
-                    <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
-                      {Boolean(inventory.plans?.length) && (
-                        <button
-                          type="button"
-                          onClick={() => { setPlanStrategy("copy"); setIncludePlans(true); }}
-                          className={`rounded-lg px-2.5 py-1 font-medium ${planStrategy === "copy" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}
-                        >
-                          Copiar da origem ({inventory.plans?.length})
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => { setPlanStrategy("target"); setIncludePlans(false); }}
-                        className={`rounded-lg px-2.5 py-1 font-medium ${planStrategy === "target" || !inventory.plans?.length ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}
-                      >
-                        Usar plano padrão do MHost
+                <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 gap-0.5">
+                      <button type="button" onClick={() => setMigMode("reseller-per-site")} className={`rounded-lg px-2.5 py-1 font-semibold ${migMode === "reseller-per-site" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}>
+                        Revenda + 1 Cliente por Site
+                      </button>
+                      <button type="button" onClick={() => setMigMode("preserve")} className={`rounded-lg px-2.5 py-1 font-medium ${migMode === "preserve" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}>
+                        Preservar estrutura da origem
+                      </button>
+                      <button type="button" onClick={() => setMigMode("single")} className={`rounded-lg px-2.5 py-1 font-medium ${migMode === "single" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}>
+                        Conta única
                       </button>
                     </div>
-                    {(planStrategy === "target" || !inventory.plans?.length) && (
-                      <select
-                        value={targetPlan}
-                        onChange={(e) => setTargetPlan(e.target.value)}
-                        className="rounded-xl border border-teal-300 bg-white px-3 py-1.5 font-semibold text-slate-800"
-                      >
-                        {data.packages.filter((p) => p.name !== "system").map((p) => (
-                          <option key={p.name} value={p.name}>
-                            Plano: {p.name} ({p.diskQuotaMb === "unlimited" ? "∞" : `${p.diskQuotaMb} MB`})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    {(inventory.plans?.length || inventory.accounts?.length) ? (
-                      <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
-                        <button type="button" onClick={() => setMigMode("preserve")} className={`rounded-lg px-2.5 py-1 font-medium ${migMode === "preserve" ? "bg-teal-600 text-white" : "text-slate-600"}`}>Preservar estrutura</button>
-                        <button type="button" onClick={() => setMigMode("single")} className={`rounded-lg px-2.5 py-1 font-medium ${migMode === "single" ? "bg-teal-600 text-white" : "text-slate-600"}`}>Conta única (Admin/Cliente)</button>
-                      </div>
-                    ) : null}
-                    {migMode === "single" || (!inventory.plans?.length && !inventory.accounts?.length) ? (
-                      <select value={targetUser} onChange={(e) => setTargetUser(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 bg-white">
-                        {data.clients.map((c) => <option key={c.username} value={c.username}>Conta destino: {c.username}</option>)}
-                      </select>
-                    ) : null}
-                    <button type="button" disabled={loading || selected.length === 0} onClick={handleRunMigration} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 font-medium disabled:opacity-50">
+                    <button type="button" disabled={loading || selected.length === 0} onClick={handleRunMigration} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 font-semibold disabled:opacity-50">
                       <Play className="h-3.5 w-3.5" />Migrar {selected.length} site(s)
                     </button>
                   </div>
+
+                  {migMode === "reseller-per-site" ? (
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1 border-t border-slate-200/70">
+                      <label className="flex items-center gap-1.5 font-medium text-slate-600">
+                        Revenda dona:
+                        <input
+                          value={resellerUser || inventory.accounts?.[0]?.username || ""}
+                          onChange={(e) => setResellerUser(e.target.value)}
+                          placeholder="ex: rickmacari"
+                          className="w-36 rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 font-mono font-semibold text-slate-900"
+                        />
+                      </label>
+                      <label className="flex items-center gap-1.5 font-medium text-slate-600">
+                        Plano da Revenda:
+                        <select value={resellerPlan} onChange={(e) => setResellerPlan(e.target.value)} className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 font-semibold text-slate-800">
+                          {data.packages.filter((p) => p.name !== "system").map((p) => (
+                            <option key={p.name} value={p.name}>
+                              {p.name}{p.planType === "reseller" ? " (Revenda)" : ""} · {p.diskQuotaMb === "unlimited" ? "∞" : `${p.diskQuotaMb} MB`}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="flex items-center gap-1.5 font-medium text-slate-600">
+                        Plano de cada Cliente:
+                        <select value={targetPlan} onChange={(e) => setTargetPlan(e.target.value)} className="rounded-xl border border-teal-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800">
+                          {data.packages.filter((p) => p.name !== "system").map((p) => (
+                            <option key={p.name} value={p.name}>
+                              {p.name} ({p.webDomains === "unlimited" ? "∞" : p.webDomains} dom · {p.diskQuotaMb === "unlimited" ? "∞" : `${p.diskQuotaMb} MB`})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/70">
+                      <span className="font-semibold text-slate-700">Planos:</span>
+                      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+                        {Boolean(inventory.plans?.length) && (
+                          <button
+                            type="button"
+                            onClick={() => { setPlanStrategy("copy"); setIncludePlans(true); }}
+                            className={`rounded-lg px-2.5 py-1 font-medium ${planStrategy === "copy" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}
+                          >
+                            Copiar da origem ({inventory.plans?.length})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => { setPlanStrategy("target"); setIncludePlans(false); }}
+                          className={`rounded-lg px-2.5 py-1 font-medium ${planStrategy === "target" || !inventory.plans?.length ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}
+                        >
+                          Usar plano padrão do MHost
+                        </button>
+                      </div>
+                      {(planStrategy === "target" || !inventory.plans?.length) && (
+                        <select value={targetPlan} onChange={(e) => setTargetPlan(e.target.value)} className="rounded-xl border border-teal-300 bg-white px-3 py-1.5 font-semibold text-slate-800">
+                          {data.packages.filter((p) => p.name !== "system").map((p) => (
+                            <option key={p.name} value={p.name}>
+                              Plano: {p.name} ({p.diskQuotaMb === "unlimited" ? "∞" : `${p.diskQuotaMb} MB`})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {migMode === "single" && (
+                        <select value={targetUser} onChange={(e) => setTargetUser(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-1.5 bg-white">
+                          {data.clients.map((c) => <option key={c.username} value={c.username}>Conta destino: {c.username}</option>)}
+                        </select>
+                      )}
+                    </div>
+                  )}
                 </div>
               </>
             );
@@ -560,7 +610,11 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                       <span className="text-teal-600">PHP {s.phpVersion}</span>
                     </div>
                   </div>
-                  {(s.accountUser || s.planName) && (
+                  {migMode === "reseller-per-site" ? (
+                    <div className="text-[11px] text-slate-600 pl-5 truncate">
+                      Revenda: <strong>{resellerUser || inventory.accounts?.[0]?.username || "revenda"}</strong> → Cliente isolado · Plano: <strong>{targetPlan}</strong>
+                    </div>
+                  ) : (s.accountUser || s.planName) && (
                     <div className="text-[11px] text-slate-600 pl-5 truncate">
                       {s.resellerOwner ? `Revenda: ${s.resellerOwner} → ` : ""}{s.accountUser || s.owner} · Plano: <strong>{s.planName || "default"}</strong>
                     </div>

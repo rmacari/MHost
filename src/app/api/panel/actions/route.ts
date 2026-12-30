@@ -144,6 +144,34 @@ export async function POST(req: Request) {
         if (pkgOwner !== ctx.effective) {
           return NextResponse.json({ ok: false, error: "Revendas só podem atribuir os seus próprios planos. Crie um plano próprio primeiro." }, { status: 403 });
         }
+        // Enforce reseller plan limits (MHOST_MAX_CLIENTS & DISK_QUOTA)
+        const limCheck = await runOnHost(
+          `RP=$(grep -E "^PACKAGE=" "/usr/local/hestia/data/users/${ctx.effective}/user.conf" 2>/dev/null | cut -d"'" -f2); ` +
+            `MC=$(grep -E "^MHOST_MAX_CLIENTS=" "/usr/local/hestia/data/packages/$RP.pkg" 2>/dev/null | cut -d"'" -f2); ` +
+            `RD=$(grep -E "^DISK_QUOTA=" "/usr/local/hestia/data/packages/$RP.pkg" 2>/dev/null | cut -d"'" -f2); ` +
+            `CD=$(grep -E "^DISK_QUOTA=" "/usr/local/hestia/data/packages/${chosenPkg}.pkg" 2>/dev/null | cut -d"'" -f2); ` +
+            `echo "$MC|$RD|$CD"`,
+          8000,
+        );
+        const [maxCliRaw, resDiskRaw, cliDiskRaw] = limCheck.stdout.trim().split("|");
+        const maxCli = Number(maxCliRaw);
+        if (maxCliRaw && maxCliRaw !== "unlimited" && Number.isFinite(maxCli) && maxCli > 0) {
+          const curCount = await countResellerClients(ctx.effective);
+          if (curCount >= maxCli) {
+            return NextResponse.json(
+              { ok: false, error: `Limite da revenda atingido: seu plano permite no máximo ${maxCli} conta(s) de cliente (atual: ${curCount}).` },
+              { status: 403 },
+            );
+          }
+        }
+        const resDisk = Number(resDiskRaw);
+        const cliDisk = Number(cliDiskRaw);
+        if (resDiskRaw && resDiskRaw !== "unlimited" && Number.isFinite(resDisk) && resDisk > 0 && Number.isFinite(cliDisk) && cliDisk > resDisk) {
+          return NextResponse.json(
+            { ok: false, error: `O plano escolhido (${chosenPkg}) exige mais disco (${cliDisk} MB) do que o limite total da sua revenda (${resDisk} MB).` },
+            { status: 403 },
+          );
+        }
       }
       const initialDom = (p.initialDomain || "").trim().toLowerCase();
       if (initialDom) {

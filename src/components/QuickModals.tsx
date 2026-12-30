@@ -18,6 +18,8 @@ export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated
   const isProtected = initial?.name === "default" || initial?.name === "system";
   const [name, setName] = useState(initial?.name ?? "");
   const [setAsDefault, setSetAsDefault] = useState(Boolean(initial?.isDefault));
+  const [planType, setPlanType] = useState<"client" | "reseller">(initial?.planType === "reseller" ? "reseller" : "client");
+  const [maxClients, setMaxClients] = useState(initial?.maxClients && initial.maxClients !== "0" ? initial.maxClients : "20");
   const [webDomains, setWebDomains] = useState(initial?.webDomains ?? "1");
   const [databases, setDatabases] = useState(initial?.databases ?? "2");
   const [mailAccounts, setMailAccounts] = useState(initial?.mailAccounts ?? "5");
@@ -55,6 +57,8 @@ export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated
       name: cleanName,
       originalName: initial?.name ?? "",
       setAsDefault: setAsDefault ? "true" : "false",
+      planType,
+      maxClients: planType === "reseller" ? maxClients : "0",
       webDomains,
       mailDomains: webDomains,
       mailAccounts,
@@ -77,11 +81,57 @@ export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
         </div>
         <div className="grid grid-cols-2 gap-3 text-xs">
-          <label className="col-span-2 block space-y-1">
+          {!isProtected && (
+            <div className="col-span-2 flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+              <span className="text-slate-600 font-medium">Tipo do plano</span>
+              <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlanType("client");
+                    if (!isEdit) {
+                      setWebDomains("1");
+                      setDatabases("2");
+                      setMailAccounts("5");
+                      setDiskVal("2");
+                      setDiskUnit("GB");
+                    }
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${planType === "client" ? "bg-teal-600 text-white" : "text-slate-600"}`}
+                >
+                  Plano de Cliente
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlanType("reseller");
+                    if (!isEdit) {
+                      setMaxClients("20");
+                      setWebDomains("50");
+                      setDatabases("100");
+                      setMailAccounts("20");
+                      setDiskVal("50");
+                      setDiskUnit("GB");
+                    }
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${planType === "reseller" ? "bg-indigo-600 text-white" : "text-slate-600"}`}
+                >
+                  Plano de Revenda
+                </button>
+              </div>
+            </div>
+          )}
+          <label className={planType === "reseller" ? "block space-y-1" : "col-span-2 block space-y-1"}>
             <span className="text-slate-500 font-medium">Nome do plano</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} readOnly={isProtected} placeholder="ex: Padrao ou pro-5gb" required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono read-only:bg-slate-50 read-only:text-slate-500" />
+            <input value={name} onChange={(e) => setName(e.target.value)} readOnly={isProtected} placeholder={planType === "reseller" ? "ex: Revenda 50GB" : "ex: Padrao ou pro-5gb"} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono read-only:bg-slate-50 read-only:text-slate-500" />
             {isProtected && <span className="text-[11px] text-slate-400">Nome reservado pelo sistema — você pode editar todas as cotas abaixo.</span>}
           </label>
+          {planType === "reseller" && (
+            <label className="block space-y-1">
+              <span className="text-indigo-600 font-semibold">Máx. Clientes da Revenda</span>
+              <input value={maxClients} onChange={(e) => setMaxClients(e.target.value)} required className="w-full rounded-xl border border-indigo-200 px-3 py-2 font-mono" />
+            </label>
+          )}
           <label className="block space-y-1">
             <span className="text-slate-500 font-medium">Máx. Domínios</span>
             <input value={webDomains} onChange={(e) => setWebDomains(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" />

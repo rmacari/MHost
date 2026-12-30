@@ -84,6 +84,11 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
                       <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${isGlobal ? "bg-slate-100 text-slate-600" : "bg-indigo-50 text-indigo-700"}`}>
                         {isProtected ? "Sistema (Global)" : isGlobal ? "Global (Servidor)" : `Revenda: ${pkg.owner}`}
                       </span>
+                      {pkg.planType === "reseller" && (
+                        <span className="inline-block rounded-full bg-indigo-600 text-white px-2 py-0.5 text-[10px] font-semibold">
+                          Plano Revenda{pkg.maxClients && pkg.maxClients !== "0" ? ` · ${pkg.maxClients === "unlimited" ? "∞" : pkg.maxClients} cli` : ""}
+                        </span>
+                      )}
                       {pkg.isDefault && (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-teal-600 text-white px-2 py-0.5 text-[10px] font-semibold">
                           <Star className="h-2.5 w-2.5" />Padrão

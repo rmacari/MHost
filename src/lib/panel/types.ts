@@ -29,6 +29,8 @@ export interface HostingPackage {
   mailDomains: string;
   mailAccounts?: string;
   mailQuotaMb?: string;
+  planType?: "client" | "reseller";
+  maxClients?: string;
   databases: string;
   diskQuotaMb: string;
   bandwidthMb: string;

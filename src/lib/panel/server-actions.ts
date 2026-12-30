@@ -31,6 +31,8 @@ export async function savePackage(p: Record<string, string>) {
   const mail = safeQuota(p.mailDomains || p.webDomains, "Domínios de e-mail");
   const mailAccounts = safeQuota(p.mailAccounts || "5", "Contas de e-mail");
   const mailQuotaMb = safeQuota(p.mailQuotaMb || "500", "Cota por conta de e-mail");
+  const planType = p.planType === "reseller" ? "reseller" : "client";
+  const maxClients = planType === "reseller" ? safeQuota(p.maxClients || "20", "Máx. clientes") : "0";
   const dbs = safeQuota(p.databases, "Bancos");
   const disk = safeQuota(p.diskQuotaMb, "Disco (MB)");
   const bw = safeQuota(p.bandwidthMb || "unlimited", "Tráfego");
@@ -53,6 +55,8 @@ export async function savePackage(p: Record<string, string>) {
     `sed -i "s/^MAIL_DOMAINS=.*/MAIL_DOMAINS='${mail}'/" "$PKG"`,
     `sed -i "s/^MAIL_ACCOUNTS=.*/MAIL_ACCOUNTS='${mailAccounts}'/" "$PKG"`,
     `if grep -q "^MHOST_MAIL_QUOTA_MB=" "$PKG"; then sed -i "s/^MHOST_MAIL_QUOTA_MB=.*/MHOST_MAIL_QUOTA_MB='${mailQuotaMb}'/" "$PKG"; else echo "MHOST_MAIL_QUOTA_MB='${mailQuotaMb}'" >> "$PKG"; fi`,
+    `if grep -q "^MHOST_PLAN_TYPE=" "$PKG"; then sed -i "s/^MHOST_PLAN_TYPE=.*/MHOST_PLAN_TYPE='${planType}'/" "$PKG"; else echo "MHOST_PLAN_TYPE='${planType}'" >> "$PKG"; fi`,
+    `if grep -q "^MHOST_MAX_CLIENTS=" "$PKG"; then sed -i "s/^MHOST_MAX_CLIENTS=.*/MHOST_MAX_CLIENTS='${maxClients}'/" "$PKG"; else echo "MHOST_MAX_CLIENTS='${maxClients}'" >> "$PKG"; fi`,
     `sed -i "s/^DATABASES=.*/DATABASES='${dbs}'/" "$PKG"`,
     `sed -i "s/^DISK_QUOTA=.*/DISK_QUOTA='${disk}'/" "$PKG"`,
     `sed -i "s/^BANDWIDTH=.*/BANDWIDTH='${bw}'/" "$PKG"`,
