@@ -9,6 +9,7 @@ import {
   Database,
   ExternalLink,
   FileText,
+  FolderGit2,
   FolderOpen,
   Globe,
   HardDrive,
@@ -24,6 +25,7 @@ import { useState } from "react";
 import type { PanelRole } from "@/lib/auth";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
 import { DnsHubPanel } from "./DnsHubPanel";
+import { DomainRoutingPanel } from "./DomainRoutingPanel";
 import { FileManagerPanel } from "./FileManagerPanel";
 import { LaravelPanel } from "./LaravelPanel";
 import { LogsView } from "./LogsView";
@@ -42,7 +44,7 @@ interface Props {
   busy: boolean;
 }
 
-type WsTab = "core" | "files" | "mail" | "db" | "ftp" | "dns" | "cron" | "backups" | "phpini" | "laravel" | "nodejs" | "docker" | "logs";
+type WsTab = "core" | "files" | "mail" | "db" | "ftp" | "dns" | "aliases" | "cron" | "backups" | "phpini" | "laravel" | "nodejs" | "docker" | "logs";
 
 const TOOL_LABELS: Record<Exclude<WsTab, "core">, string> = {
   files: "Gerenciador de Arquivos",
@@ -50,6 +52,7 @@ const TOOL_LABELS: Record<Exclude<WsTab, "core">, string> = {
   db: "Bancos de Dados & phpMyAdmin",
   ftp: "FTP & Dados de Conexão",
   dns: "DNS & Zonas (Cloudflare / Local)",
+  aliases: "Aliases & Diretório Raiz",
   cron: "Tarefas Agendadas (Cron)",
   backups: "Backups & Restauração",
   phpini: "Configurações do PHP (php.ini)",
@@ -292,6 +295,13 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
             <div className="space-y-2 pt-1">
               <button
                 type="button"
+                onClick={() => setWsTab("aliases")}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 py-2 text-xs font-semibold text-teal-700"
+              >
+                <FolderGit2 className="h-3.5 w-3.5 text-teal-600" />Aliases &amp; Diretório Raiz
+              </button>
+              <button
+                type="button"
                 onClick={() => setWsTab("phpini")}
                 className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 py-2 text-xs font-semibold text-slate-700"
               >
@@ -369,6 +379,14 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
       )}
       {wsTab === "ftp" && <FtpPanel owner={domain.owner} domain={domain.domain} hostname={data.system.hostname} />}
       {wsTab === "dns" && <DnsHubPanel domain={domain.domain} owner={domain.owner} effectiveRole={effectiveRole} />}
+      {wsTab === "aliases" && (
+        <DomainRoutingPanel
+          owner={domain.owner}
+          domain={domain.domain}
+          ownerDomains={data.sites.filter((s) => s.owner === domain.owner)}
+          onReload={onReload}
+        />
+      )}
       {wsTab === "cron" && <CronPanel owner={domain.owner} />}
       {wsTab === "backups" && <BackupsPanel owner={domain.owner} />}
       {wsTab === "phpini" && <PhpIniPanel owner={domain.owner} domain={domain.domain} phpVersion={domain.phpVersion} onCancel={() => setWsTab("core")} />}
