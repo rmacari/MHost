@@ -204,7 +204,17 @@ export async function POST(req: Request) {
       if (subClients > 0) {
         return NextResponse.json({ ok: false, error: `Esta revenda ainda possui ${subClients} cliente(s) vinculado(s). Remova ou transfira os clientes antes de apagar a revenda.` }, { status: 400 });
       }
-      const res = await runOnHost(`${cmd}v-delete-user ${u}`, 45000);
+      const deleteScript = [
+        `${cmd}v-delete-user '${u}'`,
+        `if [ -d "/usr/local/hestia/data/users/${u}" ]; then`,
+        `  for d in $(${cmd}v-list-databases '${u}' plain 2>/dev/null | awk '{print $1}'); do ${cmd}v-delete-database '${u}' "$d" >/dev/null 2>&1 || true; done`,
+        `  for m in $(${cmd}v-list-mail-domains '${u}' plain 2>/dev/null | awk '{print $1}'); do ${cmd}v-delete-mail-domain '${u}' "$m" >/dev/null 2>&1 || true; done`,
+        `  for w in $(${cmd}v-list-web-domains '${u}' plain 2>/dev/null | awk '{print $1}'); do ${cmd}v-delete-web-domain '${u}' "$w" >/dev/null 2>&1 || true; done`,
+        `  ${cmd}v-delete-user '${u}' >/dev/null 2>&1 || true`,
+        `fi`,
+        `[ ! -d "/usr/local/hestia/data/users/${u}" ]`,
+      ].join("; ");
+      const res = await runOnHost(deleteScript, 300000);
       let deletedPkgs = 0;
       if (res.exitCode === 0) {
         await deletePanelAccount(u);
