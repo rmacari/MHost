@@ -107,6 +107,7 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
     'echo "===RULES==="; cat /etc/rspamd/local.d/mhost-rules.json 2>/dev/null || echo "[]"',
     'echo "===DBSIZE==="; mariadb -N -e "SELECT table_schema, ROUND(SUM(data_length + index_length)/1024/1024, 1) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
     'echo "===SA_CUSTOM==="; for f in /etc/rspamd/local.d/sa-migrated/*.cf; do [ -f "$f" ] || continue; b=$(basename "$f"); sz=$(stat -c%s "$f" 2>/dev/null || echo 0); rc=$(grep -cE "^(header|body|uri|meta|rawbody|full)[[:space:]]+" "$f" 2>/dev/null || true); rc=${rc:-0}; echo "$b|$sz|$rc"; done',
+    'echo "===SSL_OFF==="; cat /etc/mhost-ssl-autorenew-disabled.txt 2>/dev/null || true',
   ].join(" ; ");
 
   const res = await runOnHost(cmd, 15000);
@@ -248,6 +249,9 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
     }
     mails.push(...userMails);
 
+    const sslDisabledSet = new Set(
+      (sections.SSL_OFF ?? []).map((l) => l.trim().toLowerCase()).filter(Boolean),
+    );
     const webJson = safeJson<Record<string, Record<string, string>>>(uSec.W, {});
     for (const [dom, info] of Object.entries(webJson)) {
       const backend = info.BACKEND || "default";
@@ -261,6 +265,7 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
         phpVersion: phpVer,
         docroot: info.CUSTOM_DOCROOT || `/home/${safeU}/web/${dom}/public_html`,
         ssl: info.SSL === "yes",
+        sslAutoRenew: !sslDisabledSet.has(dom.toLowerCase()),
         suspended: info.SUSPENDED === "yes",
         mailCount: userMails.filter((m) => m.domain === dom).length,
         dbCount: userDbs.length,

@@ -22,6 +22,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
 import { DnsHubPanel } from "./DnsHubPanel";
@@ -63,8 +64,18 @@ const TOOL_LABELS: Record<Exclude<WsTab, "core">, string> = {
 };
 
 export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack, onAction, onReload, busy }: Props) {
+  const { locale } = useI18n();
+  const autoRenewLabel =
+    locale === "en" ? "Auto-renew SSL" : locale === "es" ? "Auto renovar SSL" : "Auto renovar SSL";
+  const autoRenewTip =
+    locale === "en"
+      ? "Automatically renews 1 day before expiration via daily cron"
+      : locale === "es"
+        ? "Renueva automáticamente 1 día antes del vencimiento vía cron diario"
+        : "Renova automaticamente 1 dia antes do vencimento via cron diário";
   const [wsTab, setWsTab] = useState<WsTab>("core");
   const [setupMail, setSetupMail] = useState<string | null>(null);
+  const [sslAutoRenew, setSslAutoRenew] = useState<boolean>(domain.sslAutoRenew !== false);
 
   const availablePhp = data.system.phpVersions.length > 0 ? data.system.phpVersions : [data.system.defaultPhp || "8.4"];
   const domainMails = data.mails.filter((m) => m.domain === domain.domain);
@@ -170,6 +181,23 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
           >
             <Lock className="h-3.5 w-3.5" />{domain.ssl ? "Renovar SSL" : "Ativar SSL Grátis"}
           </button>
+          <label
+            title={autoRenewTip}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-700 cursor-pointer select-none"
+          >
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={sslAutoRenew}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setSslAutoRenew(next);
+                void onAction("ssl-autorenew", { owner: domain.owner, domain: domain.domain, enabled: next ? "true" : "false" });
+              }}
+              className="accent-teal-600 h-3.5 w-3.5"
+            />
+            {autoRenewLabel}
+          </label>
         </div>
       </div>
 

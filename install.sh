@@ -534,6 +534,24 @@ cd /opt/mhost && node /opt/mhost/scripts/mail-cleanup.mjs >/dev/null 2>&1 || tru
 CRONEOF
 chmod +x /etc/cron.daily/mhost-mail-cleanup
 
+cat >/etc/cron.daily/mhost-ssl-renew <<'SSLCRON'
+#!/usr/bin/env bash
+export PATH="$PATH:/usr/local/hestia/bin"
+DISABLED="/etc/mhost-ssl-autorenew-disabled.txt"
+for u in $(v-list-users plain 2>/dev/null | awk '{print $1}'); do
+  for d in $(v-list-web-domains "$u" plain 2>/dev/null | awk '{print $1}'); do
+    grep -qxF "$d" "$DISABLED" 2>/dev/null && continue
+    CRT="/home/$u/conf/web/$d/ssl/$d.crt"
+    [ -s "$CRT" ] || continue
+    if ! openssl x509 -in "$CRT" -noout -checkend 172800 >/dev/null 2>&1; then
+      (getent ahostsv4 "www.$d" >/dev/null 2>&1 || v-delete-web-domain-alias "$u" "$d" "www.$d" >/dev/null 2>&1 || true)
+      v-add-letsencrypt-domain "$u" "$d" >/dev/null 2>&1 || true
+    fi
+  done
+done
+SSLCRON
+chmod +x /etc/cron.daily/mhost-ssl-renew
+
 echo ""
 echo "=========================================================="
 echo "$FIN_TITLE"

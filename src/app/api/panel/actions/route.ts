@@ -398,7 +398,60 @@ export async function POST(req: Request) {
       const owner = safeToken(p.owner, "Cliente");
       if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });
       const dom = safeToken(p.domain, "Domínio");
-      cmd += `(getent ahostsv4 'www.${dom}' >/dev/null 2>&1 || v-delete-web-domain-alias '${owner}' '${dom}' 'www.${dom}' >/dev/null 2>&1 || true) && v-add-letsencrypt-domain '${owner}' '${dom}'`;
+      const ensureRenewCron = `if [ ! -x /etc/cron.daily/mhost-ssl-renew ]; then cat > /etc/cron.daily/mhost-ssl-renew <<'SSLCRON'
+#!/usr/bin/env bash
+export PATH="$PATH:/usr/local/hestia/bin"
+DISABLED="/etc/mhost-ssl-autorenew-disabled.txt"
+for u in $(v-list-users plain 2>/dev/null | awk '{print $1}'); do
+  for d in $(v-list-web-domains "$u" plain 2>/dev/null | awk '{print $1}'); do
+    grep -qxF "$d" "$DISABLED" 2>/dev/null && continue
+    CRT="/home/$u/conf/web/$d/ssl/$d.crt"
+    [ -s "$CRT" ] || continue
+    if ! openssl x509 -in "$CRT" -noout -checkend 172800 >/dev/null 2>&1; then
+      (getent ahostsv4 "www.$d" >/dev/null 2>&1 || v-delete-web-domain-alias "$u" "$d" "www.$d" >/dev/null 2>&1 || true)
+      v-add-letsencrypt-domain "$u" "$d" >/dev/null 2>&1 || true
+    fi
+  done
+done
+SSLCRON
+chmod +x /etc/cron.daily/mhost-ssl-renew; fi`;
+      cmd += `${ensureRenewCron} && (getent ahostsv4 'www.${dom}' >/dev/null 2>&1 || v-delete-web-domain-alias '${owner}' '${dom}' 'www.${dom}' >/dev/null 2>&1 || true) && v-add-letsencrypt-domain '${owner}' '${dom}'`;
+    } else if (body.action === "ssl-autorenew") {
+      const owner = safeToken(p.owner, "Cliente");
+      if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });
+      const dom = safeToken(p.domain, "Domínio").toLowerCase();
+      const enabled = p.enabled !== "false";
+      const script = [
+        `touch /etc/mhost-ssl-autorenew-disabled.txt`,
+        `grep -vxF '${dom}' /etc/mhost-ssl-autorenew-disabled.txt > /etc/mhost-ssl-autorenew-disabled.txt.tmp || true`,
+        `mv /etc/mhost-ssl-autorenew-disabled.txt.tmp /etc/mhost-ssl-autorenew-disabled.txt`,
+        ...(enabled ? [] : [`echo '${dom}' >> /etc/mhost-ssl-autorenew-disabled.txt`]),
+        `if [ ! -x /etc/cron.daily/mhost-ssl-renew ]; then cat > /etc/cron.daily/mhost-ssl-renew <<'SSLCRON'
+#!/usr/bin/env bash
+export PATH="$PATH:/usr/local/hestia/bin"
+DISABLED="/etc/mhost-ssl-autorenew-disabled.txt"
+for u in $(v-list-users plain 2>/dev/null | awk '{print $1}'); do
+  for d in $(v-list-web-domains "$u" plain 2>/dev/null | awk '{print $1}'); do
+    grep -qxF "$d" "$DISABLED" 2>/dev/null && continue
+    CRT="/home/$u/conf/web/$d/ssl/$d.crt"
+    [ -s "$CRT" ] || continue
+    if ! openssl x509 -in "$CRT" -noout -checkend 172800 >/dev/null 2>&1; then
+      (getent ahostsv4 "www.$d" >/dev/null 2>&1 || v-delete-web-domain-alias "$u" "$d" "www.$d" >/dev/null 2>&1 || true)
+      v-add-letsencrypt-domain "$u" "$d" >/dev/null 2>&1 || true
+    fi
+  done
+done
+SSLCRON
+chmod +x /etc/cron.daily/mhost-ssl-renew; fi`,
+      ].join("\n");
+      const r = await runOnHost(script, 15000);
+      await recordAudit({ ctx, action: "ssl-autorenew", target: dom, detail: `Auto-renovação SSL ${enabled ? "ativada" : "desativada"}`, ok: r.exitCode === 0 });
+      return NextResponse.json({
+        ok: r.exitCode === 0,
+        message: r.exitCode === 0
+          ? `Auto-renovação SSL de ${dom} ${enabled ? "ativada (renova 1 dia antes de vencer)" : "desativada"}.`
+          : r.stderr.trim() || "Erro ao salvar auto-renovação SSL.",
+      });
     } else if (body.action === "change-php") {
       const owner = safeToken(p.owner, "Cliente");
       if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });

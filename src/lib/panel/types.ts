@@ -44,6 +44,7 @@ export interface DomainItem {
   phpVersion: string;
   docroot: string;
   ssl: boolean;
+  sslAutoRenew?: boolean;
   suspended: boolean;
   mailCount: number;
   dbCount: number;
