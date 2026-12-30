@@ -5,6 +5,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import type { DatabaseItem, MailItem, MigratedAccountItem, MigratedPlanItem, SiteItem, SourceKind } from "@/lib/adapters/types";
 import { getSessionContext } from "@/lib/auth";
+import { isSubdomain } from "@/lib/domain-verify";
 import { getDecryptedMigrationSecret } from "@/lib/migrator-profiles";
 import { safeToken } from "@/lib/panel/local-hestia";
 import { ensureMigrationPublicKey } from "@/lib/panel/migrator-key";
@@ -233,6 +234,7 @@ export async function POST(req: Request) {
       lines.push(
         `echo '>>> Criando/verificando domínio ${dom} em ${targetUser} (PHP ${safePhp})'`,
         `v-add-web-domain '${targetUser}' '${dom}' >/dev/null 2>&1 || true`,
+        ...(isSubdomain(dom) ? [`v-delete-web-domain-alias '${targetUser}' '${dom}' 'www.${dom}' >/dev/null 2>&1 || true`] : []),
         `if [ -f "/usr/local/hestia/data/templates/web/php-fpm/PHP-${php}.tpl" ]; then v-change-web-domain-backend-tpl '${targetUser}' '${dom}' 'PHP-${php}' >/dev/null 2>&1 || true; else echo ">>> Aviso: template PHP-${php} indisponível; mantendo PHP padrão em ${dom}"; fi`
       );
       if (body.includeFiles !== false && s.docroot && isSafeDocroot(s.docroot)) {

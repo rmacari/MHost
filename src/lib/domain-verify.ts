@@ -47,14 +47,24 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   ]);
 }
 
-function rootApex(domain: string): string {
-  const parts = domain.toLowerCase().split(".");
-  if (parts.length <= 2) return domain.toLowerCase();
+const MULTI_SLD = new Set([
+  "com.br", "net.br", "org.br", "tur.br", "adv.br", "ind.br", "gov.br", "edu.br", "art.br", "eco.br", "esp.br", "etc.br",
+  "co.uk", "org.uk", "com.ar", "com.mx", "com.au", "com.pt", "co.nz",
+]);
+
+export function rootApex(domain: string): string {
+  const parts = domain.toLowerCase().trim().split(".").filter(Boolean);
+  if (parts.length <= 2) return parts.join(".");
   const sld = parts.slice(-2).join(".");
-  if (["com.br", "net.br", "org.br", "tur.br", "adv.br", "ind.br", "co.uk", "com.ar"].includes(sld) && parts.length >= 3) {
+  if (MULTI_SLD.has(sld) && parts.length >= 3) {
     return parts.slice(-3).join(".");
   }
   return sld;
+}
+
+export function isSubdomain(domain: string): boolean {
+  const clean = domain.toLowerCase().trim().replace(/\.+$/, "");
+  return Boolean(clean && clean !== rootApex(clean));
 }
 
 export async function verifyDomainOwnership(params: {

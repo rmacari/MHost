@@ -17,7 +17,7 @@ import {
   saveAntiSpamConfig,
   savePackage,
 } from "@/lib/panel/server-actions";
-import { verifyDomainOwnership } from "@/lib/domain-verify";
+import { isSubdomain, verifyDomainOwnership } from "@/lib/domain-verify";
 import { canAccessOwner, countResellerClients, deletePackageOwner, deletePanelAccount, getDefaultPackage, getPackageOwner, getPackagesByOwner, registerPanelAccount, setDefaultPackage, setPackageOwner, setPanelAccountRole } from "@/lib/rbac";
 
 const ADMIN_ONLY_ACTIONS = new Set([
@@ -353,7 +353,10 @@ export async function POST(req: Request) {
           (owner === "mhostadmin" && pkg === "system") || (ctx.effectiveRole === "reseller" && owner === ctx.effective)
             ? "true"
             : `v-change-user-package ${owner} ${pkg}`;
-        cmd += `${pkgCheck} && ${applyPkg} && v-add-web-domain ${owner} ${domain} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
+        const stripWww = isSubdomain(domain)
+          ? ` && (v-delete-web-domain-alias ${owner} ${domain} www.${domain} >/dev/null 2>&1 || true)`
+          : "";
+        cmd += `${pkgCheck} && ${applyPkg} && v-add-web-domain ${owner} ${domain}${stripWww} && v-change-web-domain-backend-tpl ${owner} ${domain} PHP-${php}`;
       }
     } else if (body.action === "enable-ssl") {
       const owner = safeToken(p.owner, "Cliente");
