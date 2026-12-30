@@ -408,7 +408,7 @@ export async function POST(req: Request) {
         lines.push(
           `DR_OWNER="$(v-search-domain-owner '${dr.domain}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
           `PAR_OWNER="$(v-search-domain-owner '${dr.parentDomain}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
-          `if [ -n "$DR_OWNER" ] && [ "$DR_OWNER" = "$PAR_OWNER" ]; then v-change-web-domain-docroot "$DR_OWNER" '${dr.domain}' '${dr.parentDomain}' '${dr.subPath}' >/dev/null 2>&1 && printf '<Directory /home/%s/web/%s/public_html>\\n    AllowOverride All\\n</Directory>\\n' "$DR_OWNER" '${dr.parentDomain}' > "/home/$DR_OWNER/conf/web/${dr.domain}/apache2.conf_parent_allow" && apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2 >/dev/null 2>&1 && echo ">>> Document Root aplicado: ${dr.domain} -> ${dr.parentDomain}/${dr.subPath}" || echo ">>> Aviso: falha ao aplicar docroot ${dr.domain} -> ${dr.parentDomain}/${dr.subPath}"; fi`,
+          `if [ -n "$DR_OWNER" ] && [ "$DR_OWNER" = "$PAR_OWNER" ]; then v-change-web-domain-docroot "$DR_OWNER" '${dr.domain}' '${dr.parentDomain}' '${dr.subPath}' >/dev/null 2>&1 && printf '<Directory /home/%s/web/%s/public_html>\\n    AllowOverride All\\n</Directory>\\n' "$DR_OWNER" '${dr.parentDomain}' | tee "/home/$DR_OWNER/conf/web/${dr.domain}/apache2.conf_parent_allow" "/home/$DR_OWNER/conf/web/${dr.domain}/apache2.ssl.conf_parent_allow" >/dev/null && apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2 >/dev/null 2>&1 && echo ">>> Document Root aplicado: ${dr.domain} -> ${dr.parentDomain}/${dr.subPath}" || echo ">>> Aviso: falha ao aplicar docroot ${dr.domain} -> ${dr.parentDomain}/${dr.subPath}"; fi`,
         );
       }
     }

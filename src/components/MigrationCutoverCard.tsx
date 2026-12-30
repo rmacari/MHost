@@ -3,6 +3,7 @@
 import { Cloud, Search, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { CloudflareAccountCard } from "./CloudflareAccountCard";
+import { useDialog } from "./DialogProvider";
 import { InlineNotice } from "./InlineNotice";
 
 interface CfZone {
@@ -30,6 +31,7 @@ export function MigrationCutoverCard({
   migratedDomains: string[];
   originHost?: string;
 }) {
+  const { confirm } = useDialog();
   const [connected, setConnected] = useState(false);
   const [serverIp, setServerIp] = useState("");
   const [oldIp, setOldIp] = useState(() => (originHost && IPV4_RE.test(originHost.trim()) ? originHost.trim() : ""));
@@ -37,6 +39,7 @@ export function MigrationCutoverCard({
   const [picked, setPicked] = useState<string[]>(migratedDomains);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [singleBusy, setSingleBusy] = useState<string | null>(null);
   const [simulating, setSimulating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [plannedChanges, setPlannedChanges] = useState<PlannedChange[]>([]);
@@ -97,6 +100,38 @@ export function MigrationCutoverCard({
     }
   }
 
+  async function runSingleCutover(dom: string) {
+    const ok = await confirm({
+      title: `Virar DNS de ${dom} na Cloudflare?`,
+      message: `${oldIp.trim() || "IP atual"} → ${serverIp || "IP deste servidor"}. Todos os registros A (${oldIp.trim() || "do domínio"}) e TXT (SPF) da zona de ${dom} serão apontados para ${serverIp || "este servidor"}. Registros externos, MX e DKIM permanecem intactos.`,
+      confirmLabel: `Virar ${dom} agora`,
+      tone: "teal",
+    });
+    if (!ok) return;
+    setSingleBusy(dom);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/panel/cloudflare/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "bulk-cutover",
+          domains: [dom],
+          oldIp: oldIp.trim(),
+          dryRun: false,
+          confirmed: true,
+        }),
+      });
+      const j = await res.json();
+      setMsg(j.message || j.error || "Concluído.");
+      if (Array.isArray(j.plannedChanges)) setPlannedChanges(j.plannedChanges);
+      if (typeof j.preservedCount === "number") setPreservedCount(j.preservedCount);
+      if (Array.isArray(j.results)) setResults(j.results);
+    } finally {
+      setSingleBusy(null);
+    }
+  }
+
   const eligibleCount = picked.filter(hasZone).length;
 
   return (
@@ -145,6 +180,28 @@ export function MigrationCutoverCard({
             </button>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-700">
+              Domínios na lista ({eligibleCount} selecionado(s) com Zona Cloudflare)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPicked(migratedDomains.filter(hasZone))}
+                className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+              >
+                Marcar todos
+              </button>
+              <button
+                type="button"
+                onClick={() => setPicked([])}
+                className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+              >
+                Desmarcar todos
+              </button>
+            </div>
+          </div>
+
           <div className="space-y-1.5 text-xs font-mono max-h-56 overflow-auto pr-1">
             {migratedDomains.map((dom) => {
               const found = hasZone(dom);
@@ -157,8 +214,25 @@ export function MigrationCutoverCard({
                   <span className="text-slate-500 text-[11px]">
                     {oldIp.trim() ? `Todos A (${oldIp.trim()}) + SPF → ${serverIp || "novo IP"}` : `A → ${serverIp || "IP deste servidor"}`}
                   </span>
-                  <span className={`rounded-full px-2.5 py-0.5 font-sans text-[11px] ${found ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-                    {found ? "Zona Cloudflare OK" : "Fora desta conta"}
+                  <span className="flex items-center gap-2 font-sans">
+                    <span className={`rounded-full px-2.5 py-0.5 text-[11px] ${found ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                      {found ? "Zona Cloudflare OK" : "Fora desta conta"}
+                    </span>
+                    {found && (
+                      <button
+                        type="button"
+                        disabled={busy || simulating || singleBusy !== null}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void runSingleCutover(dom);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-orange-300 bg-orange-50 hover:bg-orange-100 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700 disabled:opacity-40"
+                      >
+                        <Cloud className="h-3 w-3" />
+                        {singleBusy === dom ? "Virando..." : "Virar só este"}
+                      </button>
+                    )}
                   </span>
                 </label>
               );

@@ -152,7 +152,7 @@ export async function POST(req: Request) {
       `  CUSTOM_DR="$(grep -m1 -E '^[[:space:]]*DocumentRoot[[:space:]]+' "/home/$O/conf/web/${dom}/apache2.conf" 2>/dev/null | awk '{print $2}' || true)"`,
       `  if [ -n "$CUSTOM_DR" ] && echo "$CUSTOM_DR" | grep -qE '^/home/[^/]+/web/[^/]+/public_html/.+'; then`,
       `    PAR_PUB="$(echo "$CUSTOM_DR" | sed -E 's|^(/home/[^/]+/web/[^/]+/public_html)/.*|\\1|')"`,
-      `    printf '<Directory %s>\\n    AllowOverride All\\n</Directory>\\n' "$PAR_PUB" > "/home/$O/conf/web/${dom}/apache2.conf_parent_allow"`,
+      `    printf '<Directory %s>\\n    AllowOverride All\\n</Directory>\\n' "$PAR_PUB" | tee "/home/$O/conf/web/${dom}/apache2.conf_parent_allow" "/home/$O/conf/web/${dom}/apache2.ssl.conf_parent_allow" >/dev/null`,
       `    apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2 >/dev/null 2>&1 || true`,
       `  fi`,
       `  if [ -f "$D/artisan" ] && [ -f "$D/public/index.php" ]; then`,

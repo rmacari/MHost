@@ -119,7 +119,7 @@ export async function POST(req: Request) {
   if (body.action === "set-docroot") {
     const targetDomainRaw = (body.targetDomain || "").trim().toLowerCase();
     if (targetDomainRaw === "default" || !targetDomainRaw) {
-      const r = await runOnHost(`${env}rm -f '/home/${owner}/conf/web/${domain}/apache2.conf_parent_allow' 2>/dev/null || true; v-change-web-domain-docroot '${owner}' '${domain}' default`, 25000);
+      const r = await runOnHost(`${env}rm -f '/home/${owner}/conf/web/${domain}/apache2.conf_parent_allow' '/home/${owner}/conf/web/${domain}/apache2.ssl.conf_parent_allow' 2>/dev/null || true; v-change-web-domain-docroot '${owner}' '${domain}' default`, 25000);
       await recordAudit({ ctx, action: "set-docroot", target: domain, detail: "Diretório raiz restaurado para o padrão", ok: r.exitCode === 0 });
       return NextResponse.json({
         ok: r.exitCode === 0,
@@ -144,8 +144,8 @@ export async function POST(req: Request) {
 
     const args = subfolder ? `'${owner}' '${domain}' '${targetDomain}' '${subfolder}'` : `'${owner}' '${domain}' '${targetDomain}'`;
     const parentAllowCmd = subfolder
-      ? ` && printf '<Directory /home/${owner}/web/${targetDomain}/public_html>\\n    AllowOverride All\\n</Directory>\\n' > '/home/${owner}/conf/web/${domain}/apache2.conf_parent_allow' && (apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2 >/dev/null 2>&1 || true)`
-      : ` && (rm -f '/home/${owner}/conf/web/${domain}/apache2.conf_parent_allow' 2>/dev/null || true)`;
+      ? ` && printf '<Directory /home/${owner}/web/${targetDomain}/public_html>\\n    AllowOverride All\\n</Directory>\\n' | tee '/home/${owner}/conf/web/${domain}/apache2.conf_parent_allow' '/home/${owner}/conf/web/${domain}/apache2.ssl.conf_parent_allow' >/dev/null && (apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2 >/dev/null 2>&1 || true)`
+      : ` && (rm -f '/home/${owner}/conf/web/${domain}/apache2.conf_parent_allow' '/home/${owner}/conf/web/${domain}/apache2.ssl.conf_parent_allow' 2>/dev/null || true)`;
     const r = await runOnHost(`${env}v-change-web-domain-docroot ${args}${parentAllowCmd}`, 25000);
     await recordAudit({
       ctx,
