@@ -5,7 +5,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import type { DatabaseItem, MailItem, MigratedAccountItem, MigratedPlanItem, SiteItem, SourceKind } from "@/lib/adapters/types";
 import { getSessionContext } from "@/lib/auth";
-import { isSubdomain } from "@/lib/domain-verify";
+import { isSubdomain, rootApex } from "@/lib/domain-verify";
 import { getDecryptedMigrationSecret } from "@/lib/migrator-profiles";
 import { safeToken } from "@/lib/panel/local-hestia";
 import { ensureMigrationPublicKey } from "@/lib/panel/migrator-key";
@@ -147,23 +147,44 @@ export async function POST(req: Request) {
     }
 
     const accountPasswords = new Map<string, string>();
-    // Map each domain to an isolated client account when running in commercial Reseller + 1 Client per Site mode
+    // Map each root apex (and all its subdomains) to the exact original sysUser (mirror) or clean apex slug
     const clientByDomain = new Map<string, string>();
     if (isResellerPerSite) {
-      const used = new Set<string>(["root", "admin", "mhostadmin", resellerUser.toLowerCase()]);
+      const reserved = new Set<string>(["root", "admin", "mhostadmin", resellerUser.toLowerCase()]);
+      const used = new Set<string>(reserved);
+      const clientByApex = new Map<string, string>();
       const stripTld = (d: string) =>
         d.toLowerCase().replace(/\.(com|net|org|tur|adv|ind|gov|edu)\.br$/, "").replace(/\.(com|net|org|io|br|host|app|dev)$/, "");
+
+      // First pass: prefer exact original sysUser from root domains (or first domain in each apex group)
       for (const s of body.domains ?? []) {
-        let base = stripTld(s.domain).replace(/[^a-z0-9]/g, "");
-        if (!base || /^\d/.test(base)) base = `c${base || "site"}`;
-        base = base.slice(0, 20);
-        let candidate = base;
-        let idx = 2;
-        while (used.has(candidate)) {
-          candidate = `${base.slice(0, 18)}${idx++}`;
+        const apex = rootApex(s.domain);
+        const rawSys = (s.sysUser || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 28);
+        if (rawSys && !reserved.has(rawSys) && /^[a-z]/.test(rawSys)) {
+          if (!clientByApex.has(apex) || s.domain.toLowerCase() === apex) {
+            clientByApex.set(apex, rawSys);
+            used.add(rawSys);
+          }
         }
-        used.add(candidate);
-        clientByDomain.set(s.domain, candidate);
+      }
+      // Second pass: derive clean slug per apex only for groups without a source sysUser
+      for (const s of body.domains ?? []) {
+        const apex = rootApex(s.domain);
+        let chosen = clientByApex.get(apex);
+        if (!chosen) {
+          let base = stripTld(apex).replace(/[^a-z0-9]/g, "");
+          if (!base || /^\d/.test(base)) base = `c${base || "site"}`;
+          base = base.slice(0, 20);
+          let candidate = base;
+          let idx = 2;
+          while (used.has(candidate)) {
+            candidate = `${base.slice(0, 18)}${idx++}`;
+          }
+          used.add(candidate);
+          clientByApex.set(apex, candidate);
+          chosen = candidate;
+        }
+        clientByDomain.set(s.domain, chosen);
       }
 
       if (resellerUser !== "mhostadmin" && resellerUser !== "admin" && resellerUser !== "root") {
@@ -269,18 +290,26 @@ export async function POST(req: Request) {
           const autoEmail = safeEmail(undefined, targetUser, dom);
           const autoRole: "reseller" | "client" = !isResellerPerSite && (domCountByUser.get(targetUser) ?? 0) > 1 ? "reseller" : "client";
           const autoReseller = isResellerPerSite ? resellerUser : null;
+          const neededDoms = domCountByUser.get(targetUser) ?? 1;
           await registerPanelAccount({ username: targetUser, password: pwd, role: autoRole, resellerOwner: autoReseller });
           lines.push(
             `echo ">>> Criando/verificando ${autoRole === "reseller" ? "Revenda" : "Cliente"}: ${targetUser}${autoReseller ? ` (Revenda: ${autoReseller})` : ""} · Plano: ${autoPlan}"`,
             `EFF_PLAN='${autoPlan}'; v-list-user-packages plain | awk '{print $1}' | grep -qx "$EFF_PLAN" || EFF_PLAN="default"`,
             `v-list-user '${targetUser}' >/dev/null 2>&1 || v-add-user '${targetUser}' '${pwd}' '${autoEmail}' "$EFF_PLAN"`,
             `v-change-user-package '${targetUser}' "$EFF_PLAN" 2>/dev/null || true`,
+            ...(neededDoms > 1
+              ? [
+                  `UCONF="/usr/local/hestia/data/users/${targetUser}/user.conf"; CUR_WD=$(grep -E "^WEB_DOMAINS=" "$UCONF" 2>/dev/null | cut -d"'" -f2); if [ "$CUR_WD" != "unlimited" ] && [ "\${CUR_WD:-0}" -lt ${neededDoms} ] 2>/dev/null; then sed -i "s/^WEB_DOMAINS=.*/WEB_DOMAINS='${neededDoms}'/; s/^MAIL_DOMAINS=.*/MAIL_DOMAINS='${neededDoms}'/" "$UCONF" 2>/dev/null || true; fi`,
+                ]
+              : []),
           );
         }
       }
+      const domApex = rootApex(dom);
       lines.push(
         `EXIST_OWNER="$(v-search-domain-owner '${dom}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
-        `if [ -n "$EXIST_OWNER" ]; then EFF_OWNER="$EXIST_OWNER"; echo ">>> Domínio ${dom} já existe em $EFF_OWNER — sincronizando (PHP ${safePhp})..."; else EFF_OWNER='${targetUser}'; echo '>>> Criando domínio ${dom} em ${targetUser} (PHP ${safePhp})'; v-add-web-domain '${targetUser}' '${dom}'; fi`,
+        `if [ -z "$EXIST_OWNER" ] && [ '${domApex}' != '${dom}' ]; then APEX_OWNER="$(v-search-domain-owner '${domApex}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"; else APEX_OWNER=""; fi`,
+        `if [ -n "$EXIST_OWNER" ]; then EFF_OWNER="$EXIST_OWNER"; echo ">>> Domínio ${dom} já existe em $EFF_OWNER — sincronizando (PHP ${safePhp})..."; else EFF_OWNER="\${APEX_OWNER:-${targetUser}}"; echo ">>> Criando domínio ${dom} em $EFF_OWNER (PHP ${safePhp})"; v-add-web-domain "$EFF_OWNER" '${dom}'; fi`,
         ...(isSubdomain(dom) ? [`v-delete-web-domain-alias "$EFF_OWNER" '${dom}' 'www.${dom}' >/dev/null 2>&1 || true`] : []),
         `if [ -f "/usr/local/hestia/data/templates/web/php-fpm/PHP-${php}.tpl" ]; then v-change-web-domain-backend-tpl "$EFF_OWNER" '${dom}' 'PHP-${php}' >/dev/null 2>&1 || true; else echo ">>> Aviso: template PHP-${php} indisponível; mantendo PHP padrão em ${dom}"; fi`
       );

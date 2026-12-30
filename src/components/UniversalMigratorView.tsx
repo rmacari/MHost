@@ -612,7 +612,7 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                   </div>
                   {migMode === "reseller-per-site" ? (
                     <div className="text-[11px] text-slate-600 pl-5 truncate">
-                      Revenda: <strong>{resellerUser || inventory.accounts?.[0]?.username || "revenda"}</strong> → Cliente isolado · Plano: <strong>{targetPlan}</strong>
+                      Revenda: <strong>{resellerUser || inventory.accounts?.[0]?.username || "revenda"}</strong> → Cliente: <strong>{s.sysUser || s.owner}</strong> · Plano: <strong>{targetPlan}</strong>
                     </div>
                   ) : (s.accountUser || s.planName) && (
                     <div className="text-[11px] text-slate-600 pl-5 truncate">

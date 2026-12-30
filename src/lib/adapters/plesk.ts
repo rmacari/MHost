@@ -31,7 +31,7 @@ export async function inspectPleskServer(
     'echo "===VER==="; plesk version 2>/dev/null | head -n 1',
     'echo "===ACCOUNTS==="; plesk db -Ne "SELECT c.id, COALESCE(p.login,\'\'), c.type, c.login, COALESCE(c.email,\'\'), c.status FROM clients c LEFT JOIN clients p ON c.parent_id=p.id WHERE c.type IN (\'reseller\',\'client\') ORDER BY c.type DESC, c.login;" 2>/dev/null',
     'echo "===PLANS==="; plesk db -Ne "SELECT t.id, t.name, COALESCE(o.login,\'\'), COALESCE(l.limit_name,\'\'), COALESCE(l.value,\'-1\') FROM Templates t LEFT JOIN clients o ON t.owner_id=o.id AND o.type=\'reseller\' LEFT JOIN TmplData td ON td.tmpl_id=t.id AND td.element=\'limits_id\' LEFT JOIN Limits l ON l.id=td.value WHERE t.type=\'domain\' ORDER BY t.id;" 2>/dev/null',
-    'echo "===SITES==="; plesk db -Ne "SELECT d.name, COALESCE(h.php_handler_id,\'\'), COALESCE(h.www_root,\'\'), d.status, COALESCE(c.login,\'\'), COALESCE(p.login,\'\'), COALESCE(t.name,\'\') FROM domains d LEFT JOIN hosting h ON d.id=h.dom_id LEFT JOIN clients c ON d.cl_id=c.id LEFT JOIN clients p ON c.parent_id=p.id AND p.type=\'reseller\' LEFT JOIN Subscriptions s ON s.object_id=d.id AND s.object_type=\'domain\' LEFT JOIN PlansSubscriptions ps ON ps.subscription_id=s.id LEFT JOIN Templates t ON t.id=ps.plan_id ORDER BY d.name;" 2>/dev/null',
+    'echo "===SITES==="; plesk db -Ne "SELECT d.name, COALESCE(h.php_handler_id,\'\'), COALESCE(h.www_root,\'\'), d.status, COALESCE(c.login,\'\'), COALESCE(p.login,\'\'), COALESCE(t.name,\'\'), COALESCE(su.login,\'\') FROM domains d LEFT JOIN hosting h ON d.id=h.dom_id LEFT JOIN sys_users su ON h.sys_user_id=su.id LEFT JOIN clients c ON d.cl_id=c.id LEFT JOIN clients p ON c.parent_id=p.id AND p.type=\'reseller\' LEFT JOIN Subscriptions s ON s.object_id=d.id AND s.object_type=\'domain\' LEFT JOIN PlansSubscriptions ps ON ps.subscription_id=s.id LEFT JOIN Templates t ON t.id=ps.plan_id ORDER BY d.name;" 2>/dev/null',
     'echo "===DBS==="; plesk db -Ne "SELECT COALESCE(d.name,\'\'), db.name, db.type FROM data_bases db LEFT JOIN domains d ON db.dom_id=d.id ORDER BY d.name, db.name;" 2>/dev/null',
     'echo "===MAIL==="; plesk bin mail --list 2>/dev/null',
     'echo "===RSPAMD==="; find /etc/rspamd/local.d /etc/rspamd/override.d -maxdepth 2 -type f 2>/dev/null | wc -l || echo 0',
@@ -93,8 +93,9 @@ export async function inspectPleskServer(
   const planByName = new Map(plans.map((p) => [`${p.ownerReseller || ""}:${p.name}`, p.safeName]));
 
   const sites: SiteItem[] = (sections.SITES ?? []).map((line) => {
-    const [domain, phpHandler = "", docroot = "", status = "0", clLogin = "", resLogin = "", tplName = ""] = line.split("\t");
+    const [domain, phpHandler = "", docroot = "", status = "0", clLogin = "", resLogin = "", tplName = "", sysLogin = ""] = line.split("\t");
     const accountUser = clLogin.trim() ? sanitizeSlug(clLogin.trim()) : "";
+    const sysUser = sysLogin.trim() ? sanitizeSlug(sysLogin.trim()) : "";
     const resellerOwner = resLogin.trim() ? sanitizeSlug(resLogin.trim()) : null;
     const planName = tplName.trim()
       ? planByName.get(`${resLogin.trim()}:${tplName.trim()}`) || planByName.get(`:${tplName.trim()}`) || sanitizeSlug(tplName.trim())
@@ -104,7 +105,8 @@ export async function inspectPleskServer(
       phpVersion: parsePhpVersion(phpHandler),
       docroot,
       sslEnabled: true,
-      owner: accountUser || domain.split(".").slice(-2).join("."),
+      owner: sysUser || accountUser || domain.split(".").slice(-2).join("."),
+      sysUser: sysUser || undefined,
       accountUser: accountUser || undefined,
       resellerOwner,
       planName,

@@ -4,6 +4,7 @@ export interface SiteItem {
   docroot: string;
   sslEnabled: boolean;
   owner: string;
+  sysUser?: string;
   accountUser?: string;
   resellerOwner?: string | null;
   planName?: string;
