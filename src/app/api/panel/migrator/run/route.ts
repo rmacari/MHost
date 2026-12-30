@@ -124,7 +124,7 @@ export async function POST(req: Request) {
       "set -euo pipefail",
       'export PATH="$PATH:/usr/local/hestia/bin"',
       `update_status() { printf '{"jobId":"%s","state":"%s","percent":%s,"step":"%s"}\n' "${jobId}" "$1" "$2" "$3" > "${statusFile}"; }`,
-      'trap \'update_status "failed" 100 "Erro durante a migração (veja o log)"\' ERR',
+      'trap \'RC=$?; echo ">>> [ERRO] Falha (código $RC) na linha $LINENO: $BASH_COMMAND"; update_status "failed" 100 "Erro durante a migração (código $RC — veja o log)"\' ERR',
       'update_status "running" 8 "Preparando planos, revendas e clientes..."',
     ];
 
@@ -316,7 +316,7 @@ export async function POST(req: Request) {
       if (body.includeFiles !== false && s.docroot && isSafeDocroot(s.docroot)) {
         lines.push(
           `update_status "running" ${domPct} "Sincronizando arquivos de ${dom} (${domIdx + 1}/${domList.length})..."`,
-          `( rsync -az --ignore-errors -e "ssh ${sshOpt}" '${sshUser}@${host}:${s.docroot}/' "/home/$EFF_OWNER/web/${dom}/public_html/" & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ=""; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}')"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ transferidos ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; RC=0; wait "$RSYNC_PID" || RC=$?; if [ "$RC" -ne 0 ]; then echo ">>> Aviso: rsync de ${dom} encerrou com código $RC (arquivo temporário/permissão na origem) — continuando migração..."; fi )`,
+          `( set +e +o pipefail; rsync -az --ignore-errors -e "ssh ${sshOpt}" '${sshUser}@${host}:${s.docroot}/' "/home/$EFF_OWNER/web/${dom}/public_html/" & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ=""; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}' || true)"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ transferidos ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; wait "$RSYNC_PID"; RC=$?; if [ "$RC" -ne 0 ]; then echo ">>> Aviso: rsync de ${dom} encerrou com código $RC (arquivo temporário/permissão na origem) — continuando migração..."; fi; exit 0 )`,
           `chown -R "$EFF_OWNER:$EFF_OWNER" "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`
         );
       }

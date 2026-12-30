@@ -1,7 +1,8 @@
 "use client";
 
 import { ArrowRight, CheckCircle2, KeyRound, Lock, Play, RefreshCw, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "@/i18n/context";
 import type { PanelInventory } from "@/lib/adapters/types";
 import type { HostingOverview } from "@/lib/panel/types";
 import { useDialog } from "./DialogProvider";
@@ -25,6 +26,11 @@ interface Props {
 
 export function UniversalMigratorView({ data, onDone }: Props) {
   const { confirm } = useDialog();
+  const { locale } = useI18n();
+  const autoScrollLabel =
+    locale === "en" ? "Auto-scroll" : locale === "es" ? "Desplazamiento automático" : "Auto rolagem";
+  const [autoScroll, setAutoScroll] = useState(true);
+  const logPreRef = useRef<HTMLPreElement | null>(null);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [authMode, setAuthMode] = useState<"password" | "key">("key");
   const [host, setHost] = useState("");
@@ -179,6 +185,12 @@ export function UniversalMigratorView({ data, onDone }: Props) {
     }, 2000);
     return () => clearInterval(t);
   }, [jobId, jobState?.state, onDone]);
+
+  useEffect(() => {
+    if (autoScroll && logPreRef.current) {
+      logPreRef.current.scrollTop = logPreRef.current.scrollHeight;
+    }
+  }, [autoScroll, jobState?.log]);
 
   async function connectNow(useSaved = false) {
     const targetHost = (useSaved && savedProfile ? savedProfile.host : host).trim();
@@ -648,14 +660,25 @@ export function UniversalMigratorView({ data, onDone }: Props) {
       {/* STEP 3 */}
       {step === 3 && jobState && (
         <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-4">
-          <div className="flex items-center justify-between text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="font-semibold text-slate-900">{jobState.step}</span>
-            <span className="font-mono font-semibold text-teal-600">{jobState.percent}%</span>
+            <div className="flex items-center gap-3">
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoScroll}
+                  onChange={(e) => setAutoScroll(e.target.checked)}
+                  className="accent-teal-600 h-3.5 w-3.5"
+                />
+                {autoScrollLabel}
+              </label>
+              <span className="font-mono font-semibold text-teal-600">{jobState.percent}%</span>
+            </div>
           </div>
           <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
             <div className={`h-full rounded-full transition-all ${jobState.state === "failed" ? "bg-rose-500" : "bg-teal-600"}`} style={{ width: `${jobState.percent}%` }} />
           </div>
-          <pre className="rounded-xl bg-slate-900 text-slate-200 p-4 font-mono text-xs max-h-72 overflow-auto whitespace-pre-wrap">{jobState.log || "Aguardando saída..."}</pre>
+          <pre ref={logPreRef} className="rounded-xl bg-slate-900 text-slate-200 p-4 font-mono text-xs max-h-72 overflow-auto whitespace-pre-wrap">{jobState.log || "Aguardando saída..."}</pre>
         </div>
       )}
 
