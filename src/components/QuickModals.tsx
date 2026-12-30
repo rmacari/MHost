@@ -18,10 +18,17 @@ export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated
   const isProtected = initial?.name === "default" || initial?.name === "system";
   const [name, setName] = useState(initial?.name ?? "");
   const [setAsDefault, setSetAsDefault] = useState(Boolean(initial?.isDefault));
-  const [webDomains, setWebDomains] = useState(initial?.webDomains ?? "5");
-  const [mailDomains, setMailDomains] = useState(initial?.mailDomains ?? "5");
-  const [databases, setDatabases] = useState(initial?.databases ?? "10");
-  const initMb = initial?.diskQuotaMb ?? "10240";
+  const [webDomains, setWebDomains] = useState(initial?.webDomains ?? "1");
+  const [databases, setDatabases] = useState(initial?.databases ?? "2");
+  const [mailAccounts, setMailAccounts] = useState(initial?.mailAccounts ?? "5");
+  const initMailMb = initial?.mailQuotaMb || "500";
+  const initMailNum = Number(initMailMb);
+  const initMailIsGb = initMailMb !== "unlimited" && !Number.isNaN(initMailNum) && initMailNum >= 1024 && initMailNum % 1024 === 0;
+  const [mailQuotaVal, setMailQuotaVal] = useState(
+    initMailMb === "unlimited" ? "unlimited" : initMailIsGb ? String(initMailNum / 1024) : initMailMb,
+  );
+  const [mailQuotaUnit, setMailQuotaUnit] = useState<"GB" | "MB">(initMailIsGb ? "GB" : "MB");
+  const initMb = initial?.diskQuotaMb ?? "2048";
   const initNum = Number(initMb);
   const initIsGb = initMb !== "unlimited" && !Number.isNaN(initNum) && initNum >= 1024 && initNum % 1024 === 0;
   const [diskVal, setDiskVal] = useState(initMb === "unlimited" ? "unlimited" : initIsGb ? String(initNum / 1024) : initMb);
@@ -29,22 +36,29 @@ export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated
 
   if (!open) return null;
 
+  function toMbString(rawVal: string, unit: "GB" | "MB"): string | null {
+    const v = rawVal.trim().toLowerCase();
+    if (v === "unlimited") return "unlimited";
+    const n = Number(v.replace(",", "."));
+    if (Number.isNaN(n) || n < 0) return null;
+    return String(unit === "GB" ? Math.round(n * 1024) : Math.round(n));
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
-    let diskQuotaMb = diskVal.trim().toLowerCase();
-    if (diskQuotaMb !== "unlimited") {
-      const n = Number(diskQuotaMb.replace(",", "."));
-      if (Number.isNaN(n) || n < 0) return;
-      diskQuotaMb = String(diskUnit === "GB" ? Math.round(n * 1024) : Math.round(n));
-    }
+    const diskQuotaMb = toMbString(diskVal, diskUnit);
+    const mailQuotaMb = toMbString(mailQuotaVal, mailQuotaUnit);
+    if (!diskQuotaMb || !mailQuotaMb) return;
     const cleanName = name.trim();
     await onSave({
       name: cleanName,
       originalName: initial?.name ?? "",
       setAsDefault: setAsDefault ? "true" : "false",
       webDomains,
-      mailDomains,
+      mailDomains: webDomains,
+      mailAccounts,
+      mailQuotaMb,
       databases,
       diskQuotaMb,
     });
@@ -65,14 +79,30 @@ export function QuickPlanModal({ open, initial, busy, onClose, onSave, onCreated
         <div className="grid grid-cols-2 gap-3 text-xs">
           <label className="col-span-2 block space-y-1">
             <span className="text-slate-500 font-medium">Nome do plano</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} readOnly={isProtected} placeholder="ex: Padrao Macari ou pro-20gb" required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono read-only:bg-slate-50 read-only:text-slate-500" />
+            <input value={name} onChange={(e) => setName(e.target.value)} readOnly={isProtected} placeholder="ex: Padrao ou pro-5gb" required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono read-only:bg-slate-50 read-only:text-slate-500" />
             {isProtected && <span className="text-[11px] text-slate-400">Nome reservado pelo sistema — você pode editar todas as cotas abaixo.</span>}
           </label>
-          <label className="block space-y-1"><span className="text-slate-500 font-medium">Máx. Domínios Web</span><input value={webDomains} onChange={(e) => setWebDomains(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
-          <label className="block space-y-1"><span className="text-slate-500 font-medium">Domínios de E-mail</span><input value={mailDomains} onChange={(e) => setMailDomains(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
-          <label className="block space-y-1"><span className="text-slate-500 font-medium">Bancos MariaDB</span><input value={databases} onChange={(e) => setDatabases(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" /></label>
           <label className="block space-y-1">
-            <span className="text-slate-500 font-medium">Cota de Disco</span>
+            <span className="text-slate-500 font-medium">Máx. Domínios</span>
+            <input value={webDomains} onChange={(e) => setWebDomains(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-slate-500 font-medium">Bancos de Dados</span>
+            <input value={databases} onChange={(e) => setDatabases(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-slate-500 font-medium">Contas de E-mail</span>
+            <input value={mailAccounts} onChange={(e) => setMailAccounts(e.target.value)} required className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono" />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-slate-500 font-medium">Cota máx. por conta de E-mail</span>
+            <div className="flex gap-1">
+              <input value={mailQuotaVal} onChange={(e) => setMailQuotaVal(e.target.value)} required className="w-full min-w-0 rounded-xl border border-slate-200 px-3 py-2 font-mono" />
+              <select value={mailQuotaUnit} onChange={(e) => setMailQuotaUnit(e.target.value as "GB" | "MB")} className="rounded-xl border border-slate-200 px-2 py-2 font-mono font-semibold text-teal-600 bg-white"><option value="MB">MB</option><option value="GB">GB</option></select>
+            </div>
+          </label>
+          <label className="col-span-2 block space-y-1">
+            <span className="text-slate-500 font-medium">Cota de Disco Total</span>
             <div className="flex gap-1">
               <input value={diskVal} onChange={(e) => setDiskVal(e.target.value)} required className="w-full min-w-0 rounded-xl border border-slate-200 px-3 py-2 font-mono" />
               <select value={diskUnit} onChange={(e) => setDiskUnit(e.target.value as "GB" | "MB")} className="rounded-xl border border-slate-200 px-2 py-2 font-mono font-semibold text-teal-600 bg-white"><option value="GB">GB</option><option value="MB">MB</option></select>

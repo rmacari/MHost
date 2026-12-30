@@ -27,6 +27,8 @@ export interface HostingPackage {
   name: string;
   webDomains: string;
   mailDomains: string;
+  mailAccounts?: string;
+  mailQuotaMb?: string;
   databases: string;
   diskQuotaMb: string;
   bandwidthMb: string;

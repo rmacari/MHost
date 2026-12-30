@@ -142,7 +142,7 @@ export function ChangePlanModal({ open, username, domainLabel, domainCount = 1, 
                       {isCur && <span className="rounded-full bg-slate-200 text-slate-700 px-2 py-0.5 text-[10px] font-semibold">{L.current}</span>}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      {fmtDisk(pkg.diskQuotaMb, L.unlimited)} {L.disk} · {pkg.webDomains === "unlimited" ? "∞" : pkg.webDomains} {L.domains} · {pkg.databases === "unlimited" ? "∞" : pkg.databases} {L.dbs}
+                      {fmtDisk(pkg.diskQuotaMb, L.unlimited)} {L.disk} · {pkg.webDomains === "unlimited" ? "∞" : pkg.webDomains} {L.domains} · {pkg.mailAccounts === "unlimited" ? "∞" : (pkg.mailAccounts || pkg.mailDomains)} mail{pkg.mailQuotaMb ? ` (${fmtDisk(pkg.mailQuotaMb, L.unlimited)})` : ""} · {pkg.databases === "unlimited" ? "∞" : pkg.databases} {L.dbs}
                     </div>
                   </div>
                   <div className="shrink-0 flex items-center gap-1.5">

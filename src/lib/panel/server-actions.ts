@@ -28,7 +28,9 @@ export async function savePackage(p: Record<string, string>) {
     throw new Error("Os planos padrão do sistema (default/system) não podem ser renomeados.");
   }
   const web = safeQuota(p.webDomains, "Domínios");
-  const mail = safeQuota(p.mailDomains, "Domínios de e-mail");
+  const mail = safeQuota(p.mailDomains || p.webDomains, "Domínios de e-mail");
+  const mailAccounts = safeQuota(p.mailAccounts || "5", "Contas de e-mail");
+  const mailQuotaMb = safeQuota(p.mailQuotaMb || "500", "Cota por conta de e-mail");
   const dbs = safeQuota(p.databases, "Bancos");
   const disk = safeQuota(p.diskQuotaMb, "Disco (MB)");
   const bw = safeQuota(p.bandwidthMb || "unlimited", "Tráfego");
@@ -49,6 +51,8 @@ export async function savePackage(p: Record<string, string>) {
     'if [ ! -f "$PKG" ]; then cp /usr/local/hestia/data/packages/default.pkg "$PKG"; fi',
     `sed -i "s/^WEB_DOMAINS=.*/WEB_DOMAINS='${web}'/" "$PKG"`,
     `sed -i "s/^MAIL_DOMAINS=.*/MAIL_DOMAINS='${mail}'/" "$PKG"`,
+    `sed -i "s/^MAIL_ACCOUNTS=.*/MAIL_ACCOUNTS='${mailAccounts}'/" "$PKG"`,
+    `if grep -q "^MHOST_MAIL_QUOTA_MB=" "$PKG"; then sed -i "s/^MHOST_MAIL_QUOTA_MB=.*/MHOST_MAIL_QUOTA_MB='${mailQuotaMb}'/" "$PKG"; else echo "MHOST_MAIL_QUOTA_MB='${mailQuotaMb}'" >> "$PKG"; fi`,
     `sed -i "s/^DATABASES=.*/DATABASES='${dbs}'/" "$PKG"`,
     `sed -i "s/^DISK_QUOTA=.*/DISK_QUOTA='${disk}'/" "$PKG"`,
     `sed -i "s/^BANDWIDTH=.*/BANDWIDTH='${bw}'/" "$PKG"`,

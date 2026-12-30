@@ -94,7 +94,7 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
                   <span className="font-mono font-semibold text-teal-600 shrink-0">{formatDiskQuota(pkg.diskQuotaMb)}</span>
                 </div>
                 <div className="font-mono text-[11px] text-slate-500">
-                  {pkg.webDomains} dom · {pkg.mailDomains} mail · {pkg.databases} DB · {formatDiskQuota(pkg.diskQuotaMb)}
+                  {pkg.webDomains === "unlimited" ? "∞" : pkg.webDomains} dom · {pkg.mailAccounts === "unlimited" ? "∞" : (pkg.mailAccounts || pkg.mailDomains)} e-mails{pkg.mailQuotaMb ? ` (${formatDiskQuota(pkg.mailQuotaMb)}/conta)` : ""} · {pkg.databases === "unlimited" ? "∞" : pkg.databases} DB · {formatDiskQuota(pkg.diskQuotaMb)}
                 </div>
                 <div className="flex gap-1.5 pt-1">
                   <button type="button" onClick={() => { setEditPkg(pkg); setModalOpen(true); }} className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 py-1.5 font-medium text-slate-700 hover:bg-slate-50"><Pencil className="h-3 w-3" />Editar</button>
@@ -113,7 +113,7 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
         <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-x-auto text-xs">
           <table className="w-full text-left">
             <thead className="border-b border-slate-200 text-slate-500">
-              <tr><th className="px-4 py-2.5 font-medium">Plano</th><th className="px-4 py-2.5 font-medium">Escopo / Dono</th><th className="px-4 py-2.5 font-medium">Disco</th><th className="px-4 py-2.5 font-medium">Domínios</th><th className="px-4 py-2.5 font-medium">E-mails</th><th className="px-4 py-2.5 font-medium">Bancos</th><th className="px-4 py-2.5 text-right font-medium">Ações</th></tr>
+              <tr><th className="px-4 py-2.5 font-medium">Plano</th><th className="px-4 py-2.5 font-medium">Escopo / Dono</th><th className="px-4 py-2.5 font-medium">Disco</th><th className="px-4 py-2.5 font-medium">Domínios</th><th className="px-4 py-2.5 font-medium">Contas E-mail</th><th className="px-4 py-2.5 font-medium">Bancos</th><th className="px-4 py-2.5 text-right font-medium">Ações</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono">
               {filtered.map((pkg) => {
@@ -129,7 +129,7 @@ export function PlansView({ data, onAction, busy }: ActionProps) {
                     </td>
                     <td className="px-4 py-2.5 text-teal-600">{formatDiskQuota(pkg.diskQuotaMb)}</td>
                     <td className="px-4 py-2.5">{pkg.webDomains}</td>
-                    <td className="px-4 py-2.5">{pkg.mailDomains}</td>
+                    <td className="px-4 py-2.5">{pkg.mailAccounts || pkg.mailDomains}{pkg.mailQuotaMb ? ` (${formatDiskQuota(pkg.mailQuotaMb)})` : ""}</td>
                     <td className="px-4 py-2.5">{pkg.databases}</td>
                     <td className="px-4 py-2.5 text-right font-sans">
                       <button type="button" onClick={() => { setEditPkg(pkg); setModalOpen(true); }} className="text-teal-600 hover:underline mr-3">Editar</button>

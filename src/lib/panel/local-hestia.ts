@@ -154,6 +154,8 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
     name,
     webDomains: p.WEB_DOMAINS || "unlimited",
     mailDomains: p.MAIL_DOMAINS || "unlimited",
+    mailAccounts: p.MAIL_ACCOUNTS || "unlimited",
+    mailQuotaMb: p.MHOST_MAIL_QUOTA_MB || "",
     databases: p.DATABASES || "unlimited",
     diskQuotaMb: p.DISK_QUOTA || "unlimited",
     bandwidthMb: p.BANDWIDTH || "unlimited",
