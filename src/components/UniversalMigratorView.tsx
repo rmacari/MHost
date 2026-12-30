@@ -31,6 +31,7 @@ export function UniversalMigratorView({ data, onDone }: Props) {
   const autoScrollLabel =
     locale === "en" ? "Auto-scroll" : locale === "es" ? "Desplazamiento automático" : "Auto rolagem";
   const [autoScroll, setAutoScroll] = useState(true);
+  const [creatingReseller, setCreatingReseller] = useState(false);
   const logPreRef = useRef<HTMLPreElement | null>(null);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [authMode, setAuthMode] = useState<"password" | "key">("key");
@@ -571,17 +572,57 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                     </div>
                   </div>
 
-                  {migMode === "reseller-per-site" ? (
+                  {migMode === "reseller-per-site" ? (() => {
+                    const existingResellers = data.clients
+                      .filter((c) => c.role === "reseller" && c.username !== "mhostadmin")
+                      .map((c) => c.username);
+                    const originResellers = [...new Set((inventory.accounts ?? []).map((a) => a.username).filter(Boolean))]
+                      .filter((u) => !existingResellers.includes(u));
+                    const activeReseller = resellerUser || existingResellers[0] || originResellers[0] || "";
+                    const inKnownList = existingResellers.includes(activeReseller) || originResellers.includes(activeReseller);
+                    const showNewInput = creatingReseller || (!inKnownList && (existingResellers.length > 0 || originResellers.length > 0));
+                    return (
                     <div className="flex flex-wrap items-center gap-2.5 pt-1 border-t border-slate-200/70">
                       <label className="flex items-center gap-1.5 font-medium text-slate-600">
                         Revenda dona:
-                        <input
-                          value={resellerUser || inventory.accounts?.[0]?.username || ""}
-                          onChange={(e) => setResellerUser(e.target.value)}
-                          placeholder="ex: rickmacari"
-                          className="w-36 rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 font-mono font-semibold text-slate-900"
-                        />
+                        <select
+                          value={showNewInput ? "__new__" : activeReseller}
+                          onChange={(e) => {
+                            if (e.target.value === "__new__") {
+                              setCreatingReseller(true);
+                              setResellerUser("");
+                            } else {
+                              setCreatingReseller(false);
+                              setResellerUser(e.target.value);
+                            }
+                          }}
+                          className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 font-semibold text-slate-900"
+                        >
+                          {existingResellers.length > 0 && (
+                            <optgroup label="Revendas existentes neste servidor">
+                              {existingResellers.map((r) => (
+                                <option key={r} value={r}>{r} (existente)</option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {originResellers.length > 0 && (
+                            <optgroup label="Detectada no servidor de origem">
+                              {originResellers.map((r) => (
+                                <option key={r} value={r}>{r} (criar da origem)</option>
+                              ))}
+                            </optgroup>
+                          )}
+                          <option value="__new__">+ Criar nova revenda...</option>
+                        </select>
                       </label>
+                      {showNewInput && (
+                        <input
+                          value={resellerUser}
+                          onChange={(e) => setResellerUser(e.target.value.replace(/[^a-zA-Z0-9._-]/g, ""))}
+                          placeholder="nova_revenda"
+                          className="w-36 rounded-xl border border-indigo-300 bg-white px-2.5 py-1.5 font-mono font-semibold text-slate-900"
+                        />
+                      )}
                       <label className="flex items-center gap-1.5 font-medium text-slate-600">
                         Plano da Revenda:
                         <select value={resellerPlan} onChange={(e) => setResellerPlan(e.target.value)} className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 font-semibold text-slate-800">
@@ -603,7 +644,8 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                         </select>
                       </label>
                     </div>
-                  ) : (
+                    );
+                  })() : (
                     <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/70">
                       <span className="font-semibold text-slate-700">Planos:</span>
                       <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
