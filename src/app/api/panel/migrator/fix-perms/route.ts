@@ -33,7 +33,7 @@ export async function POST(req: Request) {
         `  chown "$O:www-data" "$D" 2>/dev/null || true; ` +
         `  chmod 0751 "$D" 2>/dev/null || true; ` +
         `  find "$D" -mindepth 1 -type d -exec chmod 0755 {} + 2>/dev/null || true; ` +
-        `  find "$D" -type f -exec chmod 0644 {} + 2>/dev/null || true; ` +
+        `  find "$D" -type f ! -name '.env' -exec chmod 0644 {} + 2>/dev/null || true; ` +
         `  if [ -f "$D/index.php" ] && [ -f "$D/index.html" ] && grep -qiE "working on it|MHOST-DEFAULT-SKELETON" "$D/index.html" 2>/dev/null; then rm -f "$D/index.html"; fi; ` +
         `  if [ -f "$D/artisan" ] && [ -f "$D/public/index.php" ]; then v-change-web-domain-docroot "$O" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true; [ -f "$D/public/.htaccess" ] && [ -f "$D/.htaccess" ] && rm -f "$D/.htaccess"; chmod -R 0775 "$D/storage" "$D/bootstrap/cache" 2>/dev/null || true; fi; ` +
         `  if [ -f "$D/wp-config.php" ]; then for WPD in "$D/wp-content/uploads" "$D/wp-content/cache" "$D/wp-content/upgrade"; do [ -d "$WPD" ] && chmod -R 0775 "$WPD" 2>/dev/null || true; done; fi; ` +

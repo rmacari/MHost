@@ -323,7 +323,7 @@ export async function POST(req: Request) {
           `chown "$EFF_OWNER:www-data" "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`,
           `chmod 0751 "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`,
           `find "/home/$EFF_OWNER/web/${dom}/public_html" -mindepth 1 -type d -exec chmod 0755 {} + 2>/dev/null || true`,
-          `find "/home/$EFF_OWNER/web/${dom}/public_html" -type f -exec chmod 0644 {} + 2>/dev/null || true`,
+          `find "/home/$EFF_OWNER/web/${dom}/public_html" -type f ! -name '.env' -exec chmod 0644 {} + 2>/dev/null || true`,
           `if [ -f "/home/$EFF_OWNER/web/${dom}/public_html/index.html" ] && grep -qiE "working on it|MHOST-DEFAULT-SKELETON" "/home/$EFF_OWNER/web/${dom}/public_html/index.html" 2>/dev/null; then rm -f "/home/$EFF_OWNER/web/${dom}/public_html/index.html"; fi`,
           // Auto-detect & configure WordPress, Laravel, Node.js (PM2), and Docker apps
           `( set +e; WEB_DIR="/home/$EFF_OWNER/web/${dom}/public_html"; ` +

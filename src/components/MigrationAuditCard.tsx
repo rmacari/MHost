@@ -27,6 +27,8 @@ interface AuditRow {
   srcMailCount: number | null;
   destMailMb: number;
   srcMailMb: number | null;
+  destMailMsgs?: number;
+  srcMailMsgs?: number | null;
   dbCount: number;
   destTables: number;
   srcTables: number | null;
@@ -273,8 +275,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
 
   async function handleFixPerms() {
     if (!result) return;
-    const targets = result.rows.filter((r) => r.httpCode === "403").map((r) => r.domain);
-    const list = targets.length > 0 ? targets : domains.map((d) => d.domain);
+    const list = domains.map((d) => d.domain);
     if (list.length === 0) return;
     setFixingPerms(true);
     setError(null);
@@ -455,6 +456,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                   const hasMail = r.destMailCount > 0 || (r.srcMailCount ?? 0) > 0 || r.destMailMb > 0 || (r.srcMailMb ?? 0) > 0;
                   const mailDiff =
                     (r.srcMailCount !== null && r.destMailCount !== r.srcMailCount) ||
+                    (r.srcMailMsgs !== null && r.srcMailMsgs !== undefined && r.srcMailMsgs > 0 && (r.destMailMsgs ?? 0) < r.srcMailMsgs) ||
                     (r.srcMailMb !== null && r.srcMailMb > 5 && Math.abs(r.destMailMb - r.srcMailMb) / Math.max(1, r.srcMailMb) > 0.15);
                   const dbMismatch =
                     r.dbError || (r.dbCount > 0 && r.srcTables !== null && r.destTables < r.srcTables);
@@ -505,6 +507,9 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                           </span>
                           <span className="text-[10px] text-slate-500 pl-1">
                             {r.srcMailMb !== null ? `${fmtMb(r.srcMailMb)} / ${fmtMb(r.destMailMb)}` : fmtMb(r.destMailMb)}
+                            {(r.destMailMsgs !== undefined || r.srcMailMsgs !== undefined) && ((r.destMailMsgs ?? 0) > 0 || (r.srcMailMsgs ?? 0) > 0)
+                              ? ` · ${r.srcMailMsgs !== null && r.srcMailMsgs !== undefined ? `${(r.destMailMsgs ?? 0).toLocaleString()}/${r.srcMailMsgs.toLocaleString()}` : (r.destMailMsgs ?? 0).toLocaleString()} msgs`
+                              : ""}
                           </span>
                         </div>
                       )}
