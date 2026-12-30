@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowRightLeft, FileText, Flame, Globe, GripVertical, HardDrive, Lock, RotateCcw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
+import { ArrowRightLeft, FileText, Flame, Globe, GripVertical, HardDrive, Lock, Pencil, RotateCcw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
+import { ChangeHostnameModal } from "./ChangeHostnameModal";
 
 const PRESET_LABELS: Record<string, string> = {
   webhosting: "Webhosting Padrão",
@@ -26,6 +27,7 @@ export function OverviewSnapshot({ data, onJump, onOpenDomain }: Props) {
   const [order, setOrder] = useState<SectionId[]>(DEFAULT_ORDER);
   const [dragging, setDragging] = useState<SectionId | null>(null);
   const [dragOver, setDragOver] = useState<SectionId | null>(null);
+  const [hostnameModalOpen, setHostnameModalOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -150,7 +152,16 @@ export function OverviewSnapshot({ data, onJump, onOpenDomain }: Props) {
       return (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
           <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-3">
-            <div className="font-semibold text-sm text-slate-900">Identidade do Servidor</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-semibold text-sm text-slate-900">Identidade do Servidor</div>
+              <button
+                type="button"
+                onClick={() => setHostnameModalOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-100"
+              >
+                <Pencil className="h-3 w-3" />Alterar hostname
+              </button>
+            </div>
             <div className="space-y-2 font-mono">
               <div className="flex justify-between gap-2"><span className="text-slate-500 font-sans">Hostname</span><span className="truncate">{data.system.hostname}</span></div>
               <div className="flex justify-between gap-2"><span className="text-slate-500 font-sans">Sistema</span><span className="truncate">{data.system.osName}</span></div>
@@ -326,6 +337,11 @@ export function OverviewSnapshot({ data, onJump, onOpenDomain }: Props) {
           {renderSection(secId)}
         </div>
       ))}
+      <ChangeHostnameModal
+        open={hostnameModalOpen}
+        currentHostname={data.system.hostname}
+        onClose={() => setHostnameModalOpen(false)}
+      />
     </div>
   );
 }
