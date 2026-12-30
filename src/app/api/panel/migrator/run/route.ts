@@ -345,7 +345,7 @@ export async function POST(req: Request) {
             `  v-change-web-domain-docroot "$EFF_OWNER" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true; ` +
             `  [ -f "$WEB_DIR/public/.htaccess" ] && [ -f "$WEB_DIR/.htaccess" ] && rm -f "$WEB_DIR/.htaccess"; ` +
             `  TPL_DIR="/usr/local/hestia/data/templates/web/php-fpm"; ` +
-            `  if [ -f "$TPL_DIR/PHP-${php}.tpl" ]; then [ -f "$TPL_DIR/PHP-${php}-laravel.tpl" ] || sed 's|:%docroot%:|:%home%/%user%/web/%domain%/public_html:%docroot%:|g' "$TPL_DIR/PHP-${php}.tpl" > "$TPL_DIR/PHP-${php}-laravel.tpl"; v-change-web-domain-backend-tpl "$EFF_OWNER" '${dom}' "PHP-${php}-laravel" >/dev/null 2>&1 || true; fi; ` +
+            `  if [ -f "$TPL_DIR/PHP-${php}.tpl" ]; then sed 's|:/home/%user%/web/%domain%/public_html:|:/home/%user%/web/%domain%:|g' "$TPL_DIR/PHP-${php}.tpl" > "$TPL_DIR/PHP-${php}-laravel.tpl"; v-change-web-domain-backend-tpl "$EFF_OWNER" '${dom}' "PHP-${php}-laravel" >/dev/null 2>&1 || true; v-rebuild-web-domain "$EFF_OWNER" '${dom}' yes >/dev/null 2>&1 || true; fi; ` +
             `  chmod -R 775 "$WEB_DIR/storage" "$WEB_DIR/bootstrap/cache" 2>/dev/null || true; ` +
             `  LV_PKGS=""; for EXT in mbstring xml bcmath intl zip curl mysql gd; do P="php${safePhp}-$EXT"; dpkg -s "$P" >/dev/null 2>&1 || { apt-cache show "$P" >/dev/null 2>&1 && LV_PKGS="$LV_PKGS $P"; }; done; ` +
             `  if [ -n "$LV_PKGS" ]; then DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq $LV_PKGS >/dev/null 2>&1 && systemctl reload "php${safePhp}-fpm" >/dev/null 2>&1 || true; fi; ` +
@@ -393,8 +393,8 @@ export async function POST(req: Request) {
             `mysql -N -B -e "SELECT DISTINCT User, Host FROM mysql.db WHERE (Db='$DBN' OR REPLACE(Db, CHAR(92), '')='$DBN') AND User NOT IN ('root','admin','mariadb.sys','mysql.sys','mysql.session','debian-sys-maint','pma','roundcube','phpmyadmin','apsc','horde','')" 2>/dev/null | while read -r U H; do\n` +
             `  echo "$U" | grep -Eq '^[a-zA-Z0-9._-]+$' || continue\n` +
             `  echo "$H" | grep -Eq '^[a-zA-Z0-9.%_:-]+$' || continue\n` +
-            `  CU="$(mysql -N -B -e "SHOW CREATE USER '$U'@'$H'" 2>/dev/null | sed -E 's/^CREATE USER /CREATE USER IF NOT EXISTS /; s/ PASSWORD EXPIRE DEFAULT//g; s/ FAILED_LOGIN_ATTEMPTS [0-9]+//g; s/ PASSWORD_LOCK_TIME [0-9]+//g; s/$/;/' || true)"\n` +
-            `  GR="$(mysql -N -B -e "SHOW GRANTS FOR '$U'@'$H'" 2>/dev/null | sed 's/$/;/' || true)"\n` +
+            `  CU="$(mysql -N -B -r -e "SHOW CREATE USER '$U'@'$H'" 2>/dev/null | sed -E 's/^CREATE USER /CREATE USER IF NOT EXISTS /; s/ PASSWORD EXPIRE DEFAULT//g; s/ FAILED_LOGIN_ATTEMPTS [0-9]+//g; s/ PASSWORD_LOCK_TIME [0-9]+//g; s/$/;/' || true)"\n` +
+            `  GR="$(mysql -N -B -r -e "SHOW GRANTS FOR '$U'@'$H'" 2>/dev/null | sed 's/$/;/' || true)"\n` +
             `  [ -n "$CU" ] && printf '%s\\n' "$CU"\n` +
             `  [ -n "$GR" ] && printf '%s\\n' "$GR"\n` +
             `  if [ "$H" = "%" ] && [ -n "$CU" ]; then\n` +

@@ -75,6 +75,8 @@ const I18N = {
     filesUnit: "arq.",
     mailUnit: "contas",
     previewBtn: "Visualizar",
+    repairRowBtn: "Reparar",
+    repairingRow: "Reparando...",
     previewTitle: (d: string) => `Comparação Visual — ${d}`,
     previewSub: "Compare a página atual no ar com o novo servidor MHost sem alterar o DNS.",
     liveOrigin: "Servidor Atual (DNS Público)",
@@ -118,6 +120,8 @@ const I18N = {
     filesUnit: "files",
     mailUnit: "accts",
     previewBtn: "Preview",
+    repairRowBtn: "Repair",
+    repairingRow: "Repairing...",
     previewTitle: (d: string) => `Visual Comparison — ${d}`,
     previewSub: "Compare the live site with the new MHost server without changing DNS.",
     liveOrigin: "Current Server (Public DNS)",
@@ -161,6 +165,8 @@ const I18N = {
     filesUnit: "arch.",
     mailUnit: "ctas",
     previewBtn: "Ver",
+    repairRowBtn: "Reparar",
+    repairingRow: "Reparando...",
     previewTitle: (d: string) => `Comparación Visual — ${d}`,
     previewSub: "Compara el sitio actual en línea con el nuevo servidor MHost sin cambiar el DNS.",
     liveOrigin: "Servidor Actual (DNS Público)",
@@ -270,8 +276,37 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
   const [copied, setCopied] = useState(false);
   const [previewDomain, setPreviewDomain] = useState<string | null>(null);
   const [fixingPerms, setFixingPerms] = useState(false);
+  const [fixingDomain, setFixingDomain] = useState<string | null>(null);
 
   const count403 = result ? result.rows.filter((r) => r.httpCode === "403").length : 0;
+
+  async function handleFixSingle(dom: string, is403: boolean) {
+    setFixingDomain(dom);
+    setError(null);
+    try {
+      const res = await fetch("/api/panel/migrator/fix-perms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          domains: [dom],
+          domains403: is403 ? [dom] : [],
+          host,
+          port,
+          sshUser,
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok || !j.ok) {
+        setError(j.error || `Falha ao reparar ${dom}.`);
+      } else {
+        await runAudit();
+      }
+    } catch {
+      setError(`Erro de rede ao reparar ${dom}.`);
+    } finally {
+      setFixingDomain(null);
+    }
+  }
 
   async function handleFixPerms() {
     if (!result) return;
@@ -548,13 +583,26 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                       )}
                     </td>
                     <td className="px-3 py-2 text-right font-sans">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewDomain(r.domain)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 text-[11px] font-semibold text-teal-700"
-                      >
-                        <Eye className="h-3 w-3" />{L.previewBtn}
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {r.status !== "ok" && (
+                          <button
+                            type="button"
+                            disabled={fixingPerms || loading || fixingDomain !== null}
+                            onClick={() => void handleFixSingle(r.domain, r.httpCode === "403")}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-800 disabled:opacity-50"
+                          >
+                            {fixingDomain === r.domain ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wrench className="h-3 w-3" />}
+                            {fixingDomain === r.domain ? L.repairingRow : L.repairRowBtn}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDomain(r.domain)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 text-[11px] font-semibold text-teal-700"
+                        >
+                          <Eye className="h-3 w-3" />{L.previewBtn}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                   );
