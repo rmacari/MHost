@@ -18,7 +18,7 @@ import {
   savePackage,
 } from "@/lib/panel/server-actions";
 import { isSubdomain, verifyDomainOwnership } from "@/lib/domain-verify";
-import { canAccessOwner, countResellerClients, deletePackageOwner, deletePanelAccount, getDefaultPackage, getPackageOwner, getPackagesByOwner, registerPanelAccount, setDefaultPackage, setPackageOwner, setPanelAccountRole } from "@/lib/rbac";
+import { canAccessOwner, countResellerClients, deletePackageOwner, deletePanelAccount, getDefaultPackage, getPackageOwner, getPackagesByOwner, pruneOrphanResellerClients, registerPanelAccount, setDefaultPackage, setPackageOwner, setPanelAccountRole } from "@/lib/rbac";
 
 const ADMIN_ONLY_ACTIONS = new Set([
   "fw-add",
@@ -156,7 +156,11 @@ export async function POST(req: Request) {
         const [maxCliRaw, resDiskRaw, cliDiskRaw] = limCheck.stdout.trim().split("|");
         const maxCli = Number(maxCliRaw);
         if (maxCliRaw && maxCliRaw !== "unlimited" && Number.isFinite(maxCli) && maxCli > 0) {
-          const curCount = await countResellerClients(ctx.effective);
+          const usersRes = await runOnHost(`${cmd}v-list-users plain 2>/dev/null | awk '{print $1}'`, 8000);
+          const realUsers = new Set(usersRes.stdout.split("\n").map((s) => s.trim()).filter(Boolean));
+          const curCount = realUsers.size > 0
+            ? await pruneOrphanResellerClients(ctx.effective, realUsers)
+            : await countResellerClients(ctx.effective);
           if (curCount >= maxCli) {
             return NextResponse.json(
               { ok: false, error: `Limite da revenda atingido: seu plano permite no máximo ${maxCli} conta(s) de cliente (atual: ${curCount}).` },
@@ -254,7 +258,11 @@ export async function POST(req: Request) {
       if (u === "mhostadmin" || u === "admin" || u === "root" || u === ctx.effective || u === ctx.actor) {
         return NextResponse.json({ ok: false, error: "Esta conta administrativa protegida não pode ser apagada." }, { status: 400 });
       }
-      const subClients = await countResellerClients(u);
+      const usersRes = await runOnHost(`${cmd}v-list-users plain 2>/dev/null | awk '{print $1}'`, 8000);
+      const realUsers = new Set(usersRes.stdout.split("\n").map((s) => s.trim()).filter(Boolean));
+      const subClients = realUsers.size > 0
+        ? await pruneOrphanResellerClients(u, realUsers)
+        : await countResellerClients(u);
       if (subClients > 0) {
         return NextResponse.json({ ok: false, error: `Esta revenda ainda possui ${subClients} cliente(s) vinculado(s). Remova ou transfira os clientes antes de apagar a revenda.` }, { status: 400 });
       }

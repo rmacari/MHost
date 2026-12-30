@@ -127,6 +127,23 @@ export async function countResellerClients(reseller: string): Promise<number> {
   return rows.length;
 }
 
+export async function pruneOrphanResellerClients(reseller: string, realUsers: Set<string>): Promise<number> {
+  await ensureDatabase();
+  const rows = await db
+    .select()
+    .from(panelAccounts)
+    .where(eq(panelAccounts.resellerOwner, reseller));
+  let alive = 0;
+  for (const r of rows) {
+    if (realUsers.has(r.username)) {
+      alive++;
+    } else {
+      await db.delete(panelAccounts).where(eq(panelAccounts.username, r.username));
+    }
+  }
+  return alive;
+}
+
 export async function deletePanelAccount(username: string): Promise<void> {
   await ensureDatabase();
   await db.delete(panelAccounts).where(eq(panelAccounts.username, username));
