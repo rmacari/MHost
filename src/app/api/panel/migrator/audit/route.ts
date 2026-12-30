@@ -150,6 +150,7 @@ export async function POST(req: Request) {
         'echo "===SRC_TABLES==="',
         'mysql -N -B -e "SELECT table_schema, COUNT(*), ROUND(COALESCE(SUM(data_length + index_length), 0) / 1048576) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
         'PLESK_DOCS="$(mysql -N -B psa -e "SELECT d.name, h.www_root FROM domains d JOIN hosting h ON h.dom_id=d.id" 2>/dev/null || true)"',
+        'PLESK_MAILS="$(mysql -N -B psa -e "SELECT d.name, COUNT(*) FROM mail m JOIN domains d ON d.id=m.dom_id WHERE m.postbox=\'true\' GROUP BY d.name" 2>/dev/null || true)"',
         'echo "===SRC_DOMS==="',
         ...safeDomains.map((d) => {
           const endsWithPublic = d.docroot && /\/public\/?$/.test(d.docroot);
@@ -165,7 +166,9 @@ export async function POST(req: Request) {
             `${docAssign}; SMB=""; SFC=""; ` +
             `if [ -n "$P" ] && [ -d "$P" ]; then SMB="$(du -sm "$P" 2>/dev/null | awk '{print $1}' || echo 0)"; SFC="$(find "$P" -type f 2>/dev/null | wc -l | tr -d '[:space:]' || echo 0)"; fi; ` +
             `MD=""; if [ -d "/var/qmail/mailnames/${d.domain}" ]; then MD="/var/qmail/mailnames/${d.domain}"; else MD="$(find /home -maxdepth 3 -type d -path "*/mail/${d.domain}" 2>/dev/null | head -n1 || true)"; fi; ` +
-            `SMC="0"; SMMB="0"; if [ -n "$MD" ] && [ -d "$MD" ]; then SMC="$(find "$MD" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d '[:space:]' || echo 0)"; SMMB="$(du -sm "$MD" 2>/dev/null | awk '{print $1}' || echo 0)"; fi; ` +
+            `SMC="$(printf '%s\\n' "$PLESK_MAILS" | awk -F'\\t' -v dom='${d.domain}' '$1==dom {print $2; exit}')"; SMMB="0"; ` +
+            `if [ -z "$SMC" ]; then if [ -n "$MD" ] && [ -d "$MD" ]; then SMC="$(find "$MD" -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name '@*' 2>/dev/null | wc -l | tr -d '[:space:]' || echo 0)"; else SMC="0"; fi; fi; ` +
+            `if [ -n "$MD" ] && [ -d "$MD" ]; then SMMB="$(du -sm "$MD" 2>/dev/null | awk '{print $1}' || echo 0)"; fi; ` +
             `echo "${d.domain}|$SMB|$SFC|$SMC|$SMMB"`
           );
         }),

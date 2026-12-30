@@ -226,15 +226,22 @@ export function UpdatesCard() {
             Atualizações de segurança dentro da mesma versão LTS (sem troca de versão do sistema operacional e sem reboot automático).
           </p>
         </div>
-        <button
-          type="button"
-          disabled={busy || running || selfRunning}
-          onClick={checkAll}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${busy || running ? "animate-spin" : ""}`} />
-          {busy ? t("updates.checking") : t("updates.checkBtn")}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {info?.serverTimezone && (
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] text-slate-600">
+              Fuso do servidor (cron): {info.serverTimezone}
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={busy || running || selfRunning}
+            onClick={checkAll}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${busy || running ? "animate-spin" : ""}`} />
+            {busy ? t("updates.checking") : t("updates.checkBtn")}
+          </button>
+        </div>
       </div>
 
       {/* Banner evidente de verificação em andamento */}
@@ -340,55 +347,57 @@ export function UpdatesCard() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-sm text-slate-900">{t("updates.mhostPanel")}</span>
-            <span className={`rounded-full px-2.5 py-0.5 font-mono ${info?.updateAvailable ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-700"}`}>
-              v{info?.mhostVersion ?? pkg.version}{info?.updateAvailable ? " · Nova versão" : ""}
-            </span>
-          </div>
-          <p className="text-slate-500">
-            {info?.gitConnected
-              ? `Conectado ao Git (${info.gitCommit}) · Última verificação: ${formatCheckTime(info.lastCheckAt)}`
-              : "Instalação local sincronizada (conecte ao GitHub para update 1-clique)."}
-          </p>
-
-          {/* Auto-Update & Verificação Diária */}
-          {info?.gitConnected && (
-            <div className="rounded-xl bg-white border border-slate-200/90 p-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-2 font-medium text-slate-800 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    disabled={savingAuto}
-                    checked={Boolean(info.autoUpdateEnabled)}
-                    onChange={(e) => saveAutoUpdate(e.target.checked, info.autoUpdateHour ?? 4)}
-                    className="h-4 w-4 rounded accent-teal-600 cursor-pointer"
-                  />
-                  {t("updates.autoUpdateLabel")}
-                </label>
-                <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
-                  <Clock className="h-3.5 w-3.5" />
-                  <span>{t("updates.dailyAt")}</span>
-                  <select
-                    disabled={savingAuto}
-                    value={info.autoUpdateHour ?? 4}
-                    onChange={(e) => saveAutoUpdate(Boolean(info.autoUpdateEnabled), Number(e.target.value))}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-700"
-                  >
-                    {Array.from({ length: 24 }, (_, h) => (
-                      <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <p className="text-[11px] text-slate-500">
-                {info.autoUpdateEnabled
-                  ? "Verificação diária ativa via cron: aplica e reinicia automaticamente apenas quando houver nova versão."
-                  : "Verificação diária ativa: avisa aqui quando houver nova versão, sem reiniciar automaticamente."}
-              </p>
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3 flex flex-col justify-between">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-sm text-slate-900">{t("updates.mhostPanel")}</span>
+              <span className={`rounded-full px-2.5 py-0.5 font-mono ${info?.updateAvailable ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-700"}`}>
+                v{info?.mhostVersion ?? pkg.version}{info?.updateAvailable ? " · Nova versão" : ""}
+              </span>
             </div>
-          )}
+            <p className="text-slate-500 truncate">
+              {info?.gitConnected
+                ? `Conectado ao Git (${info.gitCommit}) · Última verificação: ${formatCheckTime(info.lastCheckAt)}`
+                : "Instalação local sincronizada (conecte ao GitHub para update 1-clique)."}
+            </p>
+
+            {/* Auto-Update & Verificação Diária */}
+            {info?.gitConnected && (
+              <div className="rounded-xl bg-white border border-slate-200/90 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 font-medium text-slate-800 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      disabled={savingAuto}
+                      checked={Boolean(info.autoUpdateEnabled)}
+                      onChange={(e) => saveAutoUpdate(e.target.checked, info.autoUpdateHour ?? 4)}
+                      className="h-4 w-4 rounded accent-teal-600 cursor-pointer"
+                    />
+                    {t("updates.autoUpdateLabel")}
+                  </label>
+                  <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>{t("updates.dailyAt")}</span>
+                    <select
+                      disabled={savingAuto}
+                      value={info.autoUpdateHour ?? 4}
+                      onChange={(e) => saveAutoUpdate(Boolean(info.autoUpdateEnabled), Number(e.target.value))}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-700"
+                    >
+                      {Array.from({ length: 24 }, (_, h) => (
+                        <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  {info.autoUpdateEnabled
+                    ? "Verificação diária ativa via cron: aplica e reinicia automaticamente apenas quando houver nova versão."
+                    : "Verificação diária ativa: avisa aqui quando houver nova versão, sem reiniciar automaticamente."}
+                </p>
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
@@ -422,14 +431,8 @@ export function UpdatesCard() {
             <p className="text-slate-500 font-mono truncate">
               {info?.aptPackages?.length ? info.aptPackages.slice(0, 6).join(", ") : "Nenhum pacote pendente."}
               {info?.rebootRequired ? " · Reboot recomendado" : ""}
+              {info?.aptLastRunAt ? ` · Último auto-update: ${formatCheckTime(info.aptLastRunAt)}` : ""}
             </p>
-            {(info?.serverTimezone || info?.aptLastRunAt) && (
-              <p className="text-[11px] text-slate-500">
-                {info.serverTimezone ? `Fuso do servidor (cron): ${info.serverTimezone}` : ""}
-                {info.serverTimezone && info.aptLastRunAt ? " · " : ""}
-                {info.aptLastRunAt ? `Último auto-update: ${formatCheckTime(info.aptLastRunAt)}` : ""}
-              </p>
-            )}
             <div className="rounded-xl bg-white border border-slate-200/90 p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="inline-flex items-center gap-2 font-medium text-slate-800 cursor-pointer select-none">

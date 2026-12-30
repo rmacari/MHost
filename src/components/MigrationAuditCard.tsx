@@ -666,7 +666,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
               <div className="rounded-xl border border-teal-300 overflow-hidden">
                 <div className="bg-teal-50 border-b border-teal-200 px-3 py-2 flex items-center justify-between text-xs font-semibold text-teal-800">
                   <span>{L.newDest}</span>
-                  <span className="font-mono text-[11px] text-teal-700">127.0.0.1</span>
+                  <span className="font-mono text-[11px] text-teal-700">{result?.serverIp || "MHost Local"}</span>
                 </div>
                 <iframe
                   src={`/api/panel/migrator/preview?domain=${encodeURIComponent(previewDomain)}`}
