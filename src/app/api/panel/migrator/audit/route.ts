@@ -67,7 +67,10 @@ export async function POST(req: Request) {
   // 1) Local destination audit (HTTP, du -sm, SSL, MariaDB tables, Rspamd, public IP)
   const localChecks = [
     'export PATH="$PATH:/usr/local/hestia/bin"',
-    'echo "===IP==="; curl -4s --max-time 4 https://api.ipify.org || hostname -I | awk \'{print $1}\'',
+    'TARGET_IP="$(v-list-sys-ips plain 2>/dev/null | head -n1 | awk \'{print $1}\' || true)"',
+    '[ -z "$TARGET_IP" ] && TARGET_IP="$(hostname -I 2>/dev/null | awk \'{print $1}\' || true)"',
+    '[ -z "$TARGET_IP" ] && TARGET_IP="127.0.0.1"',
+    'echo "===IP==="; curl -4s --max-time 4 https://api.ipify.org || echo "$TARGET_IP"',
     'echo "===RSPAMD==="; rspamadm configtest >/dev/null 2>&1 && echo "OK" || echo "ERR"',
     'echo "===DBTABLES==="; mariadb -N -B -e "SELECT table_schema, COUNT(*) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
     'echo "===DOMS==="',
@@ -75,8 +78,9 @@ export async function POST(req: Request) {
       `O="$(v-search-domain-owner '${domain}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"; ` +
         `MB="0"; [ -n "$O" ] && [ -d "/home/$O/web/${domain}/public_html" ] && MB="$(du -sm "/home/$O/web/${domain}/public_html" 2>/dev/null | awk '{print $1}' || echo 0)"; ` +
         `SSL="0"; [ -n "$O" ] && [ -s "/home/$O/conf/web/${domain}/ssl/${domain}.crt" ] && openssl x509 -in "/home/$O/conf/web/${domain}/ssl/${domain}.crt" -noout -checkend 0 >/dev/null 2>&1 && SSL="1"; ` +
-        `BODY_TMP="$(mktemp)"; CODE="$(curl -k -sS --max-time 5 --resolve '${domain}:443:127.0.0.1' --resolve '${domain}:80:127.0.0.1' -o "$BODY_TMP" -w '%{http_code}' 'https://${domain}/' 2>/dev/null || echo 000)"; ` +
-        `if [ "$CODE" = "000" ]; then CODE="$(curl -sS --max-time 5 --resolve '${domain}:80:127.0.0.1' -o "$BODY_TMP" -w '%{http_code}' 'http://${domain}/' 2>/dev/null || echo 000)"; fi; ` +
+        `BODY_TMP="$(mktemp)"; CODE="$(curl -k -sSL --max-time 6 --max-redirs 3 --resolve "${domain}:443:$TARGET_IP" --resolve "${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" -o "$BODY_TMP" -w '%{http_code}' 'https://${domain}/' 2>/dev/null || true)"; ` +
+        `[ -z "$CODE" ] && CODE="000"; ` +
+        `if [ "$CODE" = "000" ]; then CODE="$(curl -sSL --max-time 6 --max-redirs 3 --resolve "${domain}:80:$TARGET_IP" --resolve "${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" -o "$BODY_TMP" -w '%{http_code}' 'http://${domain}/' 2>/dev/null || true)"; [ -z "$CODE" ] && CODE="000"; fi; ` +
         `DBERR="0"; grep -qiE "Error establishing a database connection|SQLSTATE\\[|Access denied for user|Fatal error:" "$BODY_TMP" 2>/dev/null && DBERR="1"; rm -f "$BODY_TMP"; ` +
         `echo "${domain}|$O|$CODE|$DBERR|$SSL|$MB"`,
     ),
