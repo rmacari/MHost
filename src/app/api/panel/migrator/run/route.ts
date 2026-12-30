@@ -316,8 +316,8 @@ export async function POST(req: Request) {
       if (body.includeFiles !== false && s.docroot && isSafeDocroot(s.docroot)) {
         lines.push(
           `update_status "running" ${domPct} "Sincronizando arquivos de ${dom} (${domIdx + 1}/${domList.length})..."`,
-          `( rsync -az -e "ssh ${sshOpt}" '${sshUser}@${host}:${s.docroot}/' "/home/$EFF_OWNER/web/${dom}/public_html/" & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ=""; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}')"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ transferidos ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; wait "$RSYNC_PID" )`,
-          `chown -R "$EFF_OWNER:$EFF_OWNER" "/home/$EFF_OWNER/web/${dom}/public_html"`
+          `( rsync -az --ignore-errors -e "ssh ${sshOpt}" '${sshUser}@${host}:${s.docroot}/' "/home/$EFF_OWNER/web/${dom}/public_html/" & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ=""; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}')"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ transferidos ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; RC=0; wait "$RSYNC_PID" || RC=$?; if [ "$RC" -ne 0 ]; then echo ">>> Aviso: rsync de ${dom} encerrou com código $RC (arquivo temporário/permissão na origem) — continuando migração..."; fi )`,
+          `chown -R "$EFF_OWNER:$EFF_OWNER" "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`
         );
       }
       lines.push(

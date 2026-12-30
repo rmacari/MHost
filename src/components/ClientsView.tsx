@@ -33,11 +33,27 @@ export function ClientsView({ data, effectiveRole, effectiveUser = "", onAction,
   const [changePlanClient, setChangePlanClient] = useState<{ username: string; currentPlan: string; domainCount: number } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ username: string; role: string; webDomains: number; databases: number } | null>(null);
   const [confirmText, setConfirmText] = useState("");
+  const [filterMode, setFilterMode] = useState<"all" | "resellers" | "direct">("all");
+  const [filterReseller, setFilterReseller] = useState("");
+  const [showSystemAccount, setShowSystemAccount] = useState(false);
 
   const resellers = data.clients.filter((c) => c.role === "reseller");
-  const visibleClients = effectiveRole === "reseller"
+  const isSysAcct = (u: string) => u === "mhostadmin" || u === "admin";
+  const baseClients = effectiveRole === "reseller"
     ? data.clients.filter((c) => c.username !== effectiveUser)
-    : data.clients;
+    : data.clients.filter((c) => showSystemAccount || !isSysAcct(c.username));
+
+  const visibleClients = effectiveRole === "admin"
+    ? baseClients.filter((c) => {
+        if (filterReseller) return c.resellerOwner === filterReseller;
+        if (filterMode === "resellers") return c.role === "reseller";
+        if (filterMode === "direct") return c.role !== "reseller" && !c.resellerOwner;
+        return true;
+      })
+    : baseClients;
+
+  const directCount = data.clients.filter((c) => !isSysAcct(c.username) && c.role !== "reseller" && !c.resellerOwner).length;
+  const nonSysTotal = data.clients.filter((c) => !isSysAcct(c.username)).length;
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -120,6 +136,57 @@ export function ClientsView({ data, effectiveRole, effectiveUser = "", onAction,
           </div>
         )}
       </form>
+
+      {effectiveRole === "admin" && (
+        <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="inline-flex flex-wrap rounded-xl bg-slate-50 border border-slate-200 p-0.5 gap-0.5">
+            <button
+              type="button"
+              onClick={() => { setFilterMode("all"); setFilterReseller(""); }}
+              className={`rounded-lg px-3 py-1.5 font-semibold ${!filterReseller && filterMode === "all" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              Todos ({nonSysTotal})
+            </button>
+            <button
+              type="button"
+              onClick={() => { setFilterMode("resellers"); setFilterReseller(""); }}
+              className={`rounded-lg px-3 py-1.5 font-semibold ${!filterReseller && filterMode === "resellers" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              Somente Revendas ({resellers.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => { setFilterMode("direct"); setFilterReseller(""); }}
+              className={`rounded-lg px-3 py-1.5 font-semibold ${!filterReseller && filterMode === "direct" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              Clientes diretos ({directCount})
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {resellers.length > 0 && (
+              <select
+                value={filterReseller}
+                onChange={(e) => setFilterReseller(e.target.value)}
+                className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 font-semibold text-slate-700"
+              >
+                <option value="">Filtrar por revenda: Todas</option>
+                {resellers.map((r) => {
+                  const cnt = data.clients.filter((c) => c.resellerOwner === r.username).length;
+                  return (
+                    <option key={r.username} value={r.username}>
+                      Clientes de {r.username} ({cnt})
+                    </option>
+                  );
+                })}
+              </select>
+            )}
+            <label className="inline-flex items-center gap-1.5 text-slate-500 cursor-pointer">
+              <input type="checkbox" checked={showSystemAccount} onChange={(e) => setShowSystemAccount(e.target.checked)} className="accent-teal-600" />
+              Mostrar sistema (mhostadmin)
+            </label>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {visibleClients.map((client) => {
@@ -205,6 +272,18 @@ export function ClientsView({ data, effectiveRole, effectiveUser = "", onAction,
               </div>
 
               <div className="space-y-2 pt-2 border-t border-slate-100">
+                {effectiveRole === "admin" && client.role === "reseller" && (() => {
+                  const subCount = data.clients.filter((c) => c.resellerOwner === client.username).length;
+                  return subCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setFilterReseller(client.username)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 py-1.5 text-xs font-semibold"
+                    >
+                      <Users className="h-3.5 w-3.5" />Ver {subCount} cliente(s) desta revenda
+                    </button>
+                  ) : null;
+                })()}
                 {!isSelf && (
                   <button
                     type="button"

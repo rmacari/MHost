@@ -173,6 +173,8 @@ export function UniversalMigratorView({ data, onDone }: Props) {
       if (j.state === "completed") {
         setStep(4);
         onDone?.();
+      } else if (j.state === "failed") {
+        onDone?.();
       }
     }, 2000);
     return () => clearInterval(t);
