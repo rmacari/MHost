@@ -375,7 +375,13 @@ cat > /usr/local/hestia/data/templates/web/nginx/mhost-proxy.tpl <<'EOF'
 server {
     listen      %ip%:%proxy_port%;
     server_name %domain_idn% %alias_idn%;
-    return 301 https://$host$request_uri;
+    location ^~ /.well-known/acme-challenge/ {
+        root /home/%user%/web/%domain%/public_html;
+        allow all;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
 }
 EOF
 
