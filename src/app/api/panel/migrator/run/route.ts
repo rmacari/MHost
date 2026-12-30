@@ -169,6 +169,27 @@ export async function POST(req: Request) {
       return defaultTargetUser;
     };
 
+    // Auto-install missing Multi-PHP versions required by migrated domains (only safe X.Y versions)
+    const neededPhpVersions = [
+      ...new Set(
+        (body.domains ?? [])
+          .map((s) => safeToken(s.phpVersion || "8.3", "PHP"))
+          .filter((v) => /^(7\.4|8\.[0-5])$/.test(v)),
+      ),
+    ];
+    if (neededPhpVersions.length > 0) {
+      lines.push('update_status "running" 25 "Verificando versões Multi-PHP necessárias..."');
+      for (const ver of neededPhpVersions) {
+        const tpl = `PHP-${ver.replace(".", "_")}`;
+        lines.push(
+          `if [ ! -f "/usr/local/hestia/data/templates/web/php-fpm/${tpl}.tpl" ]; then ` +
+            `echo ">>> Instalando PHP ${ver} (Multi-PHP) no MHost..."; ` +
+            `v-add-web-php '${ver}' 2>&1 || echo ">>> Aviso: PHP ${ver} indisponível neste servidor — domínios usarão PHP padrão."; ` +
+            `fi`,
+        );
+      }
+    }
+
     const ensuredUsers = new Set<string>();
     for (const s of body.domains ?? []) {
       const dom = safeToken(s.domain, "Domínio");
@@ -191,8 +212,8 @@ export async function POST(req: Request) {
       }
       lines.push(
         `echo '>>> Criando/verificando domínio ${dom} em ${targetUser} (PHP ${safePhp})'`,
-        `v-add-web-domain '${targetUser}' '${dom}' 2>/dev/null || true`,
-        `v-change-web-domain-backend-tpl '${targetUser}' '${dom}' 'PHP-${php}' 2>/dev/null || true`
+        `v-add-web-domain '${targetUser}' '${dom}' >/dev/null 2>&1 || true`,
+        `if [ -f "/usr/local/hestia/data/templates/web/php-fpm/PHP-${php}.tpl" ]; then v-change-web-domain-backend-tpl '${targetUser}' '${dom}' 'PHP-${php}' >/dev/null 2>&1 || true; else echo ">>> Aviso: template PHP-${php} indisponível; mantendo PHP padrão em ${dom}"; fi`
       );
       if (body.includeFiles !== false && s.docroot && isSafeDocroot(s.docroot)) {
         lines.push(
@@ -218,7 +239,10 @@ export async function POST(req: Request) {
     }
 
     if (body.includeDbs !== false && (body.databases ?? []).length > 0) {
-      lines.push('update_status "running" 65 "Migrando bancos MariaDB..."');
+      lines.push(
+        'update_status "running" 65 "Migrando bancos MariaDB..."',
+        'DB_CLI="$(command -v mariadb || command -v mysql)"',
+      );
       for (const d of body.databases) {
         const targetUser = ownerForDomain(d.domain);
         const dbName = safeToken(d.name, "Banco");
@@ -226,8 +250,10 @@ export async function POST(req: Request) {
         const fullDb = `${targetUser}_${shortName}`;
         lines.push(
           `echo ">>> Importando banco ${dbName} -> ${fullDb}"`,
-          `v-add-database '${targetUser}' '${shortName}' '${shortName}' "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" 2>/dev/null || true`,
-          `ssh ${sshOpt} '${sshUser}@${host}' "mysqldump --single-transaction --routines --triggers '${dbName}'" | mysql '${fullDb}'`
+          `v-add-database '${targetUser}' '${shortName}' '${shortName}' "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" >/dev/null 2>&1 || true`,
+          `ssh ${sshOpt} '${sshUser}@${host}' "mysqldump --single-transaction --routines --triggers '${dbName}'" | ` +
+            `sed -E 's/\\/\\*!50017 DEFINER=[^*]+\\*\\///g; s/DEFINER=\`[^\`]+\`@\`[^\`]+\`//g; s/\`${dbName}\`\\./\`${fullDb}\`./g' | ` +
+            `"$DB_CLI" --force '${fullDb}' || echo ">>> Aviso: falha parcial ao importar ${dbName} -> ${fullDb} (continuando migração...)"`
         );
       }
     }
