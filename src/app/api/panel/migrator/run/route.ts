@@ -372,7 +372,11 @@ export async function POST(req: Request) {
           `if [ -s "$SSL_TMP/${dom}.key" ] && [ -s "$SSL_TMP/${dom}.crt" ] && openssl x509 -in "$SSL_TMP/${dom}.crt" -noout -checkend 0 >/dev/null 2>&1; then ` +
           `v-delete-web-domain-ssl "$EFF_OWNER" '${dom}' 2>/dev/null || true; ` +
           `v-add-web-domain-ssl "$EFF_OWNER" '${dom}' "$SSL_TMP" && echo ">>> Certificado SSL de ${dom} transferido e ativado!" || echo ">>> Aviso: falha ao instalar SSL de ${dom}"; ` +
-          `fi; fi ) || true`
+          `fi; fi; ` +
+          `if [ ! -s "/home/$EFF_OWNER/conf/web/${dom}/ssl/${dom}.crt" ]; then ` +
+          `  openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout "$SSL_TMP/${dom}.key" -out "$SSL_TMP/${dom}.crt" -subj "/CN=${dom}" >/dev/null 2>&1 && ` +
+          `  v-add-web-domain-ssl "$EFF_OWNER" '${dom}' "$SSL_TMP" >/dev/null 2>&1 && echo ">>> SSL autoassinado temporário ativado em ${dom} (pronto para preview HTTPS e Cloudflare Full SSL)" || true; ` +
+          `fi ) || true`
       );
     }
 

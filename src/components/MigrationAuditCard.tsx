@@ -299,7 +299,37 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
       if (!res.ok || !j.ok) {
         setError(j.error || `Falha ao reparar ${dom}.`);
       } else {
-        await runAudit();
+        const targetSite = domains.find((d) => d.domain === dom) ?? { domain: dom, docroot: "" };
+        const targetDbs = databases.filter((d) => d.domain === dom);
+        const aRes = await fetch("/api/panel/migrator/audit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            host,
+            port,
+            sshUser,
+            domains: [{ domain: targetSite.domain, docroot: targetSite.docroot }],
+            databases: targetDbs.map((d) => ({ name: d.name, domain: d.domain })),
+          }),
+        });
+        const aJson = (await aRes.json().catch(() => null)) as AuditResponse | null;
+        if (aRes.ok && aJson?.ok && aJson.rows?.[0]) {
+          const updatedRow = aJson.rows[0];
+          setResult((prev) => {
+            if (!prev) return prev;
+            const nextRows = prev.rows.map((r) => (r.domain === dom ? updatedRow : r));
+            return {
+              ...prev,
+              rows: nextRows,
+              summary: {
+                total: nextRows.length,
+                ok: nextRows.filter((r) => r.status === "ok").length,
+                warn: nextRows.filter((r) => r.status === "warn").length,
+                error: nextRows.filter((r) => r.status === "error").length,
+              },
+            };
+          });
+        }
       }
     } catch {
       setError(`Erro de rede ao reparar ${dom}.`);

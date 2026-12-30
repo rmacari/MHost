@@ -96,8 +96,14 @@ export async function POST(req: Request) {
       const keyPath = fs.existsSync(customKeyPath) ? customKeyPath : defaultKeyPath;
       const sshOpt = `-i '${keyPath}' -p ${sshPort} -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new`;
 
+      const singleOwnerDbFilter =
+        domains.length === 1
+          ? `O1="$(v-search-domain-owner '${domains[0]}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"; ` +
+            `if [ -n "$O1" ] && [ -s "/usr/local/hestia/data/users/$O1/db.conf" ]; then LOCAL_DBS="$(awk -F"'" '/^DB=/{print $2}' "/usr/local/hestia/data/users/$O1/db.conf" 2>/dev/null | tr '\\n' ',' || true)"; else LOCAL_DBS="$(mariadb -N -B -e "SHOW DATABASES" 2>/dev/null | grep -Ev '^(information_schema|mysql|performance_schema|sys|roundcube|phpmyadmin|psa)$' | tr '\\n' ',' || true)"; fi`
+          : `LOCAL_DBS="$(mariadb -N -B -e "SHOW DATABASES" 2>/dev/null | grep -Ev '^(information_schema|mysql|performance_schema|sys|roundcube|phpmyadmin|psa)$' | tr '\\n' ',' || true)"`;
+
       lines.push(
-        `LOCAL_DBS="$(mariadb -N -B -e "SHOW DATABASES" 2>/dev/null | grep -Ev '^(information_schema|mysql|performance_schema|sys|roundcube|phpmyadmin|psa)$' | tr '\\n' ',' || true)"`,
+        singleOwnerDbFilter,
         `if [ -n "$LOCAL_DBS" ]; then`,
         `  GRANTS_SQL="$(ssh ${sshOpt} '${sshUser}@${host}' bash -s -- "$LOCAL_DBS" <<'MHOST_ALLGRANTS_EOF' 2>/dev/null || true`,
         `IFS=',' read -r -a DBS <<< "$1"`,
@@ -140,11 +146,14 @@ export async function POST(req: Request) {
       `  chown "$O:www-data" "$D" 2>/dev/null || true`,
       `  chmod 0751 "$D" 2>/dev/null || true`,
       `  if [ -f "$D/index.php" ] && [ -f "$D/index.html" ] && grep -qiE "working on it|MHOST-DEFAULT-SKELETON" "$D/index.html" 2>/dev/null; then rm -f "$D/index.html"; fi`,
+      `  if [ ! -s "/home/$O/conf/web/${dom}/ssl/${dom}.crt" ]; then`,
+      `    ( umask 077; SSL_TMP="/tmp/mhost-selfssl-${dom}-$$"; mkdir -p "$SSL_TMP"; trap 'rm -rf "$SSL_TMP"' EXIT; openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout "$SSL_TMP/${dom}.key" -out "$SSL_TMP/${dom}.crt" -subj "/CN=${dom}" >/dev/null 2>&1 && v-add-web-domain-ssl "$O" '${dom}' "$SSL_TMP" >/dev/null 2>&1 || true )`,
+      `  fi`,
       `  if [ -f "$D/artisan" ] && [ -f "$D/public/index.php" ]; then`,
       `    v-change-web-domain-docroot "$O" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true`,
       `    [ -f "$D/public/.htaccess" ] && [ -f "$D/.htaccess" ] && rm -f "$D/.htaccess"`,
       `    chmod -R 0775 "$D/storage" "$D/bootstrap/cache" 2>/dev/null || true`,
-      `    CUR_TPL="$(v-list-web-domain "$O" '${dom}' plain 2>/dev/null | awk '{print $9}' | sed 's/-laravel$//' || true)"`,
+      `    CUR_TPL="$(v-list-web-domain "$O" '${dom}' plain 2>/dev/null | grep -oE 'PHP-[0-9]+_[0-9]+' | head -n1 || true)"`,
       `    [ -z "$CUR_TPL" ] && CUR_TPL="PHP-8_4"`,
       `    TPL_DIR="/usr/local/hestia/data/templates/web/php-fpm"`,
       `    if [ -f "$TPL_DIR/$CUR_TPL.tpl" ]; then`,
