@@ -12,6 +12,7 @@ if (!fs.existsSync(dataDir)) {
 const dbPath = path.join(dataDir, "mhost.db");
 const client = createClient({ url: `file:${dbPath}` });
 
+export const sqliteClient = client;
 export const db = drizzle(client, { schema });
 
 let initialized = false;
@@ -227,6 +228,18 @@ export async function ensureDatabase() {
       username TEXT NOT NULL,
       password_enc TEXT NOT NULL,
       created_at TEXT NOT NULL
+    );
+  `);
+
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS server_metrics (
+      ts INTEGER PRIMARY KEY,
+      cpu_pct REAL NOT NULL DEFAULT 0,
+      ram_pct REAL NOT NULL DEFAULT 0,
+      ram_used_gb REAL NOT NULL DEFAULT 0,
+      disk_pct REAL NOT NULL DEFAULT 0,
+      net_mbps REAL NOT NULL DEFAULT 0,
+      disk_io_mbs REAL NOT NULL DEFAULT 0
     );
   `);
 
