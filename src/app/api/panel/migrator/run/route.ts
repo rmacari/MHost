@@ -137,6 +137,15 @@ export async function POST(req: Request) {
     }
 
     const accountPasswords = new Map<string, string>();
+    const domCountByUser = new Map<string, number>();
+    for (const s of body.domains ?? []) {
+      const owner =
+        preserve && s.accountUser && s.accountUser !== "admin" && s.accountUser !== "root"
+          ? safeToken(s.accountUser, "Cliente")
+          : defaultTargetUser;
+      domCountByUser.set(owner, (domCountByUser.get(owner) ?? 0) + 1);
+    }
+
     if (preserve && body.includeAccounts !== false && (body.accounts ?? []).length > 0) {
       const sorted = [...(body.accounts ?? [])].sort((a, b) => (a.role === "reseller" ? -1 : b.role === "reseller" ? 1 : 0));
       for (const acc of sorted) {
@@ -146,15 +155,20 @@ export async function POST(req: Request) {
         const firstAccDom = (body.domains ?? []).find((d) => d.accountUser === u)?.domain;
         const email = safeEmail(acc.email, u, firstAccDom);
         const pwd = crypto.randomBytes(12).toString("base64url").slice(0, 14);
+        const resellerOwner = acc.resellerOwner ? safeToken(acc.resellerOwner, "Revenda") : null;
+        const resolvedRole: "reseller" | "client" =
+          acc.role === "reseller" || (!resellerOwner && (domCountByUser.get(u) ?? 0) > 1)
+            ? "reseller"
+            : "client";
         accountPasswords.set(u, pwd);
         await registerPanelAccount({
           username: u,
           password: pwd,
-          role: acc.role === "reseller" ? "reseller" : "client",
-          resellerOwner: acc.resellerOwner ? safeToken(acc.resellerOwner, "Revenda") : null,
+          role: resolvedRole,
+          resellerOwner,
         });
         lines.push(
-          `echo ">>> Criando/verificando ${acc.role === "reseller" ? "Revenda" : "Cliente"}: ${u} (Plano: ${plan})"`,
+          `echo ">>> Criando/verificando ${resolvedRole === "reseller" ? "Revenda" : "Cliente"}: ${u} (Plano: ${plan})"`,
           `EFF_PLAN='${plan}'; v-list-user-packages plain | awk '{print $1}' | grep -qx "$EFF_PLAN" || EFF_PLAN="default"`,
           `v-list-user '${u}' >/dev/null 2>&1 || v-add-user '${u}' '${pwd}' '${email}' "$EFF_PLAN"`,
           `v-change-user-package '${u}' "$EFF_PLAN" 2>/dev/null || true`,
@@ -207,9 +221,10 @@ export async function POST(req: Request) {
         if (!accountPasswords.has(targetUser) && targetUser !== "mhostadmin") {
           const pwd = crypto.randomBytes(12).toString("base64url").slice(0, 14);
           const autoEmail = safeEmail(undefined, targetUser, dom);
-          await registerPanelAccount({ username: targetUser, password: pwd, role: "client", resellerOwner: null });
+          const autoRole: "reseller" | "client" = (domCountByUser.get(targetUser) ?? 0) > 1 ? "reseller" : "client";
+          await registerPanelAccount({ username: targetUser, password: pwd, role: autoRole, resellerOwner: null });
           lines.push(
-            `echo ">>> Criando/verificando conta do dono: ${targetUser} (${autoEmail})"`,
+            `echo ">>> Criando/verificando ${autoRole === "reseller" ? "Revenda" : "Cliente"}: ${targetUser} (${autoEmail})"`,
             `EFF_PLAN='${autoPlan}'; v-list-user-packages plain | awk '{print $1}' | grep -qx "$EFF_PLAN" || EFF_PLAN="default"`,
             `v-list-user '${targetUser}' >/dev/null 2>&1 || v-add-user '${targetUser}' '${pwd}' '${autoEmail}' "$EFF_PLAN"`,
           );
