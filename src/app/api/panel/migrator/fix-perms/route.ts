@@ -52,6 +52,7 @@ export async function POST(req: Request) {
 
   const body = (await req.json().catch(() => ({}))) as {
     domains?: string[];
+    domains403?: string[];
     host?: string;
     port?: number;
     sshUser?: string;
@@ -62,8 +63,12 @@ export async function POST(req: Request) {
   }
 
   let domains: string[];
+  let domains403: Set<string>;
   try {
     domains = rawDomains.map((d) => safeToken(d, "Domínio"));
+    domains403 = new Set(
+      (Array.isArray(body.domains403) ? body.domains403.slice(0, 100) : []).map((d) => safeToken(d, "Domínio 403")),
+    );
   } catch (err) {
     return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Domínio inválido." }, { status: 400 });
   }
@@ -74,7 +79,7 @@ export async function POST(req: Request) {
     'DB_SYNCED=0',
   ];
 
-  // 1) Sync ALL MariaDB users & grants from origin server for every local DB (fixes WP, Laravel, InfiniteWP, custom PHP)
+  // PHASE 1: Sync ALL MariaDB users & grants from origin server (backtick-safe @'%' -> @'localhost' & @'127.0.0.1')
   if (body.host?.trim()) {
     try {
       const host = safeToken(body.host.trim(), "Host");
@@ -107,8 +112,10 @@ export async function POST(req: Request) {
         `  [ -n "$CU" ] && printf '%s\\n' "$CU"`,
         `  [ -n "$GR" ] && printf '%s\\n' "$GR"`,
         `  if [ "$H" = "%" ] && [ -n "$CU" ]; then`,
-        `    printf '%s\\n' "$CU" | sed "s/@'%'/@'localhost'/g"`,
-        `    printf '%s\\n' "$GR" | sed "s/@'%'/@'localhost'/g"`,
+        `    printf '%s\\n' "$CU" | sed -E "s/@['\`]%['\`]/@'localhost'/g"`,
+        `    printf '%s\\n' "$GR" | sed -E "s/@['\`]%['\`]/@'localhost'/g"`,
+        `    printf '%s\\n' "$CU" | sed -E "s/@['\`]%['\`]/@'127.0.0.1'/g"`,
+        `    printf '%s\\n' "$GR" | sed -E "s/@['\`]%['\`]/@'127.0.0.1'/g"`,
         `  fi`,
         `done`,
         `MHOST_ALLGRANTS_EOF`,
@@ -120,12 +127,43 @@ export async function POST(req: Request) {
         `fi`,
       );
     } catch {
-      // Best-effort origin DB grant sync; continues with local wp-config/.env & permissions
+      // Best-effort origin DB grant sync
     }
   }
 
-  // 2) Permissions, Hestia/MHost placeholder index.html, Laravel docroot/.htaccess, and local wp-config/.env DB sync
+  // PHASE 2: Fast repairs on ALL domains (~3s total: top-level public_html, placeholder index.html, Laravel open_basedir + docroot, wp-config/.env DB sync)
   for (const dom of domains) {
+    lines.push(
+      `O="$(v-search-domain-owner '${dom}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
+      `D="/home/$O/web/${dom}/public_html"`,
+      `if [ -n "$O" ] && [ -d "$D" ]; then`,
+      `  chown "$O:www-data" "$D" 2>/dev/null || true`,
+      `  chmod 0751 "$D" 2>/dev/null || true`,
+      `  if [ -f "$D/index.php" ] && [ -f "$D/index.html" ] && grep -qiE "working on it|MHOST-DEFAULT-SKELETON" "$D/index.html" 2>/dev/null; then rm -f "$D/index.html"; fi`,
+      `  if [ -f "$D/artisan" ] && [ -f "$D/public/index.php" ]; then`,
+      `    v-change-web-domain-docroot "$O" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true`,
+      `    [ -f "$D/public/.htaccess" ] && [ -f "$D/.htaccess" ] && rm -f "$D/.htaccess"`,
+      `    chmod -R 0775 "$D/storage" "$D/bootstrap/cache" 2>/dev/null || true`,
+      `    CUR_TPL="$(v-list-web-domain "$O" '${dom}' plain 2>/dev/null | awk '{print $9}' | sed 's/-laravel$//' || true)"`,
+      `    [ -z "$CUR_TPL" ] && CUR_TPL="PHP-8_4"`,
+      `    TPL_DIR="/usr/local/hestia/data/templates/web/php-fpm"`,
+      `    if [ -f "$TPL_DIR/$CUR_TPL.tpl" ]; then`,
+      `      if [ ! -f "$TPL_DIR/$CUR_TPL-laravel.tpl" ]; then sed 's|:%docroot%:|:%home%/%user%/web/%domain%/public_html:%docroot%:|g' "$TPL_DIR/$CUR_TPL.tpl" > "$TPL_DIR/$CUR_TPL-laravel.tpl"; fi`,
+      `      v-change-web-domain-backend-tpl "$O" '${dom}' "$CUR_TPL-laravel" >/dev/null 2>&1 || true`,
+      `    fi`,
+      `  fi`,
+      `  if [ -f "$D/wp-config.php" ] || [ -f "$D/.env" ] || [ -f "$D/config.php" ]; then`,
+      `    node - "$D" <<'MHOST_WPDB_EOF' 2>/dev/null || true`,
+      WP_ENV_SYNC_NODE,
+      `MHOST_WPDB_EOF`,
+      `  fi`,
+      `  FIXED=$((FIXED + 1))`,
+      `fi`,
+    );
+  }
+
+  // PHASE 3: Heavy recursive chown/chmod ONLY on domains that actually returned 403
+  for (const dom of domains403) {
     lines.push(
       `O="$(v-search-domain-owner '${dom}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
       `D="/home/$O/web/${dom}/public_html"`,
@@ -135,15 +173,7 @@ export async function POST(req: Request) {
       `  chmod 0751 "$D" 2>/dev/null || true`,
       `  find "$D" -mindepth 1 -type d -exec chmod 0755 {} + 2>/dev/null || true`,
       `  find "$D" -type f ! -name '.env' -exec chmod 0644 {} + 2>/dev/null || true`,
-      `  if [ -f "$D/index.php" ] && [ -f "$D/index.html" ] && grep -qiE "working on it|MHOST-DEFAULT-SKELETON" "$D/index.html" 2>/dev/null; then rm -f "$D/index.html"; fi`,
-      `  if [ -f "$D/artisan" ] && [ -f "$D/public/index.php" ]; then v-change-web-domain-docroot "$O" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true; [ -f "$D/public/.htaccess" ] && [ -f "$D/.htaccess" ] && rm -f "$D/.htaccess"; chmod -R 0775 "$D/storage" "$D/bootstrap/cache" 2>/dev/null || true; fi`,
       `  if [ -f "$D/wp-config.php" ]; then for WPD in "$D/wp-content/uploads" "$D/wp-content/cache" "$D/wp-content/upgrade"; do [ -d "$WPD" ] && chmod -R 0775 "$WPD" 2>/dev/null || true; done; fi`,
-      `  if [ -f "$D/wp-config.php" ] || [ -f "$D/.env" ] || [ -f "$D/config.php" ]; then`,
-      `    node - "$D" <<'MHOST_WPDB_EOF' 2>/dev/null || true`,
-      WP_ENV_SYNC_NODE,
-      `MHOST_WPDB_EOF`,
-      `  fi`,
-      `  FIXED=$((FIXED + 1))`,
       `fi`,
     );
   }

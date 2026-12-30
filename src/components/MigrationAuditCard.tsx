@@ -276,6 +276,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
   async function handleFixPerms() {
     if (!result) return;
     const list = domains.map((d) => d.domain);
+    const domains403 = result.rows.filter((r) => r.httpCode === "403").map((r) => r.domain);
     if (list.length === 0) return;
     setFixingPerms(true);
     setError(null);
@@ -283,7 +284,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
       const res = await fetch("/api/panel/migrator/fix-perms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domains: list, host, port, sshUser }),
+        body: JSON.stringify({ domains: list, domains403, host, port, sshUser }),
       });
       const j = await res.json();
       if (!res.ok || !j.ok) {

@@ -341,9 +341,11 @@ export async function POST(req: Request) {
             `  if ! command -v wp >/dev/null 2>&1; then curl -fsSL https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar -o /usr/local/bin/wp 2>/dev/null && chmod +x /usr/local/bin/wp || true; fi; ` +
             `fi; ` +
             `if [ -f "$WEB_DIR/artisan" ] && [ -f "$WEB_DIR/public/index.php" ]; then ` +
-            `  echo ">>> Laravel detectado em ${dom} — configurando docroot /public, permissões e extensões PHP ${safePhp}..."; ` +
+            `  echo ">>> Laravel detectado em ${dom} — configurando docroot /public, open_basedir, permissões e extensões PHP ${safePhp}..."; ` +
             `  v-change-web-domain-docroot "$EFF_OWNER" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true; ` +
             `  [ -f "$WEB_DIR/public/.htaccess" ] && [ -f "$WEB_DIR/.htaccess" ] && rm -f "$WEB_DIR/.htaccess"; ` +
+            `  TPL_DIR="/usr/local/hestia/data/templates/web/php-fpm"; ` +
+            `  if [ -f "$TPL_DIR/PHP-${php}.tpl" ]; then [ -f "$TPL_DIR/PHP-${php}-laravel.tpl" ] || sed 's|:%docroot%:|:%home%/%user%/web/%domain%/public_html:%docroot%:|g' "$TPL_DIR/PHP-${php}.tpl" > "$TPL_DIR/PHP-${php}-laravel.tpl"; v-change-web-domain-backend-tpl "$EFF_OWNER" '${dom}' "PHP-${php}-laravel" >/dev/null 2>&1 || true; fi; ` +
             `  chmod -R 775 "$WEB_DIR/storage" "$WEB_DIR/bootstrap/cache" 2>/dev/null || true; ` +
             `  LV_PKGS=""; for EXT in mbstring xml bcmath intl zip curl mysql gd; do P="php${safePhp}-$EXT"; dpkg -s "$P" >/dev/null 2>&1 || { apt-cache show "$P" >/dev/null 2>&1 && LV_PKGS="$LV_PKGS $P"; }; done; ` +
             `  if [ -n "$LV_PKGS" ]; then DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq $LV_PKGS >/dev/null 2>&1 && systemctl reload "php${safePhp}-fpm" >/dev/null 2>&1 || true; fi; ` +
@@ -391,8 +393,16 @@ export async function POST(req: Request) {
             `mysql -N -B -e "SELECT DISTINCT User, Host FROM mysql.db WHERE (Db='$DBN' OR REPLACE(Db, CHAR(92), '')='$DBN') AND User NOT IN ('root','admin','mariadb.sys','mysql.sys','mysql.session','debian-sys-maint','pma','roundcube','phpmyadmin','apsc','horde','')" 2>/dev/null | while read -r U H; do\n` +
             `  echo "$U" | grep -Eq '^[a-zA-Z0-9._-]+$' || continue\n` +
             `  echo "$H" | grep -Eq '^[a-zA-Z0-9.%_:-]+$' || continue\n` +
-            `  mysql -N -B -e "SHOW CREATE USER '$U'@'$H'" 2>/dev/null | sed -E 's/^CREATE USER /CREATE USER IF NOT EXISTS /; s/ PASSWORD EXPIRE DEFAULT//g; s/ FAILED_LOGIN_ATTEMPTS [0-9]+//g; s/ PASSWORD_LOCK_TIME [0-9]+//g; s/$/;/'\n` +
-            `  mysql -N -B -e "SHOW GRANTS FOR '$U'@'$H'" 2>/dev/null | sed 's/$/;/'\n` +
+            `  CU="$(mysql -N -B -e "SHOW CREATE USER '$U'@'$H'" 2>/dev/null | sed -E 's/^CREATE USER /CREATE USER IF NOT EXISTS /; s/ PASSWORD EXPIRE DEFAULT//g; s/ FAILED_LOGIN_ATTEMPTS [0-9]+//g; s/ PASSWORD_LOCK_TIME [0-9]+//g; s/$/;/' || true)"\n` +
+            `  GR="$(mysql -N -B -e "SHOW GRANTS FOR '$U'@'$H'" 2>/dev/null | sed 's/$/;/' || true)"\n` +
+            `  [ -n "$CU" ] && printf '%s\\n' "$CU"\n` +
+            `  [ -n "$GR" ] && printf '%s\\n' "$GR"\n` +
+            `  if [ "$H" = "%" ] && [ -n "$CU" ]; then\n` +
+            `    printf '%s\\n' "$CU" | sed -E "s/@['\`]%['\`]/@'localhost'/g"\n` +
+            `    printf '%s\\n' "$GR" | sed -E "s/@['\`]%['\`]/@'localhost'/g"\n` +
+            `    printf '%s\\n' "$CU" | sed -E "s/@['\`]%['\`]/@'127.0.0.1'/g"\n` +
+            `    printf '%s\\n' "$GR" | sed -E "s/@['\`]%['\`]/@'127.0.0.1'/g"\n` +
+            `  fi\n` +
             `done\n` +
             `MHOST_DBGRANTS_EOF\n` +
             `)"`,
