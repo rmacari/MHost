@@ -251,7 +251,7 @@ export function ChangeHostnameModal({ open, currentHostname, onClose }: Props) {
           <div>{L.step3(currentHostname)}</div>
         </div>
 
-        <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-[11px] text-amber-900">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[11px] text-amber-900">
           <strong>{L.ptrTitle}</strong> {L.ptrDesc(check?.serverIp || "", clean || "novo.dominio.com")}
         </div>
 

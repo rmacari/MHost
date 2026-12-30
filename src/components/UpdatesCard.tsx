@@ -266,7 +266,7 @@ export function UpdatesCard() {
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="inline-flex items-center gap-1 rounded-lg border border-black/10 bg-white/70 px-2 py-0.5 text-[11px] text-slate-600 hover:bg-white"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
           >
             <X className="h-3 w-3" />Fechar
           </button>
