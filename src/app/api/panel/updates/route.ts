@@ -243,7 +243,23 @@ export async function POST(req: Request) {
   }
 
   if (body.action === "mhost-dismiss") {
-    await runOnHost(`echo idle > ${SELF_STATUS_FILE}`, 5000);
+    const curRes = await runOnHost(
+      `echo idle > ${SELF_STATUS_FILE}; CUR=$(cd /opt/mhost && git rev-parse --short HEAD 2>/dev/null || echo ""); echo "$CUR"`,
+      5000,
+    );
+    const curCommit = curRes.stdout.trim().split("\n").pop()?.trim() || "";
+    const stateRes = await runOnHost(`cat ${AUTO_STATE_FILE} 2>/dev/null || echo "{}"`, 5000);
+    const prev = parseAutoState(stateRes.stdout.trim());
+    const nextState: AutoUpdateState = {
+      ...prev,
+      updateAvailable: false,
+      localCommit: curCommit || prev.localCommit,
+      remoteCommit: curCommit || prev.remoteCommit,
+      lastCheckAt: new Date().toISOString(),
+      lastResult: "up-to-date",
+    };
+    const b64 = Buffer.from(JSON.stringify(nextState, null, 2), "utf8").toString("base64");
+    await runOnHost(`mkdir -p /opt/mhost/data && echo '${b64}' | base64 -d > ${AUTO_STATE_FILE} && chmod 600 ${AUTO_STATE_FILE}`, 5000);
     return NextResponse.json({ ok: true });
   }
 

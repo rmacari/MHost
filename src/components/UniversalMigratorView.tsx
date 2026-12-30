@@ -6,6 +6,7 @@ import { useI18n } from "@/i18n/context";
 import type { PanelInventory } from "@/lib/adapters/types";
 import type { HostingOverview } from "@/lib/panel/types";
 import { useDialog } from "./DialogProvider";
+import { MigrationAuditCard } from "./MigrationAuditCard";
 import { MigrationCutoverCard } from "./MigrationCutoverCard";
 
 interface SavedProfile {
@@ -695,6 +696,15 @@ export function UniversalMigratorView({ data, onDone }: Props) {
               <button type="button" onClick={() => setStep(2)} className="rounded-xl bg-teal-600 text-white px-4 py-2 font-medium">Migrar mais domínios</button>
             </div>
           </div>
+          {jobState?.state === "completed" && selected.length > 0 && inventory && (
+            <MigrationAuditCard
+              host={host.trim()}
+              port={Number(port) || 22}
+              sshUser={sshUser.trim() || "root"}
+              domains={inventory.sites.filter((s) => selected.includes(s.domain))}
+              databases={inventory.databases.filter((d) => selected.includes(d.domain))}
+            />
+          )}
           {jobState?.state === "completed" && selected.length > 0 && (
             <MigrationCutoverCard migratedDomains={selected} />
           )}
