@@ -276,6 +276,7 @@ export async function POST(req: Request) {
     const ensuredUsers = new Set<string>();
     const deferredUserPlans = new Map<string, string>();
     const domList = body.domains ?? [];
+    const deferredDocroots: Array<{ domain: string; parentDomain: string; subPath: string }> = [];
     for (let domIdx = 0; domIdx < domList.length; domIdx++) {
       const s = domList[domIdx];
       const domPct = Math.min(60, 25 + Math.round(((domIdx + 1) / Math.max(1, domList.length)) * 35));
@@ -309,6 +310,25 @@ export async function POST(req: Request) {
         `if [ -f "/usr/local/hestia/data/templates/web/php-fpm/PHP-${php}.tpl" ]; then v-change-web-domain-backend-tpl "$EFF_OWNER" '${dom}' 'PHP-${php}' >/dev/null 2>&1 || true; else echo ">>> Aviso: template PHP-${php} indisponível; mantendo PHP padrão em ${dom}"; fi`
       );
       if (body.includeFiles !== false && s.docroot && isSafeDocroot(s.docroot)) {
+        const crossMatch = s.docroot.match(/^\/var\/www\/vhosts\/([^/]+)\/(?:httpdocs|public_html)\/(.+?)\/?$/);
+        const crossParent = crossMatch ? crossMatch[1].toLowerCase() : "";
+        const crossSub = crossMatch ? crossMatch[2].replace(/^\/+|\/+$/g, "") : "";
+        if (
+          crossParent &&
+          crossParent !== dom.toLowerCase() &&
+          crossSub &&
+          !crossSub.includes("..") &&
+          /^[a-zA-Z0-9._/-]+$/.test(crossSub)
+        ) {
+          deferredDocroots.push({
+            domain: dom,
+            parentDomain: safeToken(crossParent, "Domínio pai"),
+            subPath: crossSub,
+          });
+          lines.push(
+            `echo ">>> Document Root em subpasta detectado (${dom} -> ${crossParent}/${crossSub}) — será vinculado após criar os domínios..."`,
+          );
+        } else {
         const endsWithPublic = /\/public\/?$/.test(s.docroot);
         const parentDocroot = endsWithPublic ? s.docroot.replace(/\/public\/?$/, "") : "";
         lines.push(
@@ -346,6 +366,7 @@ export async function POST(req: Request) {
             `  [ -f "$WEB_DIR/public/.htaccess" ] && [ -f "$WEB_DIR/.htaccess" ] && rm -f "$WEB_DIR/.htaccess"; ` +
             `  TPL_DIR="/usr/local/hestia/data/templates/web/php-fpm"; ` +
             `  if [ -f "$TPL_DIR/PHP-${php}.tpl" ]; then sed 's|:/home/%user%/web/%domain%/public_html:|:/home/%user%/web/%domain%:|g' "$TPL_DIR/PHP-${php}.tpl" > "$TPL_DIR/PHP-${php}-laravel.tpl"; v-change-web-domain-backend-tpl "$EFF_OWNER" '${dom}' "PHP-${php}-laravel" >/dev/null 2>&1 || true; v-rebuild-web-domain "$EFF_OWNER" '${dom}' yes >/dev/null 2>&1 || true; fi; ` +
+            `  rm -f "$WEB_DIR/bootstrap/cache/"*.php 2>/dev/null || true; ` +
             `  chmod -R 775 "$WEB_DIR/storage" "$WEB_DIR/bootstrap/cache" 2>/dev/null || true; ` +
             `  LV_PKGS=""; for EXT in mbstring xml bcmath intl zip curl mysql gd; do P="php${safePhp}-$EXT"; dpkg -s "$P" >/dev/null 2>&1 || { apt-cache show "$P" >/dev/null 2>&1 && LV_PKGS="$LV_PKGS $P"; }; done; ` +
             `  if [ -n "$LV_PKGS" ]; then DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq $LV_PKGS >/dev/null 2>&1 && systemctl reload "php${safePhp}-fpm" >/dev/null 2>&1 || true; fi; ` +
@@ -359,6 +380,7 @@ export async function POST(req: Request) {
             `  if ! command -v docker >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq docker.io docker-compose-v2 >/dev/null 2>&1 || true; systemctl enable --now docker >/dev/null 2>&1 || true; fi; ` +
             `fi; exit 0 )`
         );
+        }
       }
       lines.push(
         `echo ">>> Verificando certificado SSL de ${dom} na origem..."`,
@@ -378,6 +400,17 @@ export async function POST(req: Request) {
           `  v-add-web-domain-ssl "$EFF_OWNER" '${dom}' "$SSL_TMP" >/dev/null 2>&1 && echo ">>> SSL autoassinado temporário ativado em ${dom} (pronto para preview HTTPS e Cloudflare Full SSL)" || true; ` +
           `fi ) || true`
       );
+    }
+
+    if (deferredDocroots.length > 0) {
+      lines.push('echo ">>> Aplicando Document Roots em subpasta de outro domínio da conta..."');
+      for (const dr of deferredDocroots) {
+        lines.push(
+          `DR_OWNER="$(v-search-domain-owner '${dr.domain}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
+          `PAR_OWNER="$(v-search-domain-owner '${dr.parentDomain}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
+          `if [ -n "$DR_OWNER" ] && [ "$DR_OWNER" = "$PAR_OWNER" ]; then v-change-web-domain-docroot "$DR_OWNER" '${dr.domain}' '${dr.parentDomain}' '${dr.subPath}' >/dev/null 2>&1 && echo ">>> Document Root aplicado: ${dr.domain} -> ${dr.parentDomain}/${dr.subPath}" || echo ">>> Aviso: falha ao aplicar docroot ${dr.domain} -> ${dr.parentDomain}/${dr.subPath}"; fi`,
+        );
+      }
     }
 
     if (body.includeDbs !== false && (body.databases ?? []).length > 0) {

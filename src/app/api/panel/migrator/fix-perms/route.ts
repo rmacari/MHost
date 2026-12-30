@@ -152,6 +152,7 @@ export async function POST(req: Request) {
       `  if [ -f "$D/artisan" ] && [ -f "$D/public/index.php" ]; then`,
       `    v-change-web-domain-docroot "$O" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true`,
       `    [ -f "$D/public/.htaccess" ] && [ -f "$D/.htaccess" ] && rm -f "$D/.htaccess"`,
+      `    rm -f "$D/bootstrap/cache/"*.php 2>/dev/null || true`,
       `    chmod -R 0775 "$D/storage" "$D/bootstrap/cache" 2>/dev/null || true`,
       `    CUR_TPL="$(v-list-web-domain "$O" '${dom}' plain 2>/dev/null | grep -oE 'PHP-[0-9]+_[0-9]+' | head -n1 || true)"`,
       `    [ -z "$CUR_TPL" ] && CUR_TPL="PHP-8_4"`,
