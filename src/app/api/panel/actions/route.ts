@@ -231,15 +231,25 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: false, error: `Esta revenda ainda possui ${subClients} cliente(s) vinculado(s). Remova ou transfira os clientes antes de apagar a revenda.` }, { status: 400 });
       }
       const deleteScript = [
-        `${cmd}v-delete-user '${u}'`,
+        `ERR_TMP="$(mktemp /tmp/mhost-del-XXXXXX.log)"`,
+        `trap 'rm -f "$ERR_TMP"' EXIT`,
+        `for d in $(${cmd}v-list-databases '${u}' plain 2>/dev/null | awk '{print $1}'); do ${cmd}v-delete-database '${u}' "$d" >>"$ERR_TMP" 2>&1 || true; done`,
+        `for m in $(${cmd}v-list-mail-domains '${u}' plain 2>/dev/null | awk '{print $1}'); do ${cmd}v-delete-mail-domain '${u}' "$m" >>"$ERR_TMP" 2>&1 || true; done`,
+        `for w in $(${cmd}v-list-web-domains '${u}' plain 2>/dev/null | awk '{print $1}'); do ${cmd}v-delete-web-domain '${u}' "$w" no >>"$ERR_TMP" 2>&1 || true; done`,
+        `${cmd}v-delete-user '${u}' >>"$ERR_TMP" 2>&1 || true`,
         `if [ -d "/usr/local/hestia/data/users/${u}" ]; then`,
-        `  for d in $(${cmd}v-list-databases '${u}' plain 2>/dev/null | awk '{print $1}'); do ${cmd}v-delete-database '${u}' "$d" >/dev/null 2>&1 || true; done`,
-        `  for m in $(${cmd}v-list-mail-domains '${u}' plain 2>/dev/null | awk '{print $1}'); do ${cmd}v-delete-mail-domain '${u}' "$m" >/dev/null 2>&1 || true; done`,
-        `  for w in $(${cmd}v-list-web-domains '${u}' plain 2>/dev/null | awk '{print $1}'); do ${cmd}v-delete-web-domain '${u}' "$w" >/dev/null 2>&1 || true; done`,
-        `  ${cmd}v-delete-user '${u}' >/dev/null 2>&1 || true`,
+        `  chattr -i -R "/home/${u}/conf" 2>/dev/null || true`,
+        `  rm -rf "/usr/local/hestia/data/users/${u}" "/home/${u}" >>"$ERR_TMP" 2>&1 || true`,
+        `  userdel -rf '${u}' >>"$ERR_TMP" 2>&1 || true`,
         `fi`,
-        `[ ! -d "/usr/local/hestia/data/users/${u}" ]`,
-      ].join("; ");
+        `nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null || true`,
+        `systemctl reload apache2 exim4 dovecot 2>/dev/null || true`,
+        `if [ -d "/usr/local/hestia/data/users/${u}" ]; then`,
+        `  tail -n 10 "$ERR_TMP" >&2`,
+        `  echo "Diretório /usr/local/hestia/data/users/${u} ainda existe após tentativa de remoção." >&2`,
+        `  exit 1`,
+        `fi`,
+      ].join("\n");
       const res = await runOnHost(deleteScript, 300000);
       let deletedPkgs = 0;
       if (res.exitCode === 0) {
@@ -252,12 +262,21 @@ export async function POST(req: Request) {
           deletedPkgs++;
         }
       }
-      await recordAudit({ ctx, action: "delete-client", target: u, detail: `Conta ${u} removida${deletedPkgs ? ` (+ ${deletedPkgs} plano(s) da revenda)` : ""}`, ok: res.exitCode === 0 });
+      const errDetail = (res.stderr.trim() || res.stdout.trim() || `Falha desconhecida (exit ${res.exitCode})`).slice(0, 400);
+      await recordAudit({
+        ctx,
+        action: "delete-client",
+        target: u,
+        detail: res.exitCode === 0
+          ? `Conta ${u} removida${deletedPkgs ? ` (+ ${deletedPkgs} plano(s) da revenda)` : ""}`
+          : `Erro ao remover ${u}: ${errDetail}`,
+        ok: res.exitCode === 0,
+      });
       return NextResponse.json({
         ok: res.exitCode === 0,
         message: res.exitCode === 0
           ? `Conta ${u}${deletedPkgs ? ` e ${deletedPkgs} plano(s) próprio(s)` : ""} apagados com sucesso.`
-          : res.stderr.trim() || res.stdout.trim() || "Erro ao apagar conta.",
+          : `Erro ao apagar conta ${u}: ${errDetail}`,
       });
     } else if (body.action === "delete-domain") {
       const owner = safeToken(p.owner || ctx.effective, "Cliente");
