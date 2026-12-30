@@ -193,10 +193,20 @@ export function ClientsView({ data, effectiveRole, effectiveUser = "", onAction,
           const isAdmin = client.username === "mhostadmin" || client.username === "admin";
           const isSelf = effectiveRole === "reseller" && client.username === data.hostingUser;
           const canMutate = !isAdmin && !isSelf;
+          const pkg = data.packages.find((p) => p.name === client.packageName);
+          const parseLim = (v?: string) => (!v || v === "unlimited" ? Number.POSITIVE_INFINITY : Number(v) || 0);
+          const maxDom = parseLim(pkg?.webDomains);
+          const maxDb = parseLim(pkg?.databases);
+          const maxDisk = parseLim(pkg?.diskQuotaMb);
+          const overDom = Number.isFinite(maxDom) && maxDom > 0 && client.webDomains > maxDom ? client.webDomains - maxDom : 0;
+          const overDb = Number.isFinite(maxDb) && maxDb > 0 && client.databases > maxDb ? client.databases - maxDb : 0;
+          const overDiskMb = Number.isFinite(maxDisk) && maxDisk > 0 && client.diskUsedMb > maxDisk ? client.diskUsedMb - maxDisk : 0;
+          const isOverQuota = !isAdmin && (overDom > 0 || overDb > 0 || overDiskMb > 0);
+          const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
           return (
             <div
               key={client.username}
-              className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 flex flex-col justify-between gap-4"
+              className={`rounded-2xl bg-white border shadow-sm p-5 flex flex-col justify-between gap-4 ${isOverQuota ? "border-rose-300" : "border-slate-200/80"}`}
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
@@ -216,15 +226,22 @@ export function ClientsView({ data, effectiveRole, effectiveUser = "", onAction,
                       </p>
                     </div>
                   </div>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium shrink-0 ${
-                      client.suspended
-                        ? "bg-rose-50 text-rose-700"
-                        : "bg-emerald-50 text-emerald-700"
-                    }`}
-                  >
-                    {client.suspended ? t("common.suspended") : t("common.active")}
-                  </span>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                        client.suspended
+                          ? "bg-rose-50 text-rose-700"
+                          : "bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      {client.suspended ? t("common.suspended") : t("common.active")}
+                    </span>
+                    {isOverQuota && (
+                      <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                        ⚠ Cota excedida
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {effectiveRole === "admin" && !isAdmin && (
@@ -256,19 +273,38 @@ export function ClientsView({ data, effectiveRole, effectiveUser = "", onAction,
                 )}
 
                 <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
-                  <div className="rounded-xl bg-slate-50 p-2.5">
+                  <div className={`rounded-xl p-2.5 ${overDom > 0 ? "bg-rose-50 border border-rose-200" : "bg-slate-50"}`}>
                     <div className="text-slate-500">Domínios</div>
-                    <div className="font-semibold text-slate-900 mt-0.5">{client.webDomains}</div>
+                    <div className={`font-semibold mt-0.5 ${overDom > 0 ? "text-rose-700" : "text-slate-900"}`}>
+                      {client.webDomains}{overDom > 0 ? ` (-${overDom})` : ""}
+                    </div>
                   </div>
-                  <div className="rounded-xl bg-slate-50 p-2.5">
+                  <div className={`rounded-xl p-2.5 ${overDb > 0 ? "bg-rose-50 border border-rose-200" : "bg-slate-50"}`}>
                     <div className="text-slate-500">Bancos</div>
-                    <div className="font-semibold text-slate-900 mt-0.5">{client.databases}</div>
+                    <div className={`font-semibold mt-0.5 ${overDb > 0 ? "text-rose-700" : "text-slate-900"}`}>
+                      {client.databases}{overDb > 0 ? ` (-${overDb})` : ""}
+                    </div>
                   </div>
-                  <div className="rounded-xl bg-slate-50 p-2.5">
+                  <div className={`rounded-xl p-2.5 ${overDiskMb > 0 ? "bg-rose-50 border border-rose-200" : "bg-slate-50"}`}>
                     <div className="text-slate-500">Disco</div>
-                    <div className="font-semibold text-slate-900 mt-0.5">{client.diskUsedMb} MB</div>
+                    <div className={`font-semibold mt-0.5 ${overDiskMb > 0 ? "text-rose-700" : "text-slate-900"}`}>
+                      {fmtMb(client.diskUsedMb)}
+                    </div>
                   </div>
                 </div>
+                {isOverQuota && (
+                  <div className="mt-2.5 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] text-rose-700">
+                    Saldo negativo:{" "}
+                    <strong>
+                      {[
+                        overDiskMb > 0 ? `-${fmtMb(overDiskMb)} disco` : "",
+                        overDom > 0 ? `-${overDom} dom.` : "",
+                        overDb > 0 ? `-${overDb} bancos` : "",
+                      ].filter(Boolean).join(" · ")}
+                    </strong>
+                    . Faça upgrade de plano ou remova recursos excedentes.
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2 pt-2 border-t border-slate-100">

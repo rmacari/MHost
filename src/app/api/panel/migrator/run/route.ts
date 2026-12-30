@@ -274,6 +274,7 @@ export async function POST(req: Request) {
     }
 
     const ensuredUsers = new Set<string>();
+    const deferredUserPlans = new Map<string, string>();
     const domList = body.domains ?? [];
     for (let domIdx = 0; domIdx < domList.length; domIdx++) {
       const s = domList[domIdx];
@@ -290,18 +291,12 @@ export async function POST(req: Request) {
           const autoEmail = safeEmail(undefined, targetUser, dom);
           const autoRole: "reseller" | "client" = !isResellerPerSite && (domCountByUser.get(targetUser) ?? 0) > 1 ? "reseller" : "client";
           const autoReseller = isResellerPerSite ? resellerUser : null;
-          const neededDoms = domCountByUser.get(targetUser) ?? 1;
+          deferredUserPlans.set(targetUser, autoPlan);
           await registerPanelAccount({ username: targetUser, password: pwd, role: autoRole, resellerOwner: autoReseller });
           lines.push(
-            `echo ">>> Criando/verificando ${autoRole === "reseller" ? "Revenda" : "Cliente"}: ${targetUser}${autoReseller ? ` (Revenda: ${autoReseller})` : ""} · Plano: ${autoPlan}"`,
-            `EFF_PLAN='${autoPlan}'; v-list-user-packages plain | awk '{print $1}' | grep -qx "$EFF_PLAN" || EFF_PLAN="default"`,
-            `v-list-user '${targetUser}' >/dev/null 2>&1 || v-add-user '${targetUser}' '${pwd}' '${autoEmail}' "$EFF_PLAN"`,
-            `v-change-user-package '${targetUser}' "$EFF_PLAN" 2>/dev/null || true`,
-            ...(neededDoms > 1
-              ? [
-                  `UCONF="/usr/local/hestia/data/users/${targetUser}/user.conf"; CUR_WD=$(grep -E "^WEB_DOMAINS=" "$UCONF" 2>/dev/null | cut -d"'" -f2); if [ "$CUR_WD" != "unlimited" ] && [ "\${CUR_WD:-0}" -lt ${neededDoms} ] 2>/dev/null; then sed -i "s/^WEB_DOMAINS=.*/WEB_DOMAINS='${neededDoms}'/; s/^MAIL_DOMAINS=.*/MAIL_DOMAINS='${neededDoms}'/" "$UCONF" 2>/dev/null || true; fi`,
-                ]
-              : []),
+            `echo ">>> Criando/verificando ${autoRole === "reseller" ? "Revenda" : "Cliente"}: ${targetUser}${autoReseller ? ` (Revenda: ${autoReseller})` : ""} · Plano final: ${autoPlan}"`,
+            `v-list-user '${targetUser}' >/dev/null 2>&1 || v-add-user '${targetUser}' '${pwd}' '${autoEmail}' 'default'`,
+            `v-change-user-package '${targetUser}' 'default' 2>/dev/null || true`,
           );
         }
       }
@@ -314,10 +309,33 @@ export async function POST(req: Request) {
         `if [ -f "/usr/local/hestia/data/templates/web/php-fpm/PHP-${php}.tpl" ]; then v-change-web-domain-backend-tpl "$EFF_OWNER" '${dom}' 'PHP-${php}' >/dev/null 2>&1 || true; else echo ">>> Aviso: template PHP-${php} indisponível; mantendo PHP padrão em ${dom}"; fi`
       );
       if (body.includeFiles !== false && s.docroot && isSafeDocroot(s.docroot)) {
+        const endsWithPublic = /\/public\/?$/.test(s.docroot);
+        const parentDocroot = endsWithPublic ? s.docroot.replace(/\/public\/?$/, "") : "";
         lines.push(
           `update_status "running" ${domPct} "Sincronizando arquivos de ${dom} (${domIdx + 1}/${domList.length})..."`,
-          `( set +e +o pipefail; START_SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}' || true)"; rsync -rltz --no-owner --no-group --no-perms --omit-dir-times --ignore-errors -e "ssh ${sshOpt}" '${sshUser}@${host}:${s.docroot}/' "/home/$EFF_OWNER/web/${dom}/public_html/" & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ="$START_SZ"; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}' || true)"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ em disco ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; wait "$RSYNC_PID"; RC=$?; if [ "$RC" -ne 0 ]; then echo ">>> Aviso: rsync de ${dom} encerrou com código $RC (arquivo temporário/permissão na origem) — continuando migração..."; fi; exit 0 )`,
-          `chown -R "$EFF_OWNER:$EFF_OWNER" "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`
+          ...(endsWithPublic && parentDocroot
+            ? [
+                `SRC_DOC='${s.docroot}'; if ssh ${sshOpt} '${sshUser}@${host}' "test -f '${parentDocroot}/artisan'" 2>/dev/null; then SRC_DOC='${parentDocroot}'; echo ">>> Laravel detectado na origem (${dom}) — sincronizando raiz completa do projeto..."; fi`,
+              ]
+            : [`SRC_DOC='${s.docroot}'`]),
+          `( set +e +o pipefail; START_SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}' || true)"; rsync -rltz --no-owner --no-group --no-perms --omit-dir-times --ignore-errors -e "ssh ${sshOpt}" "${sshUser}@${host}:$SRC_DOC/" "/home/$EFF_OWNER/web/${dom}/public_html/" & RSYNC_PID=$!; T0=$(date +%s); LAST_SZ="$START_SZ"; while kill -0 "$RSYNC_PID" 2>/dev/null; do sleep 10; kill -0 "$RSYNC_PID" 2>/dev/null || break; SZ="$(du -sh "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null | awk '{print $1}' || true)"; EL=$(( $(date +%s) - T0 )); if [ -n "$SZ" ] && [ "$SZ" != "$LAST_SZ" ]; then echo "    ... ${dom}: $SZ em disco ($((EL/60))m $((EL%60))s)"; LAST_SZ="$SZ"; fi; done; wait "$RSYNC_PID"; RC=$?; if [ "$RC" -ne 0 ]; then echo ">>> Aviso: rsync de ${dom} encerrou com código $RC (arquivo temporário/permissão na origem) — continuando migração..."; fi; exit 0 )`,
+          `chown -R "$EFF_OWNER:$EFF_OWNER" "/home/$EFF_OWNER/web/${dom}/public_html" 2>/dev/null || true`,
+          // Auto-detect & configure Laravel, Node.js (PM2), and Docker apps
+          `( set +e; WEB_DIR="/home/$EFF_OWNER/web/${dom}/public_html"; ` +
+            `if [ -f "$WEB_DIR/artisan" ] && [ -f "$WEB_DIR/public/index.php" ]; then ` +
+            `  echo ">>> Laravel detectado em ${dom} — configurando docroot /public, permissões e extensões PHP ${safePhp}..."; ` +
+            `  v-change-web-domain-docroot "$EFF_OWNER" '${dom}' '${dom}' 'public' >/dev/null 2>&1 || true; ` +
+            `  chmod -R 775 "$WEB_DIR/storage" "$WEB_DIR/bootstrap/cache" 2>/dev/null || true; ` +
+            `  DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq "php${safePhp}-mbstring" "php${safePhp}-xml" "php${safePhp}-bcmath" "php${safePhp}-intl" "php${safePhp}-zip" "php${safePhp}-curl" "php${safePhp}-mysql" "php${safePhp}-gd" >/dev/null 2>&1 || true; ` +
+            `fi; ` +
+            `if [ -f "$WEB_DIR/package.json" ] && [ ! -f "$WEB_DIR/artisan" ] && [ ! -f "$WEB_DIR/wp-config.php" ]; then ` +
+            `  echo ">>> App Node.js detectado em ${dom} — garantindo PM2 instalado..."; ` +
+            `  command -v pm2 >/dev/null 2>&1 || npm install -g pm2 >/dev/null 2>&1 || true; ` +
+            `fi; ` +
+            `if [ -f "$WEB_DIR/docker-compose.yml" ] || [ -f "$WEB_DIR/compose.yaml" ]; then ` +
+            `  echo ">>> Stack Docker detectado em ${dom} — garantindo Docker Engine instalado..."; ` +
+            `  if ! command -v docker >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -qq docker.io docker-compose-v2 >/dev/null 2>&1 || true; systemctl enable --now docker >/dev/null 2>&1 || true; fi; ` +
+            `fi; exit 0 )`
         );
       }
       lines.push(
@@ -415,6 +433,16 @@ export async function POST(req: Request) {
         '  systemctl reload rspamd 2>/dev/null || true',
         'fi',
       );
+    }
+
+    if (deferredUserPlans.size > 0) {
+      lines.push('update_status "running" 96 "Aplicando planos finais às contas migradas (permitindo saldo negativo)..."');
+      for (const [u, finalPlan] of deferredUserPlans.entries()) {
+        lines.push(
+          `EFF_PLAN='${finalPlan}'; v-list-user-packages plain | awk '{print $1}' | grep -qx "$EFF_PLAN" || EFF_PLAN="default"`,
+          `v-change-user-package '${u}' "$EFF_PLAN" 2>/dev/null || true`,
+        );
+      }
     }
 
     lines.push('v-update-user-stats 2>/dev/null || true', 'update_status "completed" 100 "Migração concluída com sucesso!"', 'echo "=== FIM DA MIGRAÇÃO ==="');
