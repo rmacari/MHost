@@ -54,8 +54,10 @@ async function findCloudflareZone(owner: string, hostname: string): Promise<{ to
 
 async function resolveA(hostname: string): Promise<string[]> {
   try {
+    const resolver = new dns.promises.Resolver();
+    resolver.setServers(["1.1.1.1", "8.8.8.8"]);
     return await Promise.race([
-      dns.promises.resolve4(hostname),
+      resolver.resolve4(hostname),
       new Promise<string[]>((_, rej) => setTimeout(() => rej(new Error("timeout")), 4500)),
     ]);
   } catch {

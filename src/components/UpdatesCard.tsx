@@ -96,6 +96,7 @@ export function UpdatesCard() {
           } catch {
             // ignore storage errors
           }
+          await fetch("/api/panel/updates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "mhost-dismiss" }) }).catch(() => {});
           window.location.reload();
         }
       }
