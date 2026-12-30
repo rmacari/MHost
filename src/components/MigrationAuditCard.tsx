@@ -21,11 +21,25 @@ interface AuditRow {
   sslValid: boolean;
   destMb: number;
   srcMb: number | null;
+  destFiles: number;
+  srcFiles: number | null;
+  destMailCount: number;
+  srcMailCount: number | null;
+  destMailMb: number;
+  srcMailMb: number | null;
   dbCount: number;
   destTables: number;
   srcTables: number | null;
+  destDbMb: number;
+  srcDbMb: number | null;
   status: "ok" | "warn" | "error";
   note: string;
+}
+
+interface AuditTotals {
+  files: { destCount: number; srcCount: number | null; destMb: number; srcMb: number | null };
+  mails: { destCount: number; srcCount: number | null; destMb: number; srcMb: number | null };
+  dbs: { count: number; destTables: number; srcTables: number | null; destMb: number; srcMb: number | null };
 }
 
 interface AuditResponse {
@@ -33,6 +47,7 @@ interface AuditResponse {
   serverIp: string;
   rspamdOk: boolean;
   summary: { total: number; ok: number; warn: number; error: number };
+  totals?: AuditTotals;
   rows: AuditRow[];
   hostsBlock: string;
 }
@@ -48,11 +63,15 @@ const I18N = {
     onlyAlerts: "Mostrar apenas alertas",
     all: "Todos",
     colDom: "Domínio",
-    colHttp: "HTTP Local",
-    colFiles: "Arquivos (Orig × Dest)",
-    colDbs: "Bancos (Tabelas)",
+    colHttp: "HTTP",
+    colFiles: "Arquivos (Qtd · MB)",
+    colMails: "E-mails (Contas · MB)",
+    colDbs: "Bancos (DB · Tab · MB)",
     colStatus: "Status",
     colPreview: "Visual",
+    noMail: "— Sem e-mail",
+    filesUnit: "arq.",
+    mailUnit: "contas",
     previewBtn: "Visualizar",
     previewTitle: (d: string) => `Comparação Visual — ${d}`,
     previewSub: "Compare a página atual no ar com o novo servidor MHost sem alterar o DNS.",
@@ -87,11 +106,15 @@ const I18N = {
     onlyAlerts: "Alerts only",
     all: "All",
     colDom: "Domain",
-    colHttp: "Local HTTP",
-    colFiles: "Files (Src × Dest)",
-    colDbs: "Databases (Tables)",
+    colHttp: "HTTP",
+    colFiles: "Files (Qty · MB)",
+    colMails: "Emails (Accts · MB)",
+    colDbs: "Databases (DB · Tab · MB)",
     colStatus: "Status",
     colPreview: "Visual",
+    noMail: "— No email",
+    filesUnit: "files",
+    mailUnit: "accts",
     previewBtn: "Preview",
     previewTitle: (d: string) => `Visual Comparison — ${d}`,
     previewSub: "Compare the live site with the new MHost server without changing DNS.",
@@ -126,11 +149,15 @@ const I18N = {
     onlyAlerts: "Solo alertas",
     all: "Todos",
     colDom: "Dominio",
-    colHttp: "HTTP Local",
-    colFiles: "Archivos (Orig × Dest)",
-    colDbs: "Bases (Tablas)",
+    colHttp: "HTTP",
+    colFiles: "Archivos (Cant · MB)",
+    colMails: "Correos (Ctas · MB)",
+    colDbs: "Bases (BD · Tab · MB)",
     colStatus: "Estado",
     colPreview: "Visual",
+    noMail: "— Sin correo",
+    filesUnit: "arch.",
+    mailUnit: "ctas",
     previewBtn: "Ver",
     previewTitle: (d: string) => `Comparación Visual — ${d}`,
     previewSub: "Compara el sitio actual en línea con el nuevo servidor MHost sin cambiar el DNS.",
@@ -342,23 +369,49 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
 
       {result && (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
               <div className="text-slate-500">Espelho OK</div>
               <div className="text-base font-bold text-emerald-600 mt-0.5">{result.summary.ok} / {result.summary.total}</div>
+              <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                Avisos: {result.summary.warn} · Falhas: {result.summary.error} · Rspamd: <span className={result.rspamdOk ? "text-emerald-600 font-bold" : "text-rose-600 font-bold"}>{result.rspamdOk ? "OK" : "Erro"}</span>
+              </div>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-              <div className="text-slate-500">Avisos</div>
-              <div className="text-base font-bold text-amber-600 mt-0.5">{result.summary.warn}</div>
+              <div className="text-slate-500">Arquivos {result.totals?.files.srcMb !== null && result.totals?.files.srcMb !== undefined ? "(Orig × Dest)" : "(Destino)"}</div>
+              <div className="text-base font-bold text-slate-900 mt-0.5 font-mono">
+                {result.totals?.files.srcMb !== null && result.totals?.files.srcMb !== undefined
+                  ? `${fmtMb(result.totals.files.srcMb)} / ${fmtMb(result.totals.files.destMb)}`
+                  : fmtMb(result.totals?.files.destMb ?? 0)}
+              </div>
+              <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                {result.totals?.files.srcCount !== null && result.totals?.files.srcCount !== undefined
+                  ? `${result.totals.files.srcCount.toLocaleString()} × ${result.totals.files.destCount.toLocaleString()} ${L.filesUnit}`
+                  : `${(result.totals?.files.destCount ?? 0).toLocaleString()} ${L.filesUnit}`}
+              </div>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-              <div className="text-slate-500">Falhas</div>
-              <div className="text-base font-bold text-rose-600 mt-0.5">{result.summary.error}</div>
+              <div className="text-slate-500">E-mails {result.totals?.mails.srcCount !== null && result.totals?.mails.srcCount !== undefined ? "(Orig × Dest)" : "(Destino)"}</div>
+              <div className="text-base font-bold text-slate-900 mt-0.5 font-mono">
+                {result.totals?.mails.srcMb !== null && result.totals?.mails.srcMb !== undefined
+                  ? `${fmtMb(result.totals.mails.srcMb)} / ${fmtMb(result.totals.mails.destMb)}`
+                  : fmtMb(result.totals?.mails.destMb ?? 0)}
+              </div>
+              <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                {result.totals?.mails.srcCount !== null && result.totals?.mails.srcCount !== undefined
+                  ? `${result.totals.mails.srcCount} × ${result.totals.mails.destCount} ${L.mailUnit}`
+                  : `${result.totals?.mails.destCount ?? 0} ${L.mailUnit}`}
+              </div>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-              <div className="text-slate-500">Rspamd</div>
-              <div className={`text-base font-bold mt-0.5 ${result.rspamdOk ? "text-emerald-600" : "text-rose-600"}`}>
-                {result.rspamdOk ? "OK" : "Verificar"}
+              <div className="text-slate-500">Bancos {result.totals?.dbs.srcMb !== null && result.totals?.dbs.srcMb !== undefined ? "(Orig × Dest)" : "(Destino)"}</div>
+              <div className="text-base font-bold text-slate-900 mt-0.5 font-mono">
+                {result.totals?.dbs.srcMb !== null && result.totals?.dbs.srcMb !== undefined
+                  ? `${fmtMb(result.totals.dbs.srcMb)} / ${fmtMb(result.totals.dbs.destMb)}`
+                  : fmtMb(result.totals?.dbs.destMb ?? 0)}
+              </div>
+              <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                {result.totals?.dbs.count ?? 0} DB · {result.totals?.dbs.destTables ?? 0}{result.totals?.dbs.srcTables !== null && result.totals?.dbs.srcTables !== undefined ? `/${result.totals.dbs.srcTables}` : ""} tab.
               </div>
             </div>
           </div>
@@ -381,6 +434,7 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                   <th className="px-3 py-2 font-semibold">{L.colDom}</th>
                   <th className="px-3 py-2 font-semibold">{L.colHttp}</th>
                   <th className="px-3 py-2 font-semibold">{L.colFiles}</th>
+                  <th className="px-3 py-2 font-semibold">{L.colMails}</th>
                   <th className="px-3 py-2 font-semibold">{L.colDbs}</th>
                   <th className="px-3 py-2 font-semibold">{L.colStatus}</th>
                   <th className="px-3 py-2 font-semibold text-right">{L.colPreview}</th>
@@ -392,9 +446,12 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                   const httpOk = codeNum >= 200 && codeNum < 400 && !r.dbError;
                   const httpWarn = codeNum === 403 || codeNum === 401;
                   const filesDiff =
-                    r.srcMb !== null &&
-                    r.srcMb > 5 &&
-                    Math.abs(r.destMb - r.srcMb) / Math.max(1, r.srcMb) > 0.15;
+                    (r.srcMb !== null && r.srcMb > 5 && Math.abs(r.destMb - r.srcMb) / Math.max(1, r.srcMb) > 0.15) ||
+                    (r.srcFiles !== null && r.srcFiles > 20 && Math.abs(r.destFiles - r.srcFiles) / Math.max(1, r.srcFiles) > 0.1);
+                  const hasMail = r.destMailCount > 0 || (r.srcMailCount ?? 0) > 0 || r.destMailMb > 0 || (r.srcMailMb ?? 0) > 0;
+                  const mailDiff =
+                    (r.srcMailCount !== null && r.destMailCount < r.srcMailCount) ||
+                    (r.srcMailMb !== null && r.srcMailMb > 5 && Math.abs(r.destMailMb - r.srcMailMb) / Math.max(1, r.srcMailMb) > 0.15);
                   const dbMismatch =
                     r.dbError || (r.dbCount > 0 && r.srcTables !== null && r.destTables < r.srcTables);
                   return (
@@ -419,15 +476,33 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                       )}
                     </td>
                     <td className="px-3 py-2">
-                      {r.srcMb !== null ? (
-                        <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${filesDiff ? "bg-amber-50 border-amber-200 text-amber-700" : "bg-emerald-50 border-emerald-200 text-emerald-700"}`}>
+                      <div className="flex flex-col gap-0.5">
+                        <span className={`inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${filesDiff ? "bg-amber-50 border-amber-200 text-amber-700" : "bg-emerald-50 border-emerald-200 text-emerald-700"}`}>
                           {filesDiff ? <AlertTriangle className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
-                          {fmtMb(r.srcMb)} × {fmtMb(r.destMb)}
+                          {r.srcMb !== null ? `${fmtMb(r.srcMb)} / ${fmtMb(r.destMb)}` : fmtMb(r.destMb)}
+                        </span>
+                        <span className="text-[10px] text-slate-500 pl-1">
+                          {r.srcFiles !== null
+                            ? `${r.srcFiles.toLocaleString()} / ${r.destFiles.toLocaleString()} ${L.filesUnit}`
+                            : `${r.destFiles.toLocaleString()} ${L.filesUnit}`}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2">
+                      {!hasMail ? (
+                        <span className="inline-flex items-center rounded-full bg-slate-50 border border-slate-200 px-2 py-0.5 text-[10px] font-sans font-medium text-slate-500">
+                          {L.noMail}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          <CheckCircle2 className="h-3 w-3" />{fmtMb(r.destMb)}
-                        </span>
+                        <div className="flex flex-col gap-0.5">
+                          <span className={`inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${mailDiff ? "bg-amber-50 border-amber-200 text-amber-700" : "bg-emerald-50 border-emerald-200 text-emerald-700"}`}>
+                            {mailDiff ? <AlertTriangle className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
+                            {r.srcMailCount !== null ? `${r.destMailCount}/${r.srcMailCount} ${L.mailUnit}` : `${r.destMailCount} ${L.mailUnit}`}
+                          </span>
+                          <span className="text-[10px] text-slate-500 pl-1">
+                            {r.srcMailMb !== null ? `${fmtMb(r.srcMailMb)} / ${fmtMb(r.destMailMb)}` : fmtMb(r.destMailMb)}
+                          </span>
+                        </div>
                       )}
                     </td>
                     <td className="px-3 py-2">
@@ -435,16 +510,16 @@ export function MigrationAuditCard({ host, port, sshUser, domains, databases }: 
                         <span className="inline-flex items-center rounded-full bg-slate-50 border border-slate-200 px-2 py-0.5 text-[10px] font-sans font-medium text-slate-500">
                           {L.noDb}
                         </span>
-                      ) : dbMismatch ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
-                          <XCircle className="h-3 w-3" />
-                          {r.dbCount} DB · {r.destTables}{r.srcTables !== null ? `/${r.srcTables}` : ""} tab.
-                        </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          <CheckCircle2 className="h-3 w-3" />
-                          {r.dbCount} DB · {r.destTables}{r.srcTables !== null ? `/${r.srcTables}` : ""} tab.
-                        </span>
+                        <div className="flex flex-col gap-0.5">
+                          <span className={`inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${dbMismatch ? "bg-rose-50 border-rose-200 text-rose-700" : "bg-emerald-50 border-emerald-200 text-emerald-700"}`}>
+                            {dbMismatch ? <XCircle className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
+                            {r.dbCount} DB · {r.destTables}{r.srcTables !== null ? `/${r.srcTables}` : ""} tab.
+                          </span>
+                          <span className="text-[10px] text-slate-500 pl-1">
+                            {r.srcDbMb !== null ? `${fmtMb(r.srcDbMb)} / ${fmtMb(r.destDbMb)}` : fmtMb(r.destDbMb)}
+                          </span>
+                        </div>
                       )}
                     </td>
                     <td className="px-3 py-2 font-sans">

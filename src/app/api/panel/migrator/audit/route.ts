@@ -24,9 +24,17 @@ interface DomainAuditRow {
   sslValid: boolean;
   destMb: number;
   srcMb: number | null;
+  destFiles: number;
+  srcFiles: number | null;
+  destMailCount: number;
+  srcMailCount: number | null;
+  destMailMb: number;
+  srcMailMb: number | null;
   dbCount: number;
   destTables: number;
   srcTables: number | null;
+  destDbMb: number;
+  srcDbMb: number | null;
   status: "ok" | "warn" | "error";
   note: string;
 }
@@ -64,7 +72,7 @@ export async function POST(req: Request) {
     domain: safeToken(d.domain, "Domínio"),
   }));
 
-  // 1) Local destination audit (HTTP, du -sm, SSL, MariaDB tables, Rspamd, public IP)
+  // 1) Local destination audit (HTTP, du -sm, file count, mail count/MB, SSL, MariaDB tables/MB, owner DBs, Rspamd, public IP)
   const localChecks = [
     'export PATH="$PATH:/usr/local/hestia/bin"',
     'TARGET_IP="$(v-list-sys-ips plain 2>/dev/null | head -n1 | awk \'{print $1}\' || true)"',
@@ -72,34 +80,57 @@ export async function POST(req: Request) {
     '[ -z "$TARGET_IP" ] && TARGET_IP="127.0.0.1"',
     'echo "===IP==="; curl -4s --max-time 4 https://api.ipify.org || echo "$TARGET_IP"',
     'echo "===RSPAMD==="; rspamadm configtest >/dev/null 2>&1 && echo "OK" || echo "ERR"',
-    'echo "===DBTABLES==="; mariadb -N -B -e "SELECT table_schema, COUNT(*) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
+    'echo "===DBTABLES==="; mariadb -N -B -e "SELECT table_schema, COUNT(*), ROUND(COALESCE(SUM(data_length + index_length), 0) / 1048576) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
+    'echo "===OWNER_DBS==="; for F in /usr/local/hestia/data/users/*/db.conf; do [ -s "$F" ] || continue; U="$(basename "$(dirname "$F")")"; awk -F"\'" \'/^DB=/{print "\'"$U"\'|"$2}\' "$F" 2>/dev/null || true; done',
     'echo "===DOMS==="',
     ...safeDomains.map(({ domain }) =>
       `O="$(v-search-domain-owner '${domain}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"; ` +
-        `MB="0"; [ -n "$O" ] && [ -d "/home/$O/web/${domain}/public_html" ] && MB="$(du -sm "/home/$O/web/${domain}/public_html" 2>/dev/null | awk '{print $1}' || echo 0)"; ` +
+        `MB="0"; FCNT="0"; if [ -n "$O" ] && [ -d "/home/$O/web/${domain}/public_html" ]; then MB="$(du -sm "/home/$O/web/${domain}/public_html" 2>/dev/null | awk '{print $1}' || echo 0)"; FCNT="$(find "/home/$O/web/${domain}/public_html" -type f 2>/dev/null | wc -l | tr -d '[:space:]' || echo 0)"; fi; ` +
+        `MCNT="0"; MMB="0"; ` +
+        `if [ -n "$O" ] && [ -s "/usr/local/hestia/data/users/$O/mail/${domain}.conf" ]; then MCNT="$(grep -c "^ACCOUNT=" "/usr/local/hestia/data/users/$O/mail/${domain}.conf" 2>/dev/null || echo 0)"; ` +
+        `elif [ -n "$O" ] && [ -d "/home/$O/mail/${domain}" ]; then MCNT="$(find "/home/$O/mail/${domain}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d '[:space:]' || echo 0)"; fi; ` +
+        `[ -n "$O" ] && [ -d "/home/$O/mail/${domain}" ] && MMB="$(du -sm "/home/$O/mail/${domain}" 2>/dev/null | awk '{print $1}' || echo 0)"; ` +
         `SSL="0"; [ -n "$O" ] && [ -s "/home/$O/conf/web/${domain}/ssl/${domain}.crt" ] && openssl x509 -in "/home/$O/conf/web/${domain}/ssl/${domain}.crt" -noout -checkend 0 >/dev/null 2>&1 && SSL="1"; ` +
         `BODY_TMP="$(mktemp)"; CODE="$(curl -k -sSL --max-time 6 --max-redirs 3 --resolve "${domain}:443:$TARGET_IP" --resolve "${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" -o "$BODY_TMP" -w '%{http_code}' 'https://${domain}/' 2>/dev/null || true)"; ` +
         `[ -z "$CODE" ] && CODE="000"; ` +
         `if [ "$CODE" = "000" ]; then CODE="$(curl -sSL --max-time 6 --max-redirs 3 --resolve "${domain}:80:$TARGET_IP" --resolve "${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" -o "$BODY_TMP" -w '%{http_code}' 'http://${domain}/' 2>/dev/null || true)"; [ -z "$CODE" ] && CODE="000"; fi; ` +
         `DBERR="0"; grep -qiE "Error establishing a database connection|SQLSTATE\\[|Access denied for user|Fatal error:" "$BODY_TMP" 2>/dev/null && DBERR="1"; rm -f "$BODY_TMP"; ` +
-        `echo "${domain}|$O|$CODE|$DBERR|$SSL|$MB"`,
+        `echo "${domain}|$O|$CODE|$DBERR|$SSL|$MB|$FCNT|$MCNT|$MMB"`,
     ),
   ].join("\n");
 
-  const localRes = await runOnHost(localChecks, 120000);
+  const localRes = await runOnHost(localChecks, 180000);
   const out = localRes.stdout || "";
   const serverIp = (out.split("===IP===")[1]?.split("===RSPAMD===")[0] || "").trim().split(/\s+/)[0] || "";
   const rspamdOk = (out.split("===RSPAMD===")[1]?.split("===DBTABLES===")[0] || "").trim() === "OK";
 
   const destTableMap = new Map<string, number>();
-  for (const line of (out.split("===DBTABLES===")[1]?.split("===DOMS===")[0] || "").split("\n")) {
-    const [schema, cnt] = line.trim().split(/\s+/);
-    if (schema) destTableMap.set(schema, Number(cnt) || 0);
+  const destDbMbMap = new Map<string, number>();
+  for (const line of (out.split("===DBTABLES===")[1]?.split("===OWNER_DBS===")[0] || "").split("\n")) {
+    const [schema, cnt, mb] = line.trim().split(/\s+/);
+    if (schema) {
+      destTableMap.set(schema, Number(cnt) || 0);
+      destDbMbMap.set(schema, Number(mb) || 0);
+    }
+  }
+
+  const ownerDbMap = new Map<string, string[]>();
+  for (const line of (out.split("===OWNER_DBS===")[1]?.split("===DOMS===")[0] || "").split("\n")) {
+    const [u, db] = line.trim().split("|");
+    if (u && db) {
+      const list = ownerDbMap.get(u) ?? [];
+      if (!list.includes(db)) list.push(db);
+      ownerDbMap.set(u, list);
+    }
   }
 
   // 2) Optional source comparison via SSH (if host & key available)
   const srcMbMap = new Map<string, number>();
+  const srcFilesMap = new Map<string, number>();
+  const srcMailCntMap = new Map<string, number>();
+  const srcMailMbMap = new Map<string, number>();
   const srcTableMap = new Map<string, number>();
+  const srcDbMbMap = new Map<string, number>();
   if (body.host?.trim()) {
     try {
       const host = safeToken(body.host.trim(), "Host");
@@ -117,30 +148,44 @@ export async function POST(req: Request) {
       const sshOpt = `-i '${keyPath}' -p ${sshPort} -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new`;
       const srcScript = [
         'echo "===SRC_TABLES==="',
-        'mysql -N -B -e "SELECT table_schema, COUNT(*) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
-        'echo "===SRC_DU==="',
-        ...safeDomains
-          .filter((d) => d.docroot)
-          .map((d) => {
-            const endsWithPublic = /\/public\/?$/.test(d.docroot);
-            const parentDir = endsWithPublic ? d.docroot.replace(/\/public\/?$/, "") : "";
-            return endsWithPublic && parentDir
-              ? `P='${d.docroot}'; [ -f '${parentDir}/artisan' ] && P='${parentDir}'; echo "${d.domain}|$(du -sm "$P" 2>/dev/null | awk '{print $1}' || echo 0)"`
-              : `echo "${d.domain}|$(du -sm '${d.docroot}' 2>/dev/null | awk '{print $1}' || echo 0)"`;
-          }),
+        'mysql -N -B -e "SELECT table_schema, COUNT(*), ROUND(COALESCE(SUM(data_length + index_length), 0) / 1048576) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
+        'echo "===SRC_DOMS==="',
+        ...safeDomains.map((d) => {
+          const endsWithPublic = d.docroot && /\/public\/?$/.test(d.docroot);
+          const parentDir = endsWithPublic ? d.docroot.replace(/\/public\/?$/, "") : "";
+          const docAssign = d.docroot
+            ? endsWithPublic && parentDir
+              ? `P='${d.docroot}'; [ -f '${parentDir}/artisan' ] && P='${parentDir}'`
+              : `P='${d.docroot}'`
+            : `P=""`;
+          return (
+            `${docAssign}; SMB=""; SFC=""; ` +
+            `if [ -n "$P" ] && [ -d "$P" ]; then SMB="$(du -sm "$P" 2>/dev/null | awk '{print $1}' || echo 0)"; SFC="$(find "$P" -type f 2>/dev/null | wc -l | tr -d '[:space:]' || echo 0)"; fi; ` +
+            `MD=""; if [ -d "/var/qmail/mailnames/${d.domain}" ]; then MD="/var/qmail/mailnames/${d.domain}"; else MD="$(find /home -maxdepth 3 -type d -path "*/mail/${d.domain}" 2>/dev/null | head -n1 || true)"; fi; ` +
+            `SMC="0"; SMMB="0"; if [ -n "$MD" ] && [ -d "$MD" ]; then SMC="$(find "$MD" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d '[:space:]' || echo 0)"; SMMB="$(du -sm "$MD" 2>/dev/null | awk '{print $1}' || echo 0)"; fi; ` +
+            `echo "${d.domain}|$SMB|$SFC|$SMC|$SMMB"`
+          );
+        }),
       ].join("\n");
       const srcRes = await runOnHost(
         `ssh ${sshOpt} '${sshUser}@${host}' bash -s <<'MHOST_AUDIT_EOF'\n${srcScript}\nMHOST_AUDIT_EOF`,
-        120000,
+        180000,
       );
       const sOut = srcRes.stdout || "";
-      for (const line of (sOut.split("===SRC_TABLES===")[1]?.split("===SRC_DU===")[0] || "").split("\n")) {
-        const [schema, cnt] = line.trim().split(/\s+/);
-        if (schema) srcTableMap.set(schema, Number(cnt) || 0);
+      for (const line of (sOut.split("===SRC_TABLES===")[1]?.split("===SRC_DOMS===")[0] || "").split("\n")) {
+        const [schema, cnt, mb] = line.trim().split(/\s+/);
+        if (schema) {
+          srcTableMap.set(schema, Number(cnt) || 0);
+          srcDbMbMap.set(schema, Number(mb) || 0);
+        }
       }
-      for (const line of (sOut.split("===SRC_DU===")[1] || "").split("\n")) {
-        const [dom, mb] = line.trim().split("|");
-        if (dom && mb) srcMbMap.set(dom, Number(mb) || 0);
+      for (const line of (sOut.split("===SRC_DOMS===")[1] || "").split("\n")) {
+        const [dom, mb, fc, mc, mmb] = line.trim().split("|");
+        if (!dom) continue;
+        if (mb !== undefined && mb !== "") srcMbMap.set(dom, Number(mb) || 0);
+        if (fc !== undefined && fc !== "") srcFilesMap.set(dom, Number(fc) || 0);
+        if (mc !== undefined && mc !== "") srcMailCntMap.set(dom, Number(mc) || 0);
+        if (mmb !== undefined && mmb !== "") srcMailMbMap.set(dom, Number(mmb) || 0);
       }
     } catch {
       // Source comparison is best-effort; local audit still completes
@@ -148,19 +193,51 @@ export async function POST(req: Request) {
   }
 
   const rows: DomainAuditRow[] = [];
+  const countedDbNames = new Set<string>();
+  let totalDestDbTables = 0;
+  let totalSrcDbTables: number | null = srcTableMap.size > 0 ? 0 : null;
+  let totalDestDbMb = 0;
+  let totalSrcDbMb: number | null = srcDbMbMap.size > 0 ? 0 : null;
+
   for (const line of (out.split("===DOMS===")[1] || "").split("\n")) {
     const trimmed = line.trim();
     if (!trimmed || !trimmed.includes("|")) continue;
-    const [domain, owner, httpCode, dbErrStr, sslStr, mbStr] = trimmed.split("|");
+    const [domain, owner, httpCode, dbErrStr, sslStr, mbStr, fcntStr, mcntStr, mmbStr] = trimmed.split("|");
     const dbError = dbErrStr === "1";
     const sslValid = sslStr === "1";
     const destMb = Number(mbStr) || 0;
+    const destFiles = Number(fcntStr) || 0;
+    const destMailCount = Number(mcntStr) || 0;
+    const destMailMb = Number(mmbStr) || 0;
     const srcMb = srcMbMap.has(domain) ? srcMbMap.get(domain)! : null;
-    const domDbs = safeDbs.filter((d) => d.domain === domain);
-    const destTables = domDbs.reduce((acc, d) => acc + (destTableMap.get(d.name) ?? 0), 0);
-    const srcTables = domDbs.length > 0 && srcTableMap.size > 0
-      ? domDbs.reduce((acc, d) => acc + (srcTableMap.get(d.name) ?? 0), 0)
-      : null;
+    const srcFiles = srcFilesMap.has(domain) ? srcFilesMap.get(domain)! : null;
+    const srcMailCount = srcMailCntMap.has(domain) ? srcMailCntMap.get(domain)! : null;
+    const srcMailMb = srcMailMbMap.has(domain) ? srcMailMbMap.get(domain)! : null;
+
+    const dbNames =
+      safeDbs.length > 0
+        ? safeDbs.filter((d) => d.domain === domain).map((d) => d.name)
+        : (owner ? ownerDbMap.get(owner) ?? [] : []);
+    const destTables = dbNames.reduce((acc, n) => acc + (destTableMap.get(n) ?? 0), 0);
+    const destDbMb = dbNames.reduce((acc, n) => acc + (destDbMbMap.get(n) ?? 0), 0);
+    const srcTables =
+      dbNames.length > 0 && srcTableMap.size > 0
+        ? dbNames.reduce((acc, n) => acc + (srcTableMap.get(n) ?? 0), 0)
+        : null;
+    const srcDbMb =
+      dbNames.length > 0 && srcDbMbMap.size > 0
+        ? dbNames.reduce((acc, n) => acc + (srcDbMbMap.get(n) ?? 0), 0)
+        : null;
+
+    for (const n of dbNames) {
+      if (!countedDbNames.has(n)) {
+        countedDbNames.add(n);
+        totalDestDbTables += destTableMap.get(n) ?? 0;
+        totalDestDbMb += destDbMbMap.get(n) ?? 0;
+        if (totalSrcDbTables !== null) totalSrcDbTables += srcTableMap.get(n) ?? 0;
+        if (totalSrcDbMb !== null) totalSrcDbMb += srcDbMbMap.get(n) ?? 0;
+      }
+    }
 
     const codeNum = Number(httpCode) || 0;
     const httpOk = codeNum >= 200 && codeNum < 400;
@@ -185,9 +262,17 @@ export async function POST(req: Request) {
       status = status === "error" ? "error" : "warn";
       notes.push(`Tabelas: ${destTables}/${srcTables}`);
     }
-    if (srcMb !== null && srcMb > 20 && destMb < srcMb * 0.85) {
+    if (srcMb !== null && srcMb > 5 && Math.abs(destMb - srcMb) / Math.max(1, srcMb) > 0.15) {
       status = status === "error" ? "error" : "warn";
       notes.push(`Arquivos: ${destMb}MB vs ${srcMb}MB`);
+    }
+    if (srcFiles !== null && srcFiles > 20 && Math.abs(destFiles - srcFiles) / Math.max(1, srcFiles) > 0.1) {
+      status = status === "error" ? "error" : "warn";
+      notes.push(`Qtd arq.: ${destFiles}/${srcFiles}`);
+    }
+    if (srcMailCount !== null && destMailCount < srcMailCount) {
+      status = status === "error" ? "error" : "warn";
+      notes.push(`E-mails: ${destMailCount}/${srcMailCount}`);
     }
     if (!sslValid && status === "ok") {
       notes.push("Sem SSL (ative após apontar DNS)");
@@ -201,13 +286,24 @@ export async function POST(req: Request) {
       sslValid,
       destMb,
       srcMb,
-      dbCount: domDbs.length,
+      destFiles,
+      srcFiles,
+      destMailCount,
+      srcMailCount,
+      destMailMb,
+      srcMailMb,
+      dbCount: dbNames.length,
       destTables,
       srcTables,
+      destDbMb,
+      srcDbMb,
       status,
       note: notes.join(" · ") || "Espelho OK",
     });
   }
+
+  const hasSrcFiles = rows.some((r) => r.srcMb !== null);
+  const hasSrcMails = rows.some((r) => r.srcMailCount !== null);
 
   const hostsLines = serverIp
     ? [
@@ -225,6 +321,27 @@ export async function POST(req: Request) {
       ok: rows.filter((r) => r.status === "ok").length,
       warn: rows.filter((r) => r.status === "warn").length,
       error: rows.filter((r) => r.status === "error").length,
+    },
+    totals: {
+      files: {
+        destCount: rows.reduce((a, r) => a + r.destFiles, 0),
+        srcCount: hasSrcFiles ? rows.reduce((a, r) => a + (r.srcFiles ?? 0), 0) : null,
+        destMb: rows.reduce((a, r) => a + r.destMb, 0),
+        srcMb: hasSrcFiles ? rows.reduce((a, r) => a + (r.srcMb ?? 0), 0) : null,
+      },
+      mails: {
+        destCount: rows.reduce((a, r) => a + r.destMailCount, 0),
+        srcCount: hasSrcMails ? rows.reduce((a, r) => a + (r.srcMailCount ?? 0), 0) : null,
+        destMb: rows.reduce((a, r) => a + r.destMailMb, 0),
+        srcMb: hasSrcMails ? rows.reduce((a, r) => a + (r.srcMailMb ?? 0), 0) : null,
+      },
+      dbs: {
+        count: countedDbNames.size,
+        destTables: totalDestDbTables,
+        srcTables: totalSrcDbTables,
+        destMb: totalDestDbMb,
+        srcMb: totalSrcDbMb,
+      },
     },
     rows,
     hostsBlock: hostsLines,
