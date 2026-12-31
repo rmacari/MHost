@@ -7,6 +7,9 @@ export async function GET(req: Request) {
   if (!session) {
     return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   }
+  if (session.effectiveRole !== "admin") {
+    return NextResponse.json({ error: "Acesso restrito ao administrador." }, { status: 403 });
+  }
 
   const { searchParams } = new URL(req.url);
   const rawRange = searchParams.get("range") || "1h";

@@ -8,11 +8,12 @@ import { safeToken } from "@/lib/panel/local-hestia";
 const execFileAsync = promisify(execFile);
 
 const failTracker = new Map<string, { count: number; resetAt: number }>();
+const MAX_TRACKED_IPS = 5000;
 
 function getClientIp(req: Request): string {
   return (
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     req.headers.get("x-real-ip")?.trim() ||
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     "unknown"
   );
 }
@@ -29,6 +30,15 @@ function isRateLimited(ip: string): boolean {
 
 function recordFailure(ip: string) {
   const now = Date.now();
+  if (failTracker.size >= MAX_TRACKED_IPS) {
+    for (const [k, v] of failTracker.entries()) {
+      if (now > v.resetAt) failTracker.delete(k);
+    }
+    if (failTracker.size >= MAX_TRACKED_IPS) {
+      const oldest = failTracker.keys().next().value;
+      if (oldest) failTracker.delete(oldest);
+    }
+  }
   const entry = failTracker.get(ip);
   if (!entry || now > entry.resetAt) {
     failTracker.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
@@ -155,11 +165,13 @@ export async function POST(req: Request) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: Request) {
+  const isHttps = (req.headers.get("x-forwarded-proto") || "https") === "https";
   const res = NextResponse.json({ ok: true });
   res.cookies.set(MAIL_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",
+    secure: isHttps,
     path: "/",
     maxAge: 0,
   });

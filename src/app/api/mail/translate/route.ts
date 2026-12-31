@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { getMailSession } from "@/lib/mail-session";
 
 const LANG_NAMES: Record<string, string> = {
   en: "Inglês",
@@ -48,7 +49,8 @@ async function translateChunk(q: string, tl: string): Promise<{ text: string; de
 
 export async function POST(req: Request) {
   const ctx = await getSessionContext();
-  if (!ctx) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
+  const mailSession = ctx ? null : await getMailSession();
+  if (!ctx && !mailSession) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
   try {
     const body = (await req.json()) as { subject?: string; text?: string; targetLang?: string };

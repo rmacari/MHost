@@ -31,6 +31,15 @@ async function ownerHasDb(owner: string, dbName: string): Promise<boolean> {
   return Object.prototype.hasOwnProperty.call(obj, dbName);
 }
 
+async function domainHasFtpUser(owner: string, domain: string, ftpUser: string): Promise<boolean> {
+  if (!ftpUser || !ftpUser.startsWith(`${owner}_`)) return false;
+  const r = await runH("v-list-web-domain", [owner, domain, "json"], 15000);
+  if (!r.ok || !r.out.startsWith("{")) return false;
+  const parsed = JSON.parse(r.out) as Record<string, { FTP_USER?: string }>;
+  const users = (parsed[domain]?.FTP_USER || "").split(/[:,]/).map((s) => s.trim()).filter(Boolean);
+  return users.includes(ftpUser);
+}
+
 async function linuxUserExists(username: string): Promise<boolean> {
   try {
     const { stdout } = await execFileAsync("getent", ["passwd", username], { timeout: 5000 });
@@ -249,15 +258,28 @@ export async function POST(req: Request) {
       if (body.ftpPath?.trim()) args.push(body.ftpPath.trim().replace(/[^a-zA-Z0-9/_-]/g, ""));
       r = await runH("v-add-web-domain-ftp", args);
     } else if (action === "ftp-password") {
-      target = body.ftpUser || "";
-      r = await runH("v-change-web-domain-ftp-password", [owner, safeToken(body.domain, "Domínio"), safeToken(body.ftpUser, "Usuário FTP"), safeToken(body.password, "Senha")]);
+      const safeDom = safeToken(body.domain, "Domínio");
+      const currentUser = safeToken(body.ftpUser, "Usuário FTP");
+      if (!(await domainHasFtpUser(owner, safeDom, currentUser))) {
+        return NextResponse.json({ ok: false, error: "Conta FTP não pertence a este domínio." }, { status: 403 });
+      }
+      target = currentUser;
+      r = await runH("v-change-web-domain-ftp-password", [owner, safeDom, currentUser, safeToken(body.password, "Senha")]);
     } else if (action === "ftp-path") {
-      target = body.ftpUser || "";
+      const safeDom = safeToken(body.domain, "Domínio");
+      const currentUser = safeToken(body.ftpUser, "Usuário FTP");
+      if (!(await domainHasFtpUser(owner, safeDom, currentUser))) {
+        return NextResponse.json({ ok: false, error: "Conta FTP não pertence a este domínio." }, { status: 403 });
+      }
+      target = currentUser;
       const cleanPath = (body.ftpPath || "").trim().replace(/[^a-zA-Z0-9/_-]/g, "").replace(/^\/+/, "");
-      r = await runH("v-change-web-domain-ftp-path", [owner, safeToken(body.domain, "Domínio"), safeToken(body.ftpUser, "Usuário FTP"), cleanPath]);
+      r = await runH("v-change-web-domain-ftp-path", [owner, safeDom, currentUser, cleanPath]);
     } else if (action === "ftp-update") {
       const safeDom = safeToken(body.domain, "Domínio");
       const currentUser = safeToken(body.ftpUser, "Usuário FTP");
+      if (!(await domainHasFtpUser(owner, safeDom, currentUser))) {
+        return NextResponse.json({ ok: false, error: "Conta FTP não pertence a este domínio." }, { status: 403 });
+      }
       const prefix = `${owner}_`;
       const rawNew = (body.newFtpUser || "").trim();
       const newShort = (rawNew.startsWith(prefix) ? rawNew.slice(prefix.length) : rawNew).trim();
@@ -313,8 +335,13 @@ export async function POST(req: Request) {
         }
       }
     } else if (action === "ftp-delete") {
-      target = body.ftpUser || "";
-      r = await runH("v-delete-web-domain-ftp", [owner, safeToken(body.domain, "Domínio"), safeToken(body.ftpUser, "Usuário FTP")]);
+      const safeDom = safeToken(body.domain, "Domínio");
+      const currentUser = safeToken(body.ftpUser, "Usuário FTP");
+      if (!(await domainHasFtpUser(owner, safeDom, currentUser))) {
+        return NextResponse.json({ ok: false, error: "Conta FTP não pertence a este domínio." }, { status: 403 });
+      }
+      target = currentUser;
+      r = await runH("v-delete-web-domain-ftp", [owner, safeDom, currentUser]);
     } else if (action === "cron-add") {
       const parts = (body.schedule || "*/5 * * * *").trim().split(/\s+/);
       if (parts.length !== 5) return NextResponse.json({ ok: false, error: "Expressão cron deve ter 5 campos (min hora dia mês sem)." }, { status: 400 });

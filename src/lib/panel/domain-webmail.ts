@@ -8,6 +8,22 @@ const execFileAsync = promisify(execFile);
 
 export type DomainWebmailMode = "mhost" | "roundcube";
 
+function assertStrictOwner(raw: string): string {
+  const val = safeToken(raw, "Cliente");
+  if (!/^[a-zA-Z0-9._-]{1,32}$/.test(val)) {
+    throw new Error("Nome de cliente inválido.");
+  }
+  return val;
+}
+
+function assertStrictDomain(raw: string): string {
+  const val = safeToken(raw, "Domínio").toLowerCase();
+  if (!/^[a-z0-9.-]{3,120}$/.test(val) || !val.includes(".") || val.startsWith(".") || val.endsWith(".")) {
+    throw new Error("Nome de domínio inválido.");
+  }
+  return val;
+}
+
 function buildMailProxySnippet(): string {
   return [
     "# MHost Native Webmail (White-Label Proxy — URL limpa sem redirect)",
@@ -112,8 +128,8 @@ function buildWebRedirectSnippet(domain: string, mode: DomainWebmailMode): strin
 }
 
 export function getDomainWebmailMode(owner: string, domain: string): DomainWebmailMode {
-  const safeOwner = safeToken(owner, "Cliente");
-  const safeDom = safeToken(domain, "Domínio");
+  const safeOwner = assertStrictOwner(owner);
+  const safeDom = assertStrictDomain(domain);
   const mailDir = path.join("/home", safeOwner, "conf", "mail", safeDom);
   const modeFile = path.join(mailDir, ".mhost-webmail-mode");
   try {
@@ -135,8 +151,8 @@ export async function setDomainWebmailMode(
   mode: DomainWebmailMode,
   reloadNginx = true,
 ): Promise<{ ok: boolean; mode: DomainWebmailMode; message: string }> {
-  const safeOwner = safeToken(owner, "Cliente");
-  const safeDom = safeToken(domain, "Domínio");
+  const safeOwner = assertStrictOwner(owner);
+  const safeDom = assertStrictDomain(domain);
   const mailDir = path.join("/home", safeOwner, "conf", "mail", safeDom);
   const webDir = path.join("/home", safeOwner, "conf", "web", safeDom);
 
