@@ -2,6 +2,7 @@
 
 import {
   ArrowLeft,
+  ArrowUpDown,
   Box,
   Clock,
   Cloud,
@@ -25,6 +26,7 @@ import { useState } from "react";
 import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
+import { ChangePlanModal } from "./ChangePlanModal";
 import { DnsHubPanel } from "./DnsHubPanel";
 import { DomainRoutingPanel } from "./DomainRoutingPanel";
 import { FileManagerPanel } from "./FileManagerPanel";
@@ -75,7 +77,22 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
         : "Renova automaticamente 1 dia antes do vencimento via cron diário";
   const [wsTab, setWsTab] = useState<WsTab>("core");
   const [setupMail, setSetupMail] = useState<string | null>(null);
+  const [planModalOpen, setPlanModalOpen] = useState(false);
   const [sslAutoRenew, setSslAutoRenew] = useState<boolean>(domain.sslAutoRenew !== false);
+
+  const account = data.clients.find((c) => c.username === domain.owner);
+  const ownerDomainCount = data.sites.filter((s) => s.owner === domain.owner).length;
+  const clientPackages = data.packages.filter((p) => p.planType !== "reseller");
+  const canChangePlan =
+    effectiveRole !== "client" &&
+    domain.owner !== "root" &&
+    !(effectiveRole === "reseller" && (domain.owner === "mhostadmin" || domain.owner === "admin"));
+  const upgradeBtnLabel =
+    locale === "en"
+      ? "Upgrade / Downgrade Plan"
+      : locale === "es"
+        ? "Upgrade / Downgrade de Plan"
+        : "Upgrade / Downgrade de Plano";
 
   const availablePhp = data.system.phpVersions.length > 0 ? data.system.phpVersions : [data.system.defaultPhp || "8.4"];
   const domainMails = data.mails.filter((m) => m.domain === domain.domain);
@@ -237,6 +254,14 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
                 <span className="text-slate-500">Conta</span>
                 <span className="font-mono font-semibold text-slate-900">{domain.owner}</span>
               </div>
+              {account?.packageName && (
+                <div className="py-2 flex items-center justify-between">
+                  <span className="text-slate-500">Plano</span>
+                  <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-teal-700">
+                    {account.packageName}
+                  </span>
+                </div>
+              )}
               <div className="py-2 flex items-center justify-between gap-2">
                 <span className="text-slate-500">Versão PHP</span>
                 <select
@@ -263,7 +288,7 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
             </div>
 
             {(() => {
-              const acc = data.clients.find((c) => c.username === domain.owner);
+              const acc = account;
               const webMb = acc?.diskWebMb ?? 0;
               const mailMb = acc?.diskMailMb ?? 0;
               const dbMb = acc?.diskDbMb ?? 0;
@@ -273,50 +298,66 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
               const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(2).replace(".", ",")} GB` : `${Math.round(mb)} MB`);
               const base = quotaNum > 0 ? quotaNum : Math.max(totalMb, 1);
               const pctTotal = quotaNum > 0 ? Math.min(100, Math.round((totalMb / quotaNum) * 100)) : null;
+              const overQuota = quotaNum > 0 && totalMb >= quotaNum;
               const wPct = Math.min(100, (webMb / base) * 100);
               const mPct = Math.min(100 - wPct, (mailMb / base) * 100);
               const dPct = Math.min(100 - wPct - mPct, (dbMb / base) * 100);
               return (
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[11px] font-bold text-slate-700">Espaço em Disco</span>
-                    <span className="text-[11px] font-mono">
-                      <strong className="text-teal-600">{fmtMb(totalMb)}</strong>
-                      <span className="text-slate-400">
-                        {" / "}
-                        {quotaNum > 0 ? `${fmtMb(quotaNum)} (${pctTotal}%)` : "Ilimitado"}
+                <>
+                  <div className={`rounded-xl bg-slate-50 border p-3 space-y-2 ${overQuota ? "border-amber-400" : "border-slate-200"}`}>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-700">Espaço em Disco</span>
+                      <span className="text-[11px] font-mono">
+                        <strong className={overQuota ? "text-amber-600" : "text-teal-600"}>{fmtMb(totalMb)}</strong>
+                        <span className="text-slate-400">
+                          {" / "}
+                          {quotaNum > 0 ? `${fmtMb(quotaNum)} (${pctTotal}%)` : "Ilimitado"}
+                        </span>
                       </span>
-                    </span>
-                  </div>
-                  <div
-                    className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden flex gap-px"
-                    title={`Web: ${fmtMb(webMb)} · E-mails: ${fmtMb(mailMb)} · Bancos MariaDB: ${fmtMb(dbMb)}`}
-                  >
-                    {wPct > 0 && <div className="bg-teal-500 h-full" style={{ width: `${wPct}%` }} />}
-                    {mPct > 0 && <div className="bg-sky-400 h-full" style={{ width: `${mPct}%` }} />}
-                    {dPct > 0 && <div className="bg-amber-500 h-full" style={{ width: `${dPct}%` }} />}
-                  </div>
-                  <div className="space-y-1 text-[11px]">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 text-slate-500">
-                        <span className="h-2 w-2 rounded-full bg-teal-500" />Arquivos Web
-                      </span>
-                      <span className="font-mono font-semibold text-slate-800">{fmtMb(webMb)}</span>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 text-slate-500">
-                        <span className="h-2 w-2 rounded-full bg-sky-400" />E-mails
-                      </span>
-                      <span className="font-mono font-semibold text-slate-800">{fmtMb(mailMb)}</span>
+                    <div
+                      className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden flex gap-px"
+                      title={`Web: ${fmtMb(webMb)} · E-mails: ${fmtMb(mailMb)} · Bancos MariaDB: ${fmtMb(dbMb)}`}
+                    >
+                      {wPct > 0 && <div className={`${overQuota ? "bg-amber-500" : "bg-teal-500"} h-full`} style={{ width: `${wPct}%` }} />}
+                      {mPct > 0 && <div className="bg-sky-400 h-full" style={{ width: `${mPct}%` }} />}
+                      {dPct > 0 && <div className="bg-amber-500 h-full" style={{ width: `${dPct}%` }} />}
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 text-slate-500">
-                        <span className="h-2 w-2 rounded-full bg-amber-500" />Bancos MariaDB
-                      </span>
-                      <span className="font-mono font-semibold text-slate-800">{fmtMb(dbMb)}</span>
+                    <div className="space-y-1 text-[11px]">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 text-slate-500">
+                          <span className="h-2 w-2 rounded-full bg-teal-500" />Arquivos Web
+                        </span>
+                        <span className="font-mono font-semibold text-slate-800">{fmtMb(webMb)}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 text-slate-500">
+                          <span className="h-2 w-2 rounded-full bg-sky-400" />E-mails
+                        </span>
+                        <span className="font-mono font-semibold text-slate-800">{fmtMb(mailMb)}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 text-slate-500">
+                          <span className="h-2 w-2 rounded-full bg-amber-500" />Bancos MariaDB
+                        </span>
+                        <span className="font-mono font-semibold text-slate-800">{fmtMb(dbMb)}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
+                  {canChangePlan && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setPlanModalOpen(true)}
+                      className={`w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-white transition-colors ${
+                        overQuota ? "bg-amber-600 hover:bg-amber-700" : "bg-teal-600 hover:bg-teal-700"
+                      }`}
+                    >
+                      <ArrowUpDown className="h-3.5 w-3.5" />
+                      {upgradeBtnLabel}
+                    </button>
+                  )}
+                </>
               );
             })()}
 
@@ -425,6 +466,22 @@ export function DomainWorkspace({ domain, data, effectiveRole = "admin", onBack,
 
       {setupMail && (
         <MailSetupModal email={setupMail} mailHost={data.system.hostname} owner={domain.owner} onClose={() => setSetupMail(null)} />
+      )}
+      {canChangePlan && (
+        <ChangePlanModal
+          open={planModalOpen}
+          username={domain.owner}
+          domainLabel={domain.domain}
+          domainCount={ownerDomainCount}
+          currentPlan={account?.packageName || "default"}
+          packages={clientPackages}
+          busy={busy}
+          onClose={() => setPlanModalOpen(false)}
+          onApply={async (pkg) => {
+            await onAction("change-plan", { username: domain.owner, packageName: pkg });
+            setPlanModalOpen(false);
+          }}
+        />
       )}
     </div>
   );

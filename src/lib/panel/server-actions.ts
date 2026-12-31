@@ -60,7 +60,7 @@ export async function savePackage(p: Record<string, string>) {
     `sed -i "s/^DATABASES=.*/DATABASES='${dbs}'/" "$PKG"`,
     `sed -i "s/^DISK_QUOTA=.*/DISK_QUOTA='${disk}'/" "$PKG"`,
     `sed -i "s/^BANDWIDTH=.*/BANDWIDTH='${bw}'/" "$PKG"`,
-    "v-rebuild-user-packages 2>/dev/null || true",
+    `for u in $(v-list-users plain | awk -v p="${name}" '$2==p {print $1}'); do v-change-user-package "$u" "${name}" || true; done`,
   ].join(" && ");
 
   return runOnHost(cmd, 25000);
