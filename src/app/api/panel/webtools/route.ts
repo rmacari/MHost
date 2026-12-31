@@ -48,13 +48,13 @@ export async function GET(req: Request) {
       if (!r.ok || !r.out.startsWith("{")) return NextResponse.json({ accounts: [] });
       const parsed = JSON.parse(r.out) as Record<string, { FTP_USER?: string; FTP_PATH?: string }>;
       const info = parsed[safeDom];
-      const users = (info?.FTP_USER || "").split(",").map((s) => s.trim()).filter(Boolean);
-      const paths = (info?.FTP_PATH || "").split(",").map((s) => s.trim());
+      const users = (info?.FTP_USER || "").split(/[:,]/).map((s) => s.trim()).filter(Boolean);
+      const paths = (info?.FTP_PATH || "").split(/[:,]/).map((s) => s.trim());
       const baseFtpDir = `/home/${safeOwner}/web/${safeDom}`;
       return NextResponse.json({
         accounts: users.map((u, i) => {
           const sub = (paths[i] || "").replace(/^\/+/, "");
-          return { user: u, path: sub ? `${baseFtpDir}/${sub}` : baseFtpDir };
+          return { user: u, subpath: sub, path: sub ? `${baseFtpDir}/${sub}` : baseFtpDir };
         }),
       });
     }
@@ -201,6 +201,13 @@ export async function POST(req: Request) {
       const args = [owner, safeToken(body.domain, "Domínio"), safeToken(body.ftpUser, "Usuário FTP"), safeToken(body.password, "Senha")];
       if (body.ftpPath?.trim()) args.push(body.ftpPath.trim().replace(/[^a-zA-Z0-9/_-]/g, ""));
       r = await runH("v-add-web-domain-ftp", args);
+    } else if (action === "ftp-password") {
+      target = body.ftpUser || "";
+      r = await runH("v-change-web-domain-ftp-password", [owner, safeToken(body.domain, "Domínio"), safeToken(body.ftpUser, "Usuário FTP"), safeToken(body.password, "Senha")]);
+    } else if (action === "ftp-path") {
+      target = body.ftpUser || "";
+      const cleanPath = (body.ftpPath || "").trim().replace(/[^a-zA-Z0-9/_-]/g, "").replace(/^\/+/, "");
+      r = await runH("v-change-web-domain-ftp-path", [owner, safeToken(body.domain, "Domínio"), safeToken(body.ftpUser, "Usuário FTP"), cleanPath]);
     } else if (action === "ftp-delete") {
       target = body.ftpUser || "";
       r = await runH("v-delete-web-domain-ftp", [owner, safeToken(body.domain, "Domínio"), safeToken(body.ftpUser, "Usuário FTP")]);

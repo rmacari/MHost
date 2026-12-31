@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, Database, Download, ExternalLink, HardDrive, KeyRound, Mail, Plus, RotateCcw, Server, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { Clock, Database, Download, ExternalLink, FolderOpen, HardDrive, KeyRound, Mail, Plus, RotateCcw, Server, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { HostingOverview } from "@/lib/panel/types";
 import { useDialog } from "./DialogProvider";
@@ -369,8 +369,8 @@ export function DatabasesManagerPanel({ owner, hostname, databases, onCreateDb, 
 }
 
 export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: string; hostname: string }) {
-  const { confirm } = useDialog();
-  const [accounts, setAccounts] = useState<Array<{ user: string; path: string }>>([]);
+  const { confirm, prompt } = useDialog();
+  const [accounts, setAccounts] = useState<Array<{ user: string; subpath?: string; path: string }>>([]);
   const [ftpUser, setFtpUser] = useState("");
   const [password, setPassword] = useState("");
   const [ftpPath, setFtpPath] = useState("");
@@ -407,11 +407,61 @@ export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: s
           <button type="button" disabled={busy || !ftpUser.trim() || !password} onClick={() => { run({ action: "ftp-add", ftpUser: ftpUser.trim(), password, ftpPath }); setFtpUser(""); setPassword(""); setFtpPath(""); }} className="inline-flex items-center justify-center gap-1 rounded-xl bg-teal-600 text-white px-3 py-2 font-medium disabled:opacity-50"><Plus className="h-3.5 w-3.5" />Criar FTP</button>
         </div>
         <InlineNotice message={msg} onClose={() => setMsg(null)} />
-        <div className="divide-y divide-slate-100 text-xs font-mono">
+        <div className="divide-y divide-slate-100 text-xs">
           {accounts.length === 0 ? <p className="text-slate-400 font-sans py-3">Nenhuma conta FTP adicional criada.</p> : accounts.map((a) => (
-            <div key={a.user} className="py-2 flex items-center justify-between gap-2">
-              <span><strong>{a.user}</strong> <span className="text-slate-500">· {a.path}</span></span>
-              <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Remover conta FTP ${a.user}?`, message: "O acesso FTP deste usuário será revogado imediatamente.", confirmLabel: "Remover FTP", tone: "danger" })) run({ action: "ftp-delete", ftpUser: a.user }); }} className="text-rose-500 hover:text-rose-700"><Trash2 className="h-3.5 w-3.5" /></button>
+            <div key={a.user} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 font-mono">
+                <div className="font-semibold text-slate-900">{a.user}</div>
+                <div className="text-[11px] text-slate-500 break-all">{a.path}</div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 font-sans">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    const p = await prompt({
+                      title: `Alterar senha de ${a.user}`,
+                      inputType: "password",
+                      placeholder: "Nova senha forte",
+                      confirmLabel: "Salvar senha",
+                    });
+                    if (p) run({ action: "ftp-password", ftpUser: a.user, password: p });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <KeyRound className="h-3 w-3" />Senha
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    const p = await prompt({
+                      title: `Alterar pasta de ${a.user}`,
+                      message: `Caminho relativo dentro de /home/${owner}/web/${domain}/ (ex: public_html ou public_html/subpasta).`,
+                      defaultValue: (a.subpath || "public_html").replace(/^\/+/, ""),
+                      placeholder: "public_html ou public_html/pasta",
+                      confirmLabel: "Salvar pasta",
+                    });
+                    if (p !== null && p.trim()) run({ action: "ftp-path", ftpUser: a.user, ftpPath: p.trim() });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <FolderOpen className="h-3 w-3" />Pasta
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (await confirm({ title: `Remover conta FTP ${a.user}?`, message: "O acesso FTP deste usuário será revogado imediatamente.", confirmLabel: "Remover FTP", tone: "danger" })) {
+                      run({ action: "ftp-delete", ftpUser: a.user });
+                    }
+                  }}
+                  className="rounded-lg border border-rose-200 px-2 py-1 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                  title="Remover conta FTP"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           ))}
         </div>
