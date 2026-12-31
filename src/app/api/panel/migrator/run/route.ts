@@ -572,6 +572,82 @@ export async function POST(req: Request) {
         '  done <<< "$PLESK_EXTRA"',
         '  echo ">>> Extras Plesk migrados: FTP=$CNT_FTP | Forwarders=$CNT_FWD | Aliases E-mail=$CNT_MA | Aliases Domínio=$CNT_DA"',
         'fi',
+        // Restore real Plesk mailbox passwords (supports both SHA512/MD5/BLF hashes and plaintext via mail_auth_view; never logs passwords)
+        'update_status "running" 93 "Restaurando senhas originais das caixas de e-mail (Plesk)..."',
+        `ssh ${sshOpt} '${sshUser}@${host}' 'if command -v plesk >/dev/null 2>&1; then /usr/local/psa/admin/sbin/mail_auth_view 2>/dev/null || plesk sbin mail_auth_view 2>/dev/null || true; fi' 2>/dev/null | python3 -c '
+import os, subprocess, sys
+mig_doms = set(sys.argv[1].split())
+lines = sys.stdin.read().splitlines()
+borders = None
+entries = []
+for line in lines:
+    if line.startswith("+") and line.count("+") >= 4 and borders is None:
+        idx = [i for i, ch in enumerate(line) if ch == "+"]
+        borders = (idx[0], idx[1], idx[2], idx[3])
+        continue
+    if borders and line.startswith("|"):
+        p0, p1, p2, p3 = borders
+        addr = line[p0+1:p1].strip().lower()
+        if "@" not in addr or addr == "address":
+            continue
+        end_pipe = line.rfind("|")
+        raw_pwd = line[p2+1:end_pipe] if end_pipe > p2 else line[p2+1:]
+        pwd = raw_pwd[:-1].lstrip(" ") if raw_pwd.endswith(" ") else raw_pwd.strip()
+        if pwd:
+            entries.append((addr, pwd))
+def hash_scheme(h):
+    if h.startswith("$6$"): return "{SHA512-CRYPT}" + h
+    if h.startswith("$5$"): return "{SHA256-CRYPT}" + h
+    if h.startswith("$1$"): return "{MD5-CRYPT}" + h
+    if h.startswith(("$2y$", "$2a$", "$2b$")): return "{BLF-CRYPT}" + h
+    return None
+owner_cache = {}
+def get_owner(dom):
+    if dom not in owner_cache:
+        r = subprocess.run(["/usr/local/hestia/bin/v-search-domain-owner", dom, "mail"], capture_output=True, text=True)
+        owner_cache[dom] = r.stdout.strip().splitlines()[0].strip() if r.returncode == 0 and r.stdout.strip() else ""
+    return owner_cache[dom]
+ok = 0
+passwd_updates = {}
+for addr, pwd in entries:
+    local, dom = addr.split("@", 1)
+    if dom not in mig_doms:
+        continue
+    owner = get_owner(dom)
+    if not owner:
+        continue
+    pf = f"/home/{owner}/conf/mail/{dom}/passwd"
+    if not os.path.isfile(pf):
+        continue
+    dh = hash_scheme(pwd)
+    if dh:
+        passwd_updates.setdefault(pf, {})[local] = dh
+    else:
+        chk = subprocess.run(["/usr/local/hestia/bin/v-list-mail-account", owner, dom, local], capture_output=True, text=True)
+        if chk.returncode == 0:
+            res = subprocess.run(["/usr/local/hestia/bin/v-change-mail-account-password", owner, dom, local, pwd], capture_output=True, text=True)
+            if res.returncode == 0:
+                ok += 1
+for pf, updates in passwd_updates.items():
+    st = os.stat(pf)
+    with open(pf, "r", encoding="utf-8") as f:
+        plines = f.read().splitlines()
+    new_lines = []
+    for pl in plines:
+        parts = pl.split(":")
+        if len(parts) >= 2 and parts[0].lower() in updates:
+            parts[1] = updates[parts[0].lower()]
+            new_lines.append(":".join(parts))
+            ok += 1
+        else:
+            new_lines.append(pl)
+    with open(pf, "w", encoding="utf-8") as f:
+        f.write("\\n".join(new_lines) + ("\\n" if new_lines else ""))
+    os.chown(pf, st.st_uid, st.st_gid)
+    os.chmod(pf, st.st_mode & 0o777)
+subprocess.run(["doveadm", "auth", "cache", "flush"], capture_output=True)
+print(f">>> Senhas originais de e-mail Plesk restauradas: {ok}")
+' "$MIG_DOMS" || true`,
       );
     }
 
