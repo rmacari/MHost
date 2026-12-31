@@ -109,6 +109,7 @@ export const mailboxSettings = sqliteTable("mailbox_settings", {
   readReceiptPolicy: text("read_receipt_policy").notNull().default("never"),
   trashRetentionDays: integer("trash_retention_days").notNull().default(30),
   spamRetentionDays: integer("spam_retention_days").notNull().default(30),
+  autoCheckMinutes: integer("auto_check_minutes").notNull().default(5),
   unifiedInbox: integer("unified_inbox").notNull().default(0),
   unifiedDisplayStyle: text("unified_display_style").notNull().default("badge"),
   accountColorsJson: text("account_colors_json").notNull().default("{}"),

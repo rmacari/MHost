@@ -210,6 +210,7 @@ export function MHostWebmail() {
     readReceiptPolicy: "never",
     trashRetentionDays: 30,
     spamRetentionDays: 30,
+    autoCheckMinutes: 5,
     unifiedInbox: false,
     unifiedDisplayStyle: "badge",
     accountColors: {},
@@ -554,6 +555,35 @@ export function MHostWebmail() {
       setBusy(false);
     }
   }
+
+  const lastAutoCheckRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    const mins = prefs.autoCheckMinutes ?? 5;
+    if (!owner || !domain || !account || mins <= 0) return;
+    const intervalMs = mins * 60 * 1000;
+    lastAutoCheckRef.current = Date.now();
+
+    const triggerCheck = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (query || page > 1 || settingsOpen) return;
+      lastAutoCheckRef.current = Date.now();
+      loadFolders();
+      loadMessages(activeFolder, 1, "");
+    };
+
+    const timer = window.setInterval(triggerCheck, intervalMs);
+    const onVis = () => {
+      if (!document.hidden && Date.now() - lastAutoCheckRef.current >= intervalMs) {
+        triggerCheck();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [owner, domain, account, prefs.autoCheckMinutes, activeFolder, page, query, settingsOpen, loadFolders, loadMessages]);
 
   async function openMessage(uid: number, msgExtId?: string) {
     const targetExt = msgExtId !== undefined ? msgExtId : (isUnified ? selectedExtId : activeExtId);

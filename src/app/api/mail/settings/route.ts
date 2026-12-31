@@ -19,12 +19,18 @@ export interface MailFilterRule {
 
 const execFileAsync = promisify(execFile);
 const ALLOWED_RETENTION = new Set([0, 7, 15, 30, 60, 90]);
+const ALLOWED_AUTO_CHECK = new Set([0, 5, 10, 30, 60]);
 const TRASH_RE = /^(INBOX[./])?(trash|deleted messages|lixeira)$/i;
 const SPAM_RE = /^(INBOX[./])?(spam|junk)$/i;
 
 function normalizeRetention(v: unknown, fallback = 30): number {
   const n = Number(v);
   return ALLOWED_RETENTION.has(n) ? n : fallback;
+}
+
+function normalizeAutoCheck(v: unknown, fallback = 5): number {
+  const n = Number(v);
+  return ALLOWED_AUTO_CHECK.has(n) ? n : fallback;
 }
 
 function escapeSieveStr(s: string): string {
@@ -191,6 +197,7 @@ function serializeSettings(row?: typeof mailboxSettings.$inferSelect) {
     readReceiptPolicy: normalizeReceiptPolicy(row?.readReceiptPolicy),
     trashRetentionDays: row ? normalizeRetention(row.trashRetentionDays, 30) : 30,
     spamRetentionDays: row ? normalizeRetention(row.spamRetentionDays, 30) : 30,
+    autoCheckMinutes: row ? normalizeAutoCheck(row.autoCheckMinutes, 5) : 5,
     unifiedInbox: row ? row.unifiedInbox === 1 : false,
     unifiedDisplayStyle: row?.unifiedDisplayStyle === "color" ? "color" : "badge",
     accountColors: parseAccountColors(row?.accountColorsJson),
@@ -237,6 +244,7 @@ export async function POST(req: Request) {
       readReceiptPolicy?: "never" | "ask" | "auto";
       trashRetentionDays?: number;
       spamRetentionDays?: number;
+      autoCheckMinutes?: number;
       unifiedInbox?: boolean;
       unifiedDisplayStyle?: "badge" | "color";
       accountColors?: Record<string, string>;
@@ -290,6 +298,7 @@ export async function POST(req: Request) {
         readReceiptPolicy: normalizeReceiptPolicy(existing?.readReceiptPolicy),
         trashRetentionDays: existing ? normalizeRetention(existing.trashRetentionDays, 30) : 30,
         spamRetentionDays: existing ? normalizeRetention(existing.spamRetentionDays, 30) : 30,
+        autoCheckMinutes: existing ? normalizeAutoCheck(existing.autoCheckMinutes, 5) : 5,
         unifiedInbox: existing ? existing.unifiedInbox : 0,
         unifiedDisplayStyle: existing?.unifiedDisplayStyle === "color" ? "color" : "badge",
         accountColorsJson: existing?.accountColorsJson || "{}",
@@ -334,6 +343,7 @@ export async function POST(req: Request) {
       readReceiptPolicy: normalizeReceiptPolicy(body.readReceiptPolicy ?? existing?.readReceiptPolicy),
       trashRetentionDays: normalizeRetention(body.trashRetentionDays ?? existing?.trashRetentionDays, 30),
       spamRetentionDays: normalizeRetention(body.spamRetentionDays ?? existing?.spamRetentionDays, 30),
+      autoCheckMinutes: normalizeAutoCheck(body.autoCheckMinutes ?? existing?.autoCheckMinutes, 5),
       unifiedInbox: body.unifiedInbox !== undefined ? (body.unifiedInbox ? 1 : 0) : (existing ? existing.unifiedInbox : 0),
       unifiedDisplayStyle:
         body.unifiedDisplayStyle === "color" || body.unifiedDisplayStyle === "badge"

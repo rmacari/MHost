@@ -1,6 +1,6 @@
 "use client";
 
-import { Filter, MailPlus, Plus, Save, Search, Settings, ShieldCheck, Trash2, Users, X } from "lucide-react";
+import { Clock, Filter, MailPlus, Plus, Save, Search, Settings, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { useState } from "react";
 import type { ExternalAccountSummary } from "./ExternalMailAccountModal";
 
@@ -23,6 +23,7 @@ export interface MailboxPrefs {
   readReceiptPolicy: ReadReceiptPolicy;
   trashRetentionDays: number;
   spamRetentionDays: number;
+  autoCheckMinutes: number;
   unifiedInbox: boolean;
   unifiedDisplayStyle: "badge" | "color";
   accountColors: Record<string, string>;
@@ -61,6 +62,14 @@ interface Props {
   onClose: () => void;
 }
 
+const AUTO_CHECK_OPTIONS = [
+  { value: 5, label: "5 min", sub: "Padrão" },
+  { value: 10, label: "10 min", sub: "Intervalo" },
+  { value: 30, label: "30 min", sub: "Intervalo" },
+  { value: 60, label: "60 min", sub: "1 hora" },
+  { value: 0, label: "Desligado", sub: "Manual" },
+];
+
 const RETENTION_OPTIONS = [
   { value: 0, label: "Nunca apagar" },
   { value: 7, label: "Após 7 dias" },
@@ -92,6 +101,7 @@ export function MailSettingsModal({
   const [readReceiptPolicy, setReadReceiptPolicy] = useState<ReadReceiptPolicy>(initial.readReceiptPolicy || "never");
   const [trashRetentionDays, setTrashRetentionDays] = useState<number>(initial.trashRetentionDays ?? 30);
   const [spamRetentionDays, setSpamRetentionDays] = useState<number>(initial.spamRetentionDays ?? 30);
+  const [autoCheckMinutes, setAutoCheckMinutes] = useState<number>(initial.autoCheckMinutes ?? 5);
   const [unifiedInbox, setUnifiedInbox] = useState<boolean>(Boolean(initial.unifiedInbox));
   const [unifiedDisplayStyle, setUnifiedDisplayStyle] = useState<"badge" | "color">(
     initial.unifiedDisplayStyle === "color" ? "color" : "badge"
@@ -152,6 +162,7 @@ export function MailSettingsModal({
       readReceiptPolicy,
       trashRetentionDays,
       spamRetentionDays,
+      autoCheckMinutes,
       unifiedInbox,
       unifiedDisplayStyle,
       accountColors,
@@ -316,6 +327,45 @@ export function MailSettingsModal({
                     Impede que remetentes saibam automaticamente quando você abriu a mensagem.
                   </p>
                 </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                    <Clock className="h-4 w-4 text-teal-600" />Checagem automática de novos e-mails
+                  </div>
+                  <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700">
+                    Padrão: 5 min
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Define com que frequência o MHost Mail verifica automaticamente novas mensagens na sua caixa de entrada.
+                </p>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {AUTO_CHECK_OPTIONS.map((opt) => {
+                    const active = autoCheckMinutes === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setAutoCheckMinutes(opt.value)}
+                        className={`rounded-xl border px-1.5 py-2 text-center transition ${
+                          active
+                            ? "border-teal-500 bg-teal-50 text-teal-700 shadow-xs"
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        <span className={`block text-xs font-bold ${opt.value === 0 && !active ? "text-rose-600" : ""}`}>
+                          {opt.label}
+                        </span>
+                        <span className="block text-[10px] text-slate-500">{opt.sub}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  A checagem ocorre em segundo plano sem fechar o e-mail aberto e pausa quando a aba está oculta.
+                </p>
               </div>
 
               <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-3">
