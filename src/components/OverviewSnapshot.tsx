@@ -256,14 +256,21 @@ export function OverviewSnapshot({ data, effectiveRole = "admin", onJump, onOpen
                 <h3 className="text-sm font-bold text-teal-600">Serviços & Infraestrutura</h3>
                 <div className="mt-1.5 h-0.5 w-8 rounded-full bg-teal-600" />
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-0.5 text-[11px] font-semibold">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${activeServices === data.services.length ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+                <span className={`h-2 w-2 rounded-full ${activeServices === data.services.length ? "bg-emerald-500" : "bg-rose-500"}`} />
                 {activeServices}/{data.services.length} ativos
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-4">
               {data.services.map((svc) => (
-                <div key={svc.id} className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
+                <div
+                  key={svc.id}
+                  className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-semibold ${
+                    svc.active
+                      ? "border-slate-200 bg-slate-50 text-slate-800"
+                      : "border-rose-300 bg-rose-50 text-rose-700"
+                  }`}
+                >
                   <span className="truncate">{svc.label}</span>
                   <span className={`h-2 w-2 rounded-full shrink-0 ${svc.active ? "bg-emerald-500" : "bg-rose-500"}`} />
                 </div>

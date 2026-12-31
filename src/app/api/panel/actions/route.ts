@@ -105,6 +105,7 @@ const RESTARTABLE_SERVICES = new Set([
   "rspamd",
   "redis-server",
   "clamav-daemon",
+  "cron",
 ]);
 
 function isPrivateIp(ip: string): boolean {

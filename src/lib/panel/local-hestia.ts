@@ -49,6 +49,7 @@ const SERVICE_DEFS = [
   { id: "rspamd", label: "Rspamd", description: "Anti-Spam + Redis Bayes", unit: "rspamd" },
   { id: "clamav-daemon", label: "ClamAV", description: "Antivírus de e-mail", unit: "clamav-daemon" },
   { id: "fail2ban", label: "Fail2ban", description: "Proteção brute-force", unit: "fail2ban" },
+  { id: "cron", label: "Cron", description: "Agendador de tarefas", unit: "cron" },
 ];
 
 function parseSections(stdout: string): Record<string, string[]> {

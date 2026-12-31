@@ -575,6 +575,54 @@ export async function POST(req: Request) {
       );
     }
 
+    // Ensure cron daemon is active on destination + migrate non-system client crontabs from source
+    lines.push(
+      'update_status "running" 94 "Verificando serviço cron e migrando tarefas agendadas (crontabs)..."',
+      'systemctl enable --now cron 2>/dev/null || true',
+      `SRC_CRONS=$(ssh ${sshOpt} '${sshUser}@${host}' 'for f in /var/spool/cron/crontabs/*; do [ -f "$f" ] || continue; u=$(basename "$f"); case "$u" in root|psaadm|hestiaweb) continue ;; esac; grep -Ev "^(#|$|MAILTO=|SHELL=|PATH=|CONTENT_TYPE=|MAILFROM=)" "$f" 2>/dev/null | grep -v "/opt/psa/" | while IFS= read -r L; do printf "%s\\t%s\\n" "$u" "$L"; done; done' 2>/dev/null || true)`,
+      'if [ -n "$SRC_CRONS" ]; then',
+      '  CNT_CRON=0',
+      '  while IFS="$(printf "\\t")" read -r CU CLINE; do',
+      '    [ -z "$CU" ] || [ -z "$CLINE" ] && continue',
+      '    v-list-user "$CU" plain >/dev/null 2>&1 || continue',
+      '    read -r C1 C2 C3 C4 C5 CCMD <<< "$CLINE"',
+      '    [ -z "$CCMD" ] && continue',
+      '    CCMD=$(printf "%s" "$CCMD" | sed -E "s#/var/www/vhosts/([^/]+)/httpdocs#/home/${CU}/web/\\1/public_html#g")',
+      '    if ! v-list-cron-jobs "$CU" plain 2>/dev/null | grep -qF "$CCMD"; then',
+      '      v-add-cron-job "$CU" "$C1" "$C2" "$C3" "$C4" "$C5" "$CCMD" >/dev/null 2>&1 && CNT_CRON=$((CNT_CRON+1)) || true',
+      '    fi',
+      '  done <<< "$SRC_CRONS"',
+      '  echo ">>> Serviço cron ativo; tarefas agendadas migradas: $CNT_CRON"',
+      'fi',
+    );
+
+    // Emit Let's Encrypt Mail SSL automatically for migrated mail domains whose mail.<dom> already points here
+    if (migratedDomainList) {
+      lines.push(
+        'update_status "running" 95 "Verificando certificados SSL de e-mail (IMAPS/SMTPS)..."',
+        'LOCAL_PUB_IP=$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk "{print \\$1}")',
+        'CNT_MSSL=0',
+        `for MDOM in ${migratedDomainList}; do`,
+        '  MOWNER=$(v-search-domain-owner "$MDOM" mail 2>/dev/null | head -n1 | tr -d "[:space:]")',
+        '  [ -z "$MOWNER" ] && continue',
+        '  [ "$(v-list-mail-domain "$MOWNER" "$MDOM" plain 2>/dev/null | awk "{print \\$5}")" = "yes" ] && continue',
+        '  MAIL_IP=$(dig +short A "mail.$MDOM" @1.1.1.1 2>/dev/null | head -n1)',
+        '  [ -z "$MAIL_IP" ] && continue',
+        '  if [ -n "$LOCAL_PUB_IP" ] && [ "$MAIL_IP" = "$LOCAL_PUB_IP" ]; then',
+        '    MOUT=$(v-add-letsencrypt-domain "$MOWNER" "$MDOM" "" yes 2>&1)',
+        '    if [ $? -eq 0 ]; then',
+        '      CNT_MSSL=$((CNT_MSSL+1))',
+        '    elif printf "%s" "$MOUT" | grep -qi "webmail\\."; then',
+        '      v-delete-mail-domain-webmail "$MOWNER" "$MDOM" >/dev/null 2>&1 || true',
+        '      v-add-letsencrypt-domain "$MOWNER" "$MDOM" "" yes >/dev/null 2>&1 && CNT_MSSL=$((CNT_MSSL+1)) || true',
+        '    fi',
+        '  fi',
+        'done',
+        'if [ "$CNT_MSSL" -gt 0 ]; then systemctl reload dovecot 2>/dev/null || true; systemctl reload exim4 2>/dev/null || true; fi',
+        'echo ">>> Certificados SSL de e-mail emitidos automaticamente: $CNT_MSSL"',
+      );
+    }
+
     if (deferredUserPlans.size > 0) {
       lines.push('update_status "running" 96 "Aplicando planos finais às contas migradas (permitindo saldo negativo)..."');
       for (const [u, finalPlan] of deferredUserPlans.entries()) {
