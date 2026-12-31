@@ -54,7 +54,8 @@ const SERVICE_DEFS = [
 function parseSections(stdout: string): Record<string, string[]> {
   const sections: Record<string, string[]> = {};
   let sec = "";
-  for (const raw of stdout.split("\n")) {
+  const normalized = stdout.replace(/(===[A-Z0-9_]+===)/g, "\n$1\n");
+  for (const raw of normalized.split("\n")) {
     const line = raw.trim();
     const m = line.match(/^===([A-Z0-9_]+)===$/);
     if (m) {
@@ -96,19 +97,19 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
     'echo "===PKGS==="; v-list-user-packages json 2>/dev/null || echo "{}"',
     'echo "===FW==="; v-list-firewall json 2>/dev/null || echo "{}"',
     'echo "===BAN==="; v-list-firewall-ban json 2>/dev/null || echo "{}"',
-    'echo "===FWPRESET==="; cat /etc/mhost-firewall-preset.txt 2>/dev/null || echo "custom"',
-    'echo "===WL==="; cat /etc/mhost-whitelist.txt 2>/dev/null || true',
-    'echo "===RSPAMD==="',
+    'printf "\\n===FWPRESET===\\n"; cat /etc/mhost-firewall-preset.txt 2>/dev/null || echo "custom"',
+    'printf "\\n===WL===\\n"; cat /etc/mhost-whitelist.txt 2>/dev/null || true',
+    'printf "\\n===RSPAMD===\\n"',
     'cat /etc/rspamd/local.d/actions.conf 2>/dev/null || true',
     'grep -E "autolearn" /etc/rspamd/local.d/classifier-bayes.conf 2>/dev/null || true',
     'test -f /etc/rspamd/local.d/antivirus.conf && echo "clamav_conf=true" || echo "clamav_conf=false"',
     'test -f /etc/rspamd/local.d/multimap.conf && echo "multimap_conf=true" || echo "multimap_conf=false"',
     'echo "clamav_auto=$(systemctl is-active clamav-freshclam 2>/dev/null || echo inactive)"',
     'CLAM_FILE=$(ls -t /var/lib/clamav/daily.cld /var/lib/clamav/daily.cvd 2>/dev/null | head -n 1); if [ -n "$CLAM_FILE" ]; then echo "clamav_ts=$(date -r "$CLAM_FILE" "+%d/%m/%Y %H:%M")"; else echo "clamav_ts=Nunca"; fi',
-    'echo "===RULES==="; cat /etc/rspamd/local.d/mhost-rules.json 2>/dev/null || echo "[]"',
-    'echo "===DBSIZE==="; mariadb -N -e "SELECT table_schema, ROUND(SUM(data_length + index_length)/1024/1024, 1) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
-    'echo "===SA_CUSTOM==="; for f in /etc/rspamd/local.d/sa-migrated/*.cf; do [ -f "$f" ] || continue; b=$(basename "$f"); sz=$(stat -c%s "$f" 2>/dev/null || echo 0); rc=$(grep -cE "^(header|body|uri|meta|rawbody|full)[[:space:]]+" "$f" 2>/dev/null || true); rc=${rc:-0}; echo "$b|$sz|$rc"; done',
-    'echo "===SSL_OFF==="; cat /etc/mhost-ssl-autorenew-disabled.txt 2>/dev/null || true',
+    'printf "\\n===RULES===\\n"; cat /etc/rspamd/local.d/mhost-rules.json 2>/dev/null || echo "[]"',
+    'printf "\\n===DBSIZE===\\n"; mariadb -N -B -e "SELECT table_schema, ROUND(COALESCE(SUM(data_length + index_length), 0)/1024/1024, 1) FROM information_schema.TABLES WHERE table_schema NOT IN (\'information_schema\',\'mysql\',\'performance_schema\',\'sys\') GROUP BY table_schema;" 2>/dev/null || true',
+    'printf "\\n===SA_CUSTOM===\\n"; for f in /etc/rspamd/local.d/sa-migrated/*.cf; do [ -f "$f" ] || continue; b=$(basename "$f"); sz=$(stat -c%s "$f" 2>/dev/null || echo 0); rc=$(grep -cE "^(header|body|uri|meta|rawbody|full)[[:space:]]+" "$f" 2>/dev/null || true); rc=${rc:-0}; echo "$b|$sz|$rc"; done',
+    'printf "\\n===SSL_OFF===\\n"; cat /etc/mhost-ssl-autorenew-disabled.txt 2>/dev/null || true',
   ].join(" ; ");
 
   const res = await runOnHost(cmd, 15000);
