@@ -521,6 +521,60 @@ export async function POST(req: Request) {
       );
     }
 
+    // Automatic Plesk FTP accounts (with password hashes), Mail Forwarders, Mail Aliases & Domain Aliases
+    const migratedDomainList = (body.domains ?? []).map((s) => safeToken(s.domain, "Domínio")).join(" ");
+    if (migratedDomainList) {
+      lines.push(
+        'update_status "running" 92 "Migrando contas FTP, forwarders/aliases de e-mail e aliases de domínio..."',
+        `MIG_DOMS=" ${migratedDomainList} "`,
+        `PLESK_EXTRA=$(ssh ${sshOpt} '${sshUser}@${host}' 'if command -v plesk >/dev/null 2>&1; then SHADOW=$(cat /etc/shadow 2>/dev/null || true); echo "===FTP==="; plesk db -Ne "SELECT d.name, s.login, s.home FROM ftp_users f JOIN sys_users s ON s.id=f.sys_user_id JOIN domains d ON d.id=f.dom_id;" 2>/dev/null | while IFS="$(printf "\\t")" read -r D L H; do HASH=$(printf "%s\\n" "$SHADOW" | awk -F: -v u="$L" "\$1==u {print \$2; exit}"); printf "%s\\t%s\\t%s\\t%s\\n" "$D" "$L" "$H" "$HASH"; done; echo "===FWD==="; plesk db -Ne "SELECT d.name, m.mail_name, m.postbox, r.address FROM mail_redir r JOIN mail m ON m.id=r.mn_id JOIN domains d ON d.id=m.dom_id;" 2>/dev/null || true; echo "===MALIAS==="; plesk db -Ne "SELECT d.name, m.mail_name, a.alias FROM mail_aliases a JOIN mail m ON m.id=a.mn_id JOIN domains d ON d.id=m.dom_id;" 2>/dev/null || true; echo "===DALIAS==="; plesk db -Ne "SELECT da.name, d.name FROM domain_aliases da JOIN domains d ON d.id=da.dom_id;" 2>/dev/null || true; fi' 2>/dev/null || true)`,
+        'if [ -n "$PLESK_EXTRA" ]; then',
+        '  PSEC=""; CNT_FTP=0; CNT_FWD=0; CNT_MA=0; CNT_DA=0',
+        '  while IFS= read -r PLINE; do',
+        '    case "$PLINE" in "===FTP===") PSEC="FTP"; continue ;; "===FWD===") PSEC="FWD"; continue ;; "===MALIAS===") PSEC="MALIAS"; continue ;; "===DALIAS===") PSEC="DALIAS"; continue ;; esac',
+        '    [ -z "$PLINE" ] && continue',
+        '    if [ "$PSEC" = "FTP" ]; then',
+        '      IFS="$(printf "\\t")" read -r DOM LOGIN HOME HASH <<< "$PLINE"',
+        '      case "$MIG_DOMS" in *" $DOM "*) ;; *) continue ;; esac',
+        '      OWNER=$(v-search-domain-owner "$DOM" web 2>/dev/null | head -n1 | tr -d "[:space:]")',
+        '      [ -z "$OWNER" ] && continue',
+        '      SHORT=$(echo "$LOGIN" | sed "s/^${OWNER}_//" | tr -cd "a-zA-Z0-9_-" | cut -c1-24); [ -z "$SHORT" ] && SHORT="ftp1"',
+        '      case "$HOME" in */public_html/*) SUBP="public_html/${HOME#*/public_html/}" ;; */httpdocs/*) SUBP="public_html/${HOME#*/httpdocs/}" ;; *) SUBP="public_html" ;; esac',
+        '      [ ! -d "/home/$OWNER/web/$DOM/$SUBP" ] && SUBP="public_html"',
+        '      v-add-web-domain-ftp "$OWNER" "$DOM" "$SHORT" "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" "$SUBP" >/dev/null 2>&1 || true',
+        '      HFTP="${OWNER}_${SHORT}"',
+        '      if id "$HFTP" >/dev/null 2>&1; then [ -n "$HASH" ] && printf "%s:%s\\n" "$HFTP" "$HASH" | chpasswd -e 2>/dev/null || true; CNT_FTP=$((CNT_FTP+1)); fi',
+        '    elif [ "$PSEC" = "FWD" ]; then',
+        '      IFS="$(printf "\\t")" read -r DOM ACC POSTBOX TARGET <<< "$PLINE"',
+        '      case "$MIG_DOMS" in *" $DOM "*) ;; *) continue ;; esac',
+        '      OWNER=$(v-search-domain-owner "$DOM" mail 2>/dev/null | head -n1 | tr -d "[:space:]")',
+        '      [ -z "$OWNER" ] && OWNER=$(v-search-domain-owner "$DOM" web 2>/dev/null | head -n1 | tr -d "[:space:]")',
+        '      [ -z "$OWNER" ] && continue',
+        '      v-add-mail-domain "$OWNER" "$DOM" >/dev/null 2>&1 || true',
+        '      if ! v-list-mail-account "$OWNER" "$DOM" "$ACC" >/dev/null 2>&1; then',
+        '        v-add-mail-account "$OWNER" "$DOM" "$ACC" "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" >/dev/null 2>&1 || true',
+        '        [ "$POSTBOX" = "false" ] && v-add-mail-account-fwd-only "$OWNER" "$DOM" "$ACC" >/dev/null 2>&1 || true',
+        '      fi',
+        '      v-add-mail-account-forward "$OWNER" "$DOM" "$ACC" "$TARGET" >/dev/null 2>&1 && CNT_FWD=$((CNT_FWD+1)) || true',
+        '    elif [ "$PSEC" = "MALIAS" ]; then',
+        '      IFS="$(printf "\\t")" read -r DOM ACC ALIAS <<< "$PLINE"',
+        '      case "$MIG_DOMS" in *" $DOM "*) ;; *) continue ;; esac',
+        '      OWNER=$(v-search-domain-owner "$DOM" mail 2>/dev/null | head -n1 | tr -d "[:space:]")',
+        '      [ -z "$OWNER" ] && continue',
+        '      v-add-mail-account-alias "$OWNER" "$DOM" "$ACC" "$ALIAS" >/dev/null 2>&1 && CNT_MA=$((CNT_MA+1)) || true',
+        '    elif [ "$PSEC" = "DALIAS" ]; then',
+        '      IFS="$(printf "\\t")" read -r ALIAS DOM <<< "$PLINE"',
+        '      case "$MIG_DOMS" in *" $DOM "*) ;; *) continue ;; esac',
+        '      OWNER=$(v-search-domain-owner "$DOM" web 2>/dev/null | head -n1 | tr -d "[:space:]")',
+        '      [ -z "$OWNER" ] && continue',
+        '      v-add-web-domain-alias "$OWNER" "$DOM" "$ALIAS" no >/dev/null 2>&1 && CNT_DA=$((CNT_DA+1)) || true',
+        '    fi',
+        '  done <<< "$PLESK_EXTRA"',
+        '  echo ">>> Extras Plesk migrados: FTP=$CNT_FTP | Forwarders=$CNT_FWD | Aliases E-mail=$CNT_MA | Aliases Domínio=$CNT_DA"',
+        'fi',
+      );
+    }
+
     if (deferredUserPlans.size > 0) {
       lines.push('update_status "running" 96 "Aplicando planos finais às contas migradas (permitindo saldo negativo)..."');
       for (const [u, finalPlan] of deferredUserPlans.entries()) {
