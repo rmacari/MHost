@@ -525,13 +525,21 @@ export function DomainsView({
                       {site.suspended && (
                         <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">{t("common.suspended")}</span>
                       )}
-                      {alert && (
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                          alert.isCritical ? "border-rose-200 bg-rose-50 text-rose-700" : "border-amber-200 bg-amber-50 text-amber-700"
-                        }`}>
-                          ⚠ {alert.maxPct}% do plano
-                        </span>
-                      )}
+                      {alert && (() => {
+                        const top = alert.metrics[0];
+                        const shortLabel =
+                          top?.key === "mails" ? "E-mails" : top?.key === "disk" ? "Disco" : top?.key === "domains" ? "Domínios" : top?.key === "dbs" ? "Bancos" : "Plano";
+                        return (
+                          <span
+                            title={top ? `${top.label}: ${top.usedLabel} / ${top.limitLabel} (${top.pct}%)` : undefined}
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                              alert.isCritical ? "border-rose-200 bg-rose-50 text-rose-700" : "border-amber-200 bg-amber-50 text-amber-700"
+                            }`}
+                          >
+                            ⚠ {shortLabel} {alert.maxPct}%
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>

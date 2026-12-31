@@ -8,6 +8,7 @@ import type { HostingOverview } from "@/lib/panel/types";
 import { useDialog } from "./DialogProvider";
 import { MigrationAuditCard } from "./MigrationAuditCard";
 import { MigrationCutoverCard } from "./MigrationCutoverCard";
+import { MigrationFreezeCard } from "./MigrationFreezeCard";
 
 interface SavedProfile {
   host: string;
@@ -812,6 +813,14 @@ export function UniversalMigratorView({ data, onDone }: Props) {
               sshUser={effectiveAuditUser}
               domains={auditDomains}
               databases={auditDatabases}
+            />
+          )}
+          {auditDomains.length > 0 && effectiveAuditHost && (
+            <MigrationFreezeCard
+              sshHost={effectiveAuditHost}
+              sshPort={effectiveAuditPort}
+              sshUser={effectiveAuditUser}
+              domains={auditDomains.map((d) => d.domain)}
             />
           )}
           {auditDomains.length > 0 && (
