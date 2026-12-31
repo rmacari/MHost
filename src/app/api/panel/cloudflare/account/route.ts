@@ -213,6 +213,11 @@ export async function POST(req: Request) {
           const found = aList.find((r) => r.name.toLowerCase() === targetName.toLowerCase());
           if (found && handledRecordIds.has(found.id)) continue;
           if (found && found.content.trim() === ip) continue;
+          // NEVER overwrite an existing A record pointing to an external server (different from oldIp)
+          if (oldIp && found && found.content.trim() !== oldIp) {
+            preservedCount++;
+            continue;
+          }
           const nextProxied = found ? Boolean(found.proxied) : true;
           plannedChanges.push({
             zone: zone.name,

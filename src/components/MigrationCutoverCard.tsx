@@ -45,6 +45,9 @@ export function MigrationCutoverCard({
   const [plannedChanges, setPlannedChanges] = useState<PlannedChange[]>([]);
   const [preservedCount, setPreservedCount] = useState<number | null>(null);
   const [results, setResults] = useState<Array<{ domain: string; ok: boolean; detail: string }>>([]);
+  const [progress, setProgress] = useState<{ done: number; total: number; current: string } | null>(null);
+  const [completedDomains, setCompletedDomains] = useState<string[]>([]);
+  const [cutoverSummary, setCutoverSummary] = useState<string | null>(null);
 
   useEffect(() => {
     if (originHost && IPV4_RE.test(originHost.trim()) && !oldIp) {
@@ -73,30 +76,81 @@ export function MigrationCutoverCard({
 
   async function runCutover(dryRun: boolean) {
     if (!dryRun && !confirmed) return;
-    if (picked.length === 0) return;
-    if (dryRun) setSimulating(true);
-    else setBusy(true);
+    const targets = picked.filter(hasZone);
+    if (targets.length === 0) return;
+    if (dryRun) {
+      setSimulating(true);
+      setMsg(null);
+      try {
+        const res = await fetch("/api/panel/cloudflare/account", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "bulk-cutover",
+            domains: picked,
+            oldIp: oldIp.trim(),
+            dryRun: true,
+            confirmed: false,
+          }),
+        });
+        const j = await res.json();
+        setMsg(j.message || j.error || "Simulação concluída.");
+        if (Array.isArray(j.plannedChanges)) setPlannedChanges(j.plannedChanges);
+        if (typeof j.preservedCount === "number") setPreservedCount(j.preservedCount);
+        if (Array.isArray(j.results)) setResults(j.results);
+      } finally {
+        setSimulating(false);
+      }
+      return;
+    }
+
+    setBusy(true);
     setMsg(null);
+    setCutoverSummary(null);
+    setResults([]);
+    const allChanges: PlannedChange[] = [];
+    const allResults: Array<{ domain: string; ok: boolean; detail: string }> = [];
+    const newlyDone: string[] = [];
+    let totalPreserved = 0;
+
     try {
-      const res = await fetch("/api/panel/cloudflare/account", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "bulk-cutover",
-          domains: picked,
-          oldIp: oldIp.trim(),
-          dryRun,
-          confirmed: !dryRun,
-        }),
-      });
-      const j = await res.json();
-      setMsg(j.message || j.error || "Concluído.");
-      if (Array.isArray(j.plannedChanges)) setPlannedChanges(j.plannedChanges);
-      if (typeof j.preservedCount === "number") setPreservedCount(j.preservedCount);
-      if (Array.isArray(j.results)) setResults(j.results);
+      for (let i = 0; i < targets.length; i++) {
+        const dom = targets[i];
+        setProgress({ done: i, total: targets.length, current: dom });
+        const res = await fetch("/api/panel/cloudflare/account", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "bulk-cutover",
+            domains: [dom],
+            oldIp: oldIp.trim(),
+            dryRun: false,
+            confirmed: true,
+          }),
+        });
+        const j = await res.json();
+        if (Array.isArray(j.plannedChanges)) allChanges.push(...j.plannedChanges);
+        if (typeof j.preservedCount === "number") totalPreserved += j.preservedCount;
+        if (Array.isArray(j.results)) {
+          allResults.push(...j.results);
+          if (j.results.every((r: { ok: boolean }) => r.ok)) newlyDone.push(dom);
+        } else if (j.ok) {
+          newlyDone.push(dom);
+        }
+        setResults([...allResults]);
+        setCompletedDomains((prev) => Array.from(new Set([...prev, ...newlyDone])));
+        setProgress({ done: i + 1, total: targets.length, current: dom });
+      }
+      setPlannedChanges(allChanges);
+      setPreservedCount(totalPreserved);
+      setPicked((prev) => prev.filter((d) => !newlyDone.includes(d)));
+      setConfirmed(false);
+      const summary = `Virada concluída: ${newlyDone.length} de ${targets.length} domínio(s) apontados para ${serverIp || "este servidor"} (${allChanges.length} registro(s) A/TXT atualizados).`;
+      setCutoverSummary(summary);
+      setMsg(summary);
     } finally {
-      setSimulating(false);
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -126,7 +180,13 @@ export function MigrationCutoverCard({
       setMsg(j.message || j.error || "Concluído.");
       if (Array.isArray(j.plannedChanges)) setPlannedChanges(j.plannedChanges);
       if (typeof j.preservedCount === "number") setPreservedCount(j.preservedCount);
-      if (Array.isArray(j.results)) setResults(j.results);
+      if (Array.isArray(j.results)) {
+        setResults(j.results);
+        if (j.results.every((r: { ok: boolean }) => r.ok)) {
+          setCompletedDomains((prev) => Array.from(new Set([...prev, dom])));
+          setPicked((prev) => prev.filter((d) => d !== dom));
+        }
+      }
     } finally {
       setSingleBusy(null);
     }
@@ -215,9 +275,19 @@ export function MigrationCutoverCard({
                     {oldIp.trim() ? `Todos A (${oldIp.trim()}) + SPF → ${serverIp || "novo IP"}` : `A → ${serverIp || "IP deste servidor"}`}
                   </span>
                   <span className="flex items-center gap-2 font-sans">
-                    <span className={`rounded-full px-2.5 py-0.5 text-[11px] ${found ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-                      {found ? "Zona Cloudflare OK" : "Fora desta conta"}
-                    </span>
+                    {completedDomains.includes(dom) ? (
+                      <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                        ✓ Virado
+                      </span>
+                    ) : progress?.current === dom ? (
+                      <span className="rounded-full bg-sky-50 border border-sky-200 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                        Alterando...
+                      </span>
+                    ) : (
+                      <span className={`rounded-full px-2.5 py-0.5 text-[11px] ${found ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                        {found ? "Zona Cloudflare OK" : "Fora desta conta"}
+                      </span>
+                    )}
                     {found && (
                       <button
                         type="button"
@@ -284,9 +354,30 @@ export function MigrationCutoverCard({
             </div>
           )}
 
+          {progress && (
+            <div className="rounded-xl border border-sky-300 bg-sky-50 p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2 font-semibold text-sky-900">
+                <span>Alterando DNS na Cloudflare: <code className="font-mono">{progress.current}</code></span>
+                <span className="font-mono">{progress.done} / {progress.total} ({Math.round((progress.done / Math.max(1, progress.total)) * 100)}%)</span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-sky-200 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-sky-600 transition-all"
+                  style={{ width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {cutoverSummary && eligibleCount === 0 && !busy && (
+            <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-xs text-emerald-900 font-semibold">
+              ✓ {cutoverSummary}
+            </div>
+          )}
+
           <div className="rounded-xl bg-amber-50 border border-amber-300/70 p-4 space-y-3 text-xs">
             <label className="flex items-start gap-2.5 cursor-pointer text-amber-900">
-              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5 accent-amber-600" />
+              <input type="checkbox" checked={confirmed} disabled={busy || eligibleCount === 0} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5 accent-amber-600" />
               <span>
                 <strong>Confirmação obrigatória:</strong> revisei os sites na Auditoria (e na simulação acima) e autorizo atualizar os registros <code>A</code> e <code>TXT (SPF)</code> do IP antigo para <code>{serverIp || "este servidor"}</code> na Cloudflare.
               </span>
@@ -301,7 +392,11 @@ export function MigrationCutoverCard({
                 onClick={() => void runCutover(false)}
                 className="rounded-xl bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 font-semibold disabled:opacity-40"
               >
-                {busy ? "Alterando DNS..." : `Alterar DNS na Cloudflare agora (${eligibleCount})`}
+                {busy && progress
+                  ? `Alterando DNS (${progress.done}/${progress.total})...`
+                  : eligibleCount === 0 && completedDomains.length > 0
+                    ? "✓ DNS já virado"
+                    : `Alterar DNS na Cloudflare agora (${eligibleCount})`}
               </button>
             </div>
           </div>
