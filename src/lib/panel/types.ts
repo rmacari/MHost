@@ -118,6 +118,9 @@ export interface HostingOverview {
     owner: string;
     quota?: string;
     diskUsedMb?: number;
+    forwards?: string[];
+    aliases?: string[];
+    fwdOnly?: boolean;
   }>;
   firewallRules: FirewallRule[];
   firewallPreset: string;

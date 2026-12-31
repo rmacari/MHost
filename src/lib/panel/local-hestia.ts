@@ -290,7 +290,7 @@ function enrichFail2banBans(bans: Fail2banEntry[]): Fail2banEntry[] {
         `echo "===D==="; v-list-databases ${safeU} plain 2>/dev/null || true`,
         `echo "===DU==="; du -sm /home/${safeU}/web 2>/dev/null | awk '{print "web="$1}'; du -sm /home/${safeU}/mail 2>/dev/null | awk '{print "mail="$1}'`,
         `echo "===MDU==="; du -sk /home/${safeU}/mail/*/* 2>/dev/null || true`,
-        `echo "===M==="; for d in $(v-list-mail-domains ${safeU} plain 2>/dev/null | awk '{print $1}'); do v-list-mail-accounts ${safeU} "$d" json 2>/dev/null | node -e 'const d=process.argv[1];let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const j=JSON.parse(s||"{}");for(const [k,v] of Object.entries(j))console.log(k+"@"+d+"\t"+(v.QUOTA||"unlimited")+"\t"+(v.U_DISK||0));}catch{}})' "$d"; done`,
+        `echo "===M==="; for d in $(v-list-mail-domains ${safeU} plain 2>/dev/null | awk '{print $1}'); do v-list-mail-accounts ${safeU} "$d" json 2>/dev/null | node -e 'const d=process.argv[1];let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const j=JSON.parse(s||"{}");for(const [k,v] of Object.entries(j))console.log(k+"@"+d+"\t"+(v.QUOTA||"unlimited")+"\t"+(v.U_DISK||0)+"\t"+(v.FWD||"")+"\t"+(v.ALIAS||"")+"\t"+(v.FWD_ONLY||"no"));}catch{}})' "$d"; done`,
       ].join(" ; "),
       15000
     );
@@ -329,17 +329,22 @@ function enrichFail2banBans(bans: Fail2banEntry[]): Fail2banEntry[] {
 
     const userMails: HostingOverview["mails"] = [];
     for (const l of uSec.M ?? []) {
-      const [addr, quotaRaw, diskRaw] = l.split("\t");
+      const [addr, quotaRaw, diskRaw, fwdRaw = "", aliasRaw = "", fwdOnlyRaw = "no"] = l.split("\t");
       if (addr && addr.includes("@")) {
         const cleanAddr = addr.trim();
         const liveMb = mailDiskMap.get(cleanAddr.toLowerCase());
         const fallbackMb = Number(diskRaw || 0) || 0;
+        const forwards = fwdRaw.split(",").map((x) => x.trim()).filter(Boolean);
+        const aliases = aliasRaw.split(",").map((x) => x.trim()).filter(Boolean);
         userMails.push({
           address: cleanAddr,
           domain: cleanAddr.split("@")[1] || "",
           owner: safeU,
           quota: (quotaRaw || "unlimited").trim(),
           diskUsedMb: liveMb !== undefined && liveMb > 0 ? liveMb : fallbackMb,
+          forwards,
+          aliases,
+          fwdOnly: fwdOnlyRaw.trim().toLowerCase() === "yes",
         });
       }
     }

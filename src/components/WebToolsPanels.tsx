@@ -142,23 +142,88 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
       <div className="divide-y divide-slate-100 text-xs">
         {list.length === 0 ? <p className="text-slate-400 py-4">Nenhuma caixa de e-mail criada neste domínio.</p> : list.map((m) => {
           const local = m.address.split("@")[0];
+          const forwards = m.forwards ?? [];
+          const aliases = m.aliases ?? [];
           return (
-            <div key={m.address} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="font-mono font-semibold text-slate-900">{m.address}</div>
-                <div className="text-[11px] text-slate-500">
-                  Cota: <strong className="text-slate-700">{fmtMailQuota(m.quota)}</strong>
-                  {typeof m.diskUsedMb === "number" ? ` · Uso: ${m.diskUsedMb} MB` : ""}
+            <div key={m.address} className="py-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-semibold text-slate-900">{m.address}</span>
+                    {m.fwdOnly && (
+                      <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                        Só encaminhamento
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Cota: <strong className="text-slate-700">{fmtMailQuota(m.quota)}</strong>
+                    {typeof m.diskUsedMb === "number" ? ` · Uso: ${m.diskUsedMb} MB` : ""}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <a href={`/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(local)}&client=${webmailClient}`} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50">Webmail</a>
+                  <button type="button" onClick={() => onOpenSetup(m.address)} className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-700 px-2.5 py-1 font-medium"><SlidersHorizontal className="h-3 w-3" />Configurar</button>
+                  <button type="button" disabled={busy} onClick={async () => { const p = await prompt({ title: `Alterar senha de ${m.address}`, inputType: "password", placeholder: "Nova senha forte", confirmLabel: "Salvar senha" }); if (p) run({ action: "mail-password", account: local, password: p }); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50"><KeyRound className="h-3 w-3" />Senha</button>
+                  <button type="button" disabled={busy} onClick={async () => { const f = await prompt({ title: `Encaminhar e-mails de ${m.address}`, placeholder: "destino@seudominio.com", confirmLabel: "Salvar" }); if (f) run({ action: "mail-forward", account: local, forwardTo: f.trim() }); }} className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-medium text-sky-700 hover:bg-sky-100">↪ Encaminhar</button>
+                  <button type="button" disabled={busy} onClick={async () => { const a = await prompt({ title: `Adicionar alias para ${m.address}`, placeholder: `ex: comercial (vira comercial@${domain})`, confirmLabel: "Adicionar alias" }); if (a) run({ action: "mail-alias-add", account: local, alias: a.trim().toLowerCase() }); }} className="rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 font-medium text-violet-700 hover:bg-violet-100">+ Alias</button>
+                  <button type="button" disabled={busy} onClick={() => openQuotaModal(m)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Cota</button>
+                  <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Apagar caixa ${m.address}?`, message: "Todas as mensagens desta caixa de e-mail serão apagadas permanentemente.", confirmLabel: "Apagar caixa", tone: "danger" })) run({ action: "mail-delete", account: local }); }} className="rounded-lg border border-rose-200 px-2 py-1 text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <a href={`/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(local)}&client=${webmailClient}`} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50">Webmail</a>
-                <button type="button" onClick={() => onOpenSetup(m.address)} className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-700 px-2.5 py-1 font-medium"><SlidersHorizontal className="h-3 w-3" />Configurar</button>
-                <button type="button" disabled={busy} onClick={async () => { const p = await prompt({ title: `Alterar senha de ${m.address}`, inputType: "password", placeholder: "Nova senha forte", confirmLabel: "Salvar senha" }); if (p) run({ action: "mail-password", account: local, password: p }); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50"><KeyRound className="h-3 w-3" />Senha</button>
-                <button type="button" disabled={busy} onClick={async () => { const f = await prompt({ title: `Encaminhar e-mails de ${m.address}`, placeholder: "destino@seudominio.com", confirmLabel: "Salvar" }); if (f) run({ action: "mail-forward", account: local, forwardTo: f.trim() }); }} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Encaminhar</button>
-                <button type="button" disabled={busy} onClick={() => openQuotaModal(m)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">Cota</button>
-                <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Apagar caixa ${m.address}?`, message: "Todas as mensagens desta caixa de e-mail serão apagadas permanentemente.", confirmLabel: "Apagar caixa", tone: "danger" })) run({ action: "mail-delete", account: local }); }} className="rounded-lg border border-rose-200 px-2 py-1 text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button>
-              </div>
+              {(aliases.length > 0 || forwards.length > 0) && (
+                <div className="pt-2 border-t border-dashed border-slate-200 space-y-1.5 text-[11px]">
+                  {aliases.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-bold text-slate-500 min-w-[74px]">Aliases:</span>
+                      {aliases.map((al) => {
+                        const display = al.includes("@") ? al : `${al}@${domain}`;
+                        return (
+                          <span key={al} className="inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 font-mono font-semibold text-violet-700">
+                            @ {display}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              title={`Remover alias ${display}`}
+                              onClick={async () => {
+                                if (await confirm({ title: `Remover alias ${display}?`, confirmLabel: "Remover", tone: "danger" })) {
+                                  run({ action: "mail-alias-delete", account: local, alias: al });
+                                }
+                              }}
+                              className="font-bold opacity-75 hover:opacity-100"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {forwards.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-bold text-slate-500 min-w-[74px]">Forwarders:</span>
+                      {forwards.map((fw) => (
+                        <span key={fw} className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 font-mono font-semibold text-sky-700">
+                          ↪ {fw}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            title={`Remover encaminhamento para ${fw}`}
+                            onClick={async () => {
+                              if (await confirm({ title: `Remover encaminhamento para ${fw}?`, confirmLabel: "Remover", tone: "danger" })) {
+                                run({ action: "mail-forward-delete", account: local, forwardTo: fw });
+                              }
+                            }}
+                            className="font-bold opacity-75 hover:opacity-100"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

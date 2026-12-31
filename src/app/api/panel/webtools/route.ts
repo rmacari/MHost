@@ -172,6 +172,17 @@ export async function POST(req: Request) {
     } else if (action === "mail-forward") {
       target = `${body.account}@${body.domain}`;
       r = await runH("v-add-mail-account-forward", [owner, safeToken(body.domain, "Domínio"), safeToken(body.account, "Conta"), safeToken(body.forwardTo, "Destino")]);
+    } else if (action === "mail-forward-delete") {
+      target = `${body.account}@${body.domain}`;
+      r = await runH("v-delete-mail-account-forward", [owner, safeToken(body.domain, "Domínio"), safeToken(body.account, "Conta"), safeToken(body.forwardTo, "Destino")]);
+    } else if (action === "mail-alias-add") {
+      const aliasLocal = safeToken(String(body.alias || "").split("@")[0], "Alias");
+      target = `${aliasLocal}@${body.domain} -> ${body.account}@${body.domain}`;
+      r = await runH("v-add-mail-account-alias", [owner, safeToken(body.domain, "Domínio"), safeToken(body.account, "Conta"), aliasLocal]);
+    } else if (action === "mail-alias-delete") {
+      const aliasLocal = safeToken(String(body.alias || "").split("@")[0], "Alias");
+      target = `${aliasLocal}@${body.domain}`;
+      r = await runH("v-delete-mail-account-alias", [owner, safeToken(body.domain, "Domínio"), safeToken(body.account, "Conta"), aliasLocal]);
     } else if (action === "mail-delete") {
       target = `${body.account}@${body.domain}`;
       r = await runH("v-delete-mail-account", [owner, safeToken(body.domain, "Domínio"), safeToken(body.account, "Conta")]);
