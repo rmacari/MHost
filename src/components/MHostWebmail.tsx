@@ -9,6 +9,9 @@ import {
   FileText,
   Folder,
   Inbox,
+  Lock,
+  LogOut,
+  Mail,
   Maximize2,
   Minimize2,
   PanelLeftClose,
@@ -92,11 +95,89 @@ function fmtShortDate(iso: string) {
 
 export function MHostWebmail() {
   const params = useSearchParams();
-  const owner = params.get("owner") || "";
-  const domain = params.get("domain") || "";
-  const account = params.get("account") || "";
+  const paramsOwner = params.get("owner") || "";
+  const paramsDomain = params.get("domain") || "";
+  const paramsAccount = params.get("account") || "";
+  const isStandalone = !(paramsOwner && paramsDomain && paramsAccount);
+
+  const [mailSession, setMailSession] = useState<{ owner: string; domain: string; account: string; email: string } | null>(null);
+  const [authChecked, setAuthChecked] = useState(!isStandalone);
+  const [hostDomain, setHostDomain] = useState("");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginRemember, setLoginRemember] = useState(true);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  const owner = paramsOwner || mailSession?.owner || "";
+  const domain = paramsDomain || mailSession?.domain || "";
+  const account = paramsAccount || mailSession?.account || "";
 
   const [email, setEmail] = useState(account && domain ? `${account}@${domain}` : "");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const h = window.location.hostname.replace(/^(webmail|mail|www)\./i, "");
+      if (h && h.includes(".")) setHostDomain(h);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (account && domain) setEmail(`${account}@${domain}`);
+  }, [account, domain]);
+
+  useEffect(() => {
+    if (!isStandalone) {
+      setAuthChecked(true);
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/mail/auth", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled) return;
+        if (j?.authenticated && j.owner && j.domain && j.account) {
+          setMailSession({ owner: j.owner, domain: j.domain, account: j.account, email: j.email });
+        }
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setAuthChecked(true); });
+    return () => { cancelled = true; };
+  }, [isStandalone]);
+
+  async function handleStandaloneLogin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!loginEmail.trim() || !loginPassword) return;
+    setLoginBusy(true);
+    setLoginError(null);
+    try {
+      const res = await fetch("/api/mail/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword, remember: loginRemember }),
+      });
+      const j = await res.json();
+      if (res.ok && j?.ok) {
+        setMailSession({ owner: j.owner, domain: j.domain, account: j.account, email: j.email });
+        setLoginPassword("");
+      } else {
+        setLoginError(j?.error || "E-mail ou senha incorretos.");
+      }
+    } catch {
+      setLoginError("Falha de conexão com o servidor de e-mail.");
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  async function handleStandaloneLogout() {
+    await fetch("/api/mail/auth", { method: "DELETE" }).catch(() => {});
+    setMailSession(null);
+    setFolders([]);
+    setMessages([]);
+    setActiveMessage(null);
+    setSelectedUid(null);
+  }
   const [externalAccounts, setExternalAccounts] = useState<ExternalAccountSummary[]>([]);
   const [activeExtId, setActiveExtId] = useState("");
   const [connectOpen, setConnectOpen] = useState(false);
@@ -668,16 +749,90 @@ export function MHostWebmail() {
   );
 
   if (!owner || !domain || !account) {
+    if (!authChecked) {
+      return (
+        <div className="min-h-screen bg-[#F4F6F9] flex flex-col items-center justify-center p-6">
+          <div className="h-10 w-10 rounded-2xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-600 animate-pulse">
+            <Mail className="h-5 w-5" />
+          </div>
+        </div>
+      );
+    }
     return (
-      <div className="min-h-screen bg-[#F4F6F9] flex flex-col items-center justify-center p-6 text-center space-y-3">
-        <MHostLogoMark size={44} />
-        <h1 className="text-lg font-bold text-slate-900">MHost Mail</h1>
-        <p className="text-xs text-slate-500 max-w-sm">
-          Abra o Webmail através do botão <strong>Webmail</strong> em qualquer caixa de e-mail do painel MHost.
-        </p>
-        <Link href="/" className="rounded-xl bg-teal-600 text-white px-4 py-2 text-xs font-semibold">
-          ← Voltar ao Painel MHost
-        </Link>
+      <div className="min-h-screen bg-[#F4F6F9] flex flex-col items-center justify-center p-5">
+        <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl overflow-hidden relative">
+          <div className="h-1 w-full bg-teal-500" />
+          <form onSubmit={handleStandaloneLogin} className="p-7 space-y-5">
+            <div className="text-center space-y-1.5">
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-600">
+                <Mail className="h-6 w-6" />
+              </div>
+              <h1 className="text-lg font-bold text-slate-900">Webmail</h1>
+              <p className="text-xs text-slate-500">Acesse sua caixa de entrada com seu e-mail e senha</p>
+              {hostDomain && (
+                <span className="inline-block rounded-full border border-teal-200 bg-teal-50 px-3 py-0.5 font-mono text-[11px] font-semibold text-teal-700">
+                  {hostDomain}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Endereço de e-mail</label>
+                <input
+                  type="text"
+                  autoComplete="username"
+                  autoFocus
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder={hostDomain ? `seunome@${hostDomain}` : "seunome@seudominio.com"}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 outline-none focus:border-teal-500"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Senha</label>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="Sua senha de e-mail"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-500"
+                  required
+                />
+              </div>
+              <div className="flex items-center justify-between pt-0.5">
+                <label className="inline-flex items-center gap-2 text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={loginRemember}
+                    onChange={(e) => setLoginRemember(e.target.checked)}
+                    className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                  />
+                  Manter conectado por 7 dias
+                </label>
+                <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                  <Lock className="h-3 w-3" />IMAP / TLS
+                </span>
+              </div>
+            </div>
+
+            {loginError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {loginError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loginBusy}
+              className="w-full rounded-xl bg-teal-600 hover:bg-teal-700 text-white py-2.5 px-4 text-sm font-semibold transition disabled:opacity-50"
+            >
+              {loginBusy ? "Autenticando..." : "Entrar no Webmail"}
+            </button>
+          </form>
+        </div>
       </div>
     );
   }
@@ -783,13 +938,25 @@ export function MHostWebmail() {
             <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? "animate-spin" : ""}`} />
             <span className="hidden md:inline">Atualizar</span>
           </button>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50/70 hover:bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-700"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Painel</span>
-          </Link>
+          {isStandalone ? (
+            <button
+              type="button"
+              onClick={handleStandaloneLogout}
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-700"
+              title="Sair do Webmail"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sair</span>
+            </button>
+          ) : (
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50/70 hover:bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-700"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Painel</span>
+            </Link>
+          )}
         </div>
       </header>
 

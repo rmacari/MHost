@@ -10,11 +10,17 @@ export type DomainWebmailMode = "mhost" | "roundcube";
 
 function buildMailProxySnippet(): string {
   return [
-    "# MHost Native Webmail (White-Label Proxy)",
+    "# MHost Native Webmail (White-Label Proxy — URL limpa sem redirect)",
     "location ^~ /api/panel/ { return 404; }",
     "location ^~ /api/auth/  { return 404; }",
     "location = / {",
-    "    return 302 /mail;",
+    "    proxy_pass http://127.0.0.1:3000/mail;",
+    "    proxy_http_version 1.1;",
+    "    proxy_set_header Host $host;",
+    "    proxy_set_header X-Real-IP $remote_addr;",
+    "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+    "    proxy_set_header X-Forwarded-Proto $scheme;",
+    "    proxy_set_header X-Forwarded-Host $host;",
     "}",
     "location ^~ /mail {",
     "    proxy_pass http://127.0.0.1:3000;",
@@ -51,11 +57,56 @@ function buildMailProxySnippet(): string {
 }
 
 function buildWebRedirectSnippet(domain: string, mode: DomainWebmailMode): string {
-  const target = mode === "mhost" ? `https://webmail.${domain}/mail` : `https://webmail.${domain}/`;
+  if (mode === "mhost") {
+    return [
+      "# MHost Native Webmail on /mail (URL limpa sem redirect)",
+      "location = /mail {",
+      "    proxy_pass http://127.0.0.1:3000/mail;",
+      "    proxy_http_version 1.1;",
+      "    proxy_set_header Host $host;",
+      "    proxy_set_header X-Real-IP $remote_addr;",
+      "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+      "    proxy_set_header X-Forwarded-Proto $scheme;",
+      "    proxy_set_header X-Forwarded-Host $host;",
+      "}",
+      "location ^~ /mail/ {",
+      "    proxy_pass http://127.0.0.1:3000;",
+      "    proxy_http_version 1.1;",
+      "    proxy_set_header Host $host;",
+      "    proxy_set_header X-Real-IP $remote_addr;",
+      "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+      "    proxy_set_header X-Forwarded-Proto $scheme;",
+      "    proxy_set_header X-Forwarded-Host $host;",
+      "}",
+      "location ^~ /api/mail/ {",
+      "    proxy_pass http://127.0.0.1:3000;",
+      "    proxy_http_version 1.1;",
+      "    proxy_set_header Host $host;",
+      "    proxy_set_header X-Real-IP $remote_addr;",
+      "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+      "    proxy_set_header X-Forwarded-Proto $scheme;",
+      "    proxy_set_header X-Forwarded-Host $host;",
+      "    client_max_body_size 50m;",
+      "}",
+      "location ^~ /_next/ {",
+      "    try_files $uri @mhost_mail_assets;",
+      "}",
+      "location = /icon.svg {",
+      "    try_files $uri @mhost_mail_assets;",
+      "}",
+      "location @mhost_mail_assets {",
+      "    proxy_pass http://127.0.0.1:3000;",
+      "    proxy_http_version 1.1;",
+      "    proxy_set_header Host $host;",
+      "    proxy_set_header X-Forwarded-Proto $scheme;",
+      "}",
+      "",
+    ].join("\n");
+  }
   return [
-    "# MHost White-Label /mail redirect",
-    `location = /mail  { return 302 ${target}; }`,
-    `location = /mail/ { return 302 ${target}; }`,
+    "# MHost White-Label /mail redirect (Roundcube)",
+    `location = /mail  { return 302 https://webmail.${domain}/; }`,
+    `location = /mail/ { return 302 https://webmail.${domain}/; }`,
     "",
   ].join("\n");
 }

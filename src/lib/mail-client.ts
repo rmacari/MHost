@@ -11,6 +11,7 @@ import { getSessionContext, type SessionContext } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto";
 import { db, ensureDatabase } from "@/lib/db";
 import { externalMailAccounts } from "@/lib/db/schema";
+import { getMailSession } from "@/lib/mail-session";
 import { safeToken } from "@/lib/panel/local-hestia";
 import { canAccessOwner } from "@/lib/rbac";
 
@@ -100,15 +101,46 @@ export async function authorizeMailbox(params: {
   account: string;
   extId?: string | null;
 }): Promise<MailAccess> {
-  const ctx = await getSessionContext();
-  if (!ctx) throw new Error("UNAUTHENTICATED");
+  const panelCtx = await getSessionContext();
+  let ctx: SessionContext;
+  let owner: string;
+  let domain: string;
+  let account: string;
 
-  const owner = safeToken(params.owner || ctx.effective, "Cliente");
-  const domain = safeToken(params.domain, "Domínio");
-  const account = safeToken(params.account, "Conta");
+  if (panelCtx) {
+    ctx = panelCtx;
+    owner = safeToken(params.owner || ctx.effective, "Cliente");
+    domain = safeToken(params.domain, "Domínio");
+    account = safeToken(params.account, "Conta");
 
-  if (!(await canAccessOwner(ctx, owner))) {
-    throw new Error("FORBIDDEN");
+    if (!(await canAccessOwner(ctx, owner))) {
+      throw new Error("FORBIDDEN");
+    }
+  } else {
+    const mailSession = await getMailSession();
+    if (!mailSession) throw new Error("UNAUTHENTICATED");
+
+    owner = safeToken(params.owner || mailSession.owner, "Cliente");
+    domain = safeToken(params.domain || mailSession.domain, "Domínio");
+    account = safeToken(params.account || mailSession.account, "Conta");
+
+    // Strict isolation: standalone mail session can ONLY access its own authenticated mailbox
+    if (
+      owner !== mailSession.owner ||
+      domain.toLowerCase() !== mailSession.domain.toLowerCase() ||
+      account.toLowerCase() !== mailSession.account.toLowerCase()
+    ) {
+      throw new Error("FORBIDDEN");
+    }
+
+    ctx = {
+      actor: mailSession.email,
+      actorRole: "client",
+      effective: mailSession.owner,
+      effectiveRole: "client",
+      chain: [{ username: mailSession.email, role: "client" }],
+      ts: Date.now(),
+    };
   }
 
   // Verify primary mailbox belongs to owner/domain in Hestia

@@ -112,7 +112,7 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
           <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2"><Mail className="h-4 w-4 text-indigo-600" />Contas de E-mail (@{domain})</h3>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
             <span>Webmail do domínio:</span>
-            <a href={`https://webmail.${domain}${webmailClient === "mhost" ? "/mail" : "/"}`} target="_blank" rel="noreferrer" className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-teal-700 hover:underline">
+            <a href={`https://webmail.${domain}/`} target="_blank" rel="noreferrer" className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-teal-700 hover:underline">
               https://webmail.{domain}
             </a>
             <a href={`https://${domain}/mail`} target="_blank" rel="noreferrer" className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-teal-700 hover:underline">
