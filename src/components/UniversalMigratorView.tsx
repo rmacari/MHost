@@ -70,6 +70,8 @@ export function UniversalMigratorView({ data, onDone }: Props) {
   const [includeMails, setIncludeMails] = useState(true);
   const [includeAntiSpam, setIncludeAntiSpam] = useState(true);
   const [targetUser, setTargetUser] = useState(data.hostingUser || "mhostadmin");
+  const [cutoverMode, setCutoverMode] = useState<"test" | "real">("test");
+  const [originFrozen, setOriginFrozen] = useState(false);
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobState, setJobState] = useState<{ state: string; percent: number; step: string; log: string } | null>(null);
@@ -532,6 +534,54 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                     </button>
                   </div>
                 </div>
+                <div className="space-y-3">
+                  <div className="text-xs font-bold text-slate-700">Escolha o tipo desta migração:</div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setCutoverMode("test")}
+                      className={`text-left rounded-xl border-2 p-3.5 transition-colors ${
+                        cutoverMode === "test"
+                          ? "border-teal-500 bg-teal-50"
+                          : "border-slate-200 bg-slate-50 hover:border-slate-300"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-bold text-slate-900">
+                        <span>🧪 Migração de Teste</span>
+                        <span className="rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 text-[10px] font-bold">Origem no ar</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-600 leading-relaxed">
+                        Copia arquivos, bancos e e-mails sem pausar o servidor de origem. Ideal para testar e validar no Comparador Visual antes da virada.
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCutoverMode("real")}
+                      className={`text-left rounded-xl border-2 p-3.5 transition-colors ${
+                        cutoverMode === "real"
+                          ? "border-sky-500 bg-sky-50"
+                          : "border-slate-200 bg-slate-50 hover:border-slate-300"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-bold text-slate-900">
+                        <span>🚀 Virada Real (Zero-Perda)</span>
+                        <span className="rounded-full bg-sky-100 text-sky-700 px-2 py-0.5 text-[10px] font-bold">Congela origem</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-600 leading-relaxed">
+                        Congela sites (503), MariaDB (read-only), Dovecot e ativa SMTP Relay na origem <strong>antes de copiar</strong>, garantindo zero perda de dados.
+                      </p>
+                    </button>
+                  </div>
+                  {cutoverMode === "real" && effectiveAuditHost && (
+                    <MigrationFreezeCard
+                      sshHost={effectiveAuditHost}
+                      sshPort={effectiveAuditPort}
+                      sshUser={effectiveAuditUser}
+                      domains={selected.length > 0 ? selected : inventory.sites.map((s) => s.domain)}
+                      onFrozenChange={setOriginFrozen}
+                    />
+                  )}
+                </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap gap-4 text-xs text-slate-600">
@@ -567,8 +617,23 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                       <button type="button" disabled={loading || auditDomains.length === 0} onClick={() => setStep(4)} className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3.5 py-2 font-semibold disabled:opacity-50">
                         <ShieldCheck className="h-3.5 w-3.5" />Auditar todos ({auditDomains.length})
                       </button>
-                      <button type="button" disabled={loading || selected.length === 0} onClick={handleRunMigration} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 font-semibold disabled:opacity-50">
-                        <Play className="h-3.5 w-3.5" />Migrar {selected.length} site(s)
+                      <button
+                        type="button"
+                        disabled={loading || selected.length === 0 || (cutoverMode === "real" && !originFrozen)}
+                        onClick={handleRunMigration}
+                        title={cutoverMode === "real" && !originFrozen ? "Congele a origem acima antes de iniciar a Virada Real" : undefined}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold text-white disabled:opacity-50 ${
+                          cutoverMode === "real" && originFrozen
+                            ? "bg-sky-600 hover:bg-sky-700"
+                            : "bg-teal-600 hover:bg-teal-700"
+                        }`}
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        {cutoverMode === "real" && !originFrozen
+                          ? "🔒 Congele a origem para liberar"
+                          : cutoverMode === "real"
+                            ? `🚀 Iniciar Virada Real (${selected.length} site(s))`
+                            : `🧪 Migrar Teste (${selected.length} site(s))`}
                       </button>
                     </div>
                   </div>
@@ -731,7 +796,8 @@ export function UniversalMigratorView({ data, onDone }: Props) {
                     {alreadyHere && (
                       <button
                         type="button"
-                        disabled={loading}
+                        disabled={loading || (cutoverMode === "real" && !originFrozen)}
+                        title={cutoverMode === "real" && !originFrozen ? "Congele a origem antes de sincronizar em Virada Real" : undefined}
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();

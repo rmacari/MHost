@@ -9,9 +9,10 @@ interface Props {
   sshPort: number;
   sshUser: string;
   domains: string[];
+  onFrozenChange?: (frozen: boolean) => void;
 }
 
-export function MigrationFreezeCard({ sshHost, sshPort, sshUser, domains }: Props) {
+export function MigrationFreezeCard({ sshHost, sshPort, sshUser, domains, onFrozenChange }: Props) {
   const dialog = useDialog();
   const [frozen, setFrozen] = useState(false);
   const [targetIp, setTargetIp] = useState("");
@@ -38,7 +39,9 @@ export function MigrationFreezeCard({ sshHost, sshPort, sshUser, domains }: Prop
       });
       const json = await res.json();
       if (json.ok) {
-        setFrozen(Boolean(json.frozen));
+        const isF = Boolean(json.frozen);
+        setFrozen(isF);
+        onFrozenChange?.(isF);
         if (json.targetIp) setTargetIp(json.targetIp);
       }
     } catch {
@@ -95,6 +98,7 @@ export function MigrationFreezeCard({ sshHost, sshPort, sshUser, domains }: Prop
       if (json.targetIp) setTargetIp(json.targetIp);
       if (json.ok) {
         setFrozen(true);
+        onFrozenChange?.(true);
       } else {
         setError(json.error || "Falha ao ativar congelamento.");
       }
@@ -126,6 +130,7 @@ export function MigrationFreezeCard({ sshHost, sshPort, sshUser, domains }: Prop
       if (json.log) setLog(json.log);
       if (json.ok) {
         setFrozen(false);
+        onFrozenChange?.(false);
       } else {
         setError(json.error || "Falha ao reverter congelamento.");
       }
