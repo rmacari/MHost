@@ -2,10 +2,12 @@
 
 import { ArrowRightLeft, FileText, Flame, Globe, GripVertical, Pencil, RotateCcw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import type { PanelRole } from "@/lib/auth";
 import type { LiveMetrics, MetricPoint, MetricsRange } from "@/lib/panel/metrics-collector";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
 import { ChangeHostnameModal } from "./ChangeHostnameModal";
 import { HistoricalUsageCard, LiveGaugesCard } from "./OverviewCharts";
+import { QuotaAlertsCard } from "./QuotaAlertsCard";
 
 const PRESET_LABELS: Record<string, string> = {
   webhosting: "Webhosting Padrão",
@@ -15,17 +17,20 @@ const PRESET_LABELS: Record<string, string> = {
   custom: "Personalizado",
 };
 
-type SectionId = "hero" | "history" | "hosting" | "noc";
-const DEFAULT_ORDER: SectionId[] = ["hero", "history", "hosting", "noc"];
-const ORDER_KEY = "mhost_dashboard_order_v2";
+type SectionId = "hero" | "quotas" | "history" | "hosting" | "noc";
+const DEFAULT_ORDER: SectionId[] = ["hero", "quotas", "history", "hosting", "noc"];
+const ORDER_KEY = "mhost_dashboard_order_v3";
 
 interface Props {
   data: HostingOverview;
+  effectiveRole?: PanelRole;
   onJump: (view: "clients" | "domains" | "firewall" | "server" | "plans" | "migrate" | "logs" | "antispam") => void;
   onOpenDomain?: (item: DomainItem) => void;
+  onAction?: (action: string, payload: Record<string, string>) => Promise<void>;
+  busy?: boolean;
 }
 
-export function OverviewSnapshot({ data, onJump }: Props) {
+export function OverviewSnapshot({ data, effectiveRole = "admin", onJump, onOpenDomain, onAction, busy = false }: Props) {
   const [order, setOrder] = useState<SectionId[]>(DEFAULT_ORDER);
   const [dragging, setDragging] = useState<SectionId | null>(null);
   const [dragOver, setDragOver] = useState<SectionId | null>(null);
@@ -172,6 +177,18 @@ export function OverviewSnapshot({ data, onJump }: Props) {
             }}
           />
         </div>
+      );
+    }
+
+    if (id === "quotas") {
+      return (
+        <QuotaAlertsCard
+          data={data}
+          effectiveRole={effectiveRole}
+          onOpenDomain={onOpenDomain}
+          onAction={onAction}
+          busy={busy}
+        />
       );
     }
 

@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowRight, ArrowUpDown, Globe, Lock, LogIn, Plus, Search, ShieldAlert, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, ArrowRight, ArrowUpDown, ChevronDown, ChevronRight, Globe, LayoutGrid, List, Lock, LogIn, Plus, Search, ShieldAlert, Trash2, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
+import { computeQuotaAlerts } from "@/lib/panel/quota-alerts";
 import type { DomainItem, HostingOverview } from "@/lib/panel/types";
 import { ChangePlanModal } from "./ChangePlanModal";
 import { QuickClientModal, QuickPlanModal } from "./QuickModals";
@@ -51,8 +52,35 @@ export function DomainsView({
   const [resellerFilter, setResellerFilter] = useState("");
   const [localClientFilter, setLocalClientFilter] = useState("");
   const [localSearch, setLocalSearch] = useState("");
+  const [onlyQuotaAlert, setOnlyQuotaAlert] = useState(false);
   const [showSystemDomains, setShowSystemDomains] = useState(false);
+  const [viewMode, setViewMode] = useState<"cards" | "list">("cards");
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const panelHost = (data.system.hostname || "").trim().toLowerCase();
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("mhost_domains_view_v1");
+      if (saved === "list" || saved === "cards") setViewMode(saved);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  function changeViewMode(next: "cards" | "list") {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem("mhost_domains_view_v1", next);
+    } catch {
+      // ignore
+    }
+  }
+
+  function toggleGroupExpand(key: string) {
+    setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  const quotaAlertMap = new Map(computeQuotaAlerts(data, 80).map((a) => [a.client.username, a]));
 
   const clientMap = new Map(data.clients.map((c) => [c.username, c]));
   const resellers = data.clients.filter((c) => c.role === "reseller");
@@ -71,17 +99,72 @@ export function DomainsView({
     return true;
   });
 
-  const filtered = visiblePool.filter((s) => {
-    if (activeClientFilter && s.owner !== activeClientFilter) return false;
-    if (resellerFilter) {
-      const cl = clientMap.get(s.owner);
-      if (s.owner !== resellerFilter && cl?.resellerOwner !== resellerFilter) return false;
+  const quotaAlertDomainsCount = visiblePool.filter((s) => quotaAlertMap.has(s.owner)).length;
+
+  const activeQuery = (localSearch || searchQuery).toLowerCase().trim();
+
+  // Group subdomains under their parent domain when owned by the same user
+  const allByOwner = new Map<string, DomainItem[]>();
+  for (const s of visiblePool) {
+    const arr = allByOwner.get(s.owner) || [];
+    arr.push(s);
+    allByOwner.set(s.owner, arr);
+  }
+
+  interface DomainGroup {
+    parent: DomainItem;
+    subs: DomainItem[];
+  }
+
+  const allGroups: DomainGroup[] = [];
+  for (const [, ownerSites] of allByOwner) {
+    const sorted = [...ownerSites].sort((a, b) => a.domain.length - b.domain.length || a.domain.localeCompare(b.domain));
+    const groupMap = new Map<string, DomainGroup>();
+    for (const s of sorted) {
+      const domLower = s.domain.toLowerCase();
+      let parentKey = "";
+      for (const existingKey of groupMap.keys()) {
+        if (domLower.endsWith(`.${existingKey}`)) {
+          if (!parentKey || existingKey.length < parentKey.length) parentKey = existingKey;
+        }
+      }
+      if (parentKey) {
+        groupMap.get(parentKey)!.subs.push(s);
+      } else {
+        groupMap.set(domLower, { parent: s, subs: [] });
+      }
     }
-    const q = (localSearch || searchQuery).toLowerCase().trim();
-    if (!q) return true;
-    const pkgName = (clientMap.get(s.owner)?.packageName || "").toLowerCase();
-    return s.domain.toLowerCase().includes(q) || s.owner.toLowerCase().includes(q) || pkgName.includes(q);
-  });
+    for (const grp of groupMap.values()) {
+      grp.subs.sort((a, b) => a.domain.localeCompare(b.domain));
+      allGroups.push(grp);
+    }
+  }
+
+  const filteredGroups = allGroups
+    .filter((grp) => {
+      const s = grp.parent;
+      if (onlyQuotaAlert && !quotaAlertMap.has(s.owner)) return false;
+      if (activeClientFilter && s.owner !== activeClientFilter) return false;
+      if (resellerFilter) {
+        const cl = clientMap.get(s.owner);
+        if (s.owner !== resellerFilter && cl?.resellerOwner !== resellerFilter) return false;
+      }
+      if (!activeQuery) return true;
+      const pkgName = (clientMap.get(s.owner)?.packageName || "").toLowerCase();
+      if (s.domain.toLowerCase().includes(activeQuery) || s.owner.toLowerCase().includes(activeQuery) || pkgName.includes(activeQuery)) {
+        return true;
+      }
+      return grp.subs.some((sub) => sub.domain.toLowerCase().includes(activeQuery));
+    })
+    .sort((a, b) => {
+      if (onlyQuotaAlert) {
+        const diff = (quotaAlertMap.get(b.parent.owner)?.maxPct || 0) - (quotaAlertMap.get(a.parent.owner)?.maxPct || 0);
+        if (diff !== 0) return diff;
+      }
+      return a.parent.domain.localeCompare(b.parent.domain);
+    });
+
+  const filtered = filteredGroups.flatMap((g) => [g.parent, ...g.subs]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -292,25 +375,61 @@ export function DomainsView({
               ))}
             </select>
           )}
+          {quotaAlertDomainsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setOnlyQuotaAlert((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold transition-colors ${
+                onlyQuotaAlert
+                  ? "border-amber-600 bg-amber-600 text-white"
+                  : "border-amber-300 bg-amber-50 text-amber-700 hover:border-amber-500"
+              }`}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Perto / Acima do plano ({quotaAlertDomainsCount})
+            </button>
+          )}
           <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-teal-700">
             {filtered.length} / {visiblePool.length} domínios
           </span>
-          {(localSearch || resellerFilter || localClientFilter || clientFilter) && (
+          {(onlyQuotaAlert || localSearch || resellerFilter || localClientFilter || clientFilter) && (
             <button
               type="button"
-              onClick={() => { setLocalSearch(""); setResellerFilter(""); setLocalClientFilter(""); onClearFilter(); }}
+              onClick={() => { setOnlyQuotaAlert(false); setLocalSearch(""); setResellerFilter(""); setLocalClientFilter(""); onClearFilter(); }}
               className="text-teal-600 font-semibold hover:underline"
             >
               Limpar filtros
             </button>
           )}
         </div>
-        {!isClient && effectiveRole === "admin" && systemSitesCount > 0 && (
-          <label className="inline-flex items-center gap-1.5 text-slate-500 cursor-pointer">
-            <input type="checkbox" checked={showSystemDomains} onChange={(e) => setShowSystemDomains(e.target.checked)} className="accent-teal-600" />
-            Mostrar domínios do painel ({systemSitesCount})
-          </label>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {!isClient && effectiveRole === "admin" && systemSitesCount > 0 && (
+            <label className="inline-flex items-center gap-1.5 text-slate-500 cursor-pointer">
+              <input type="checkbox" checked={showSystemDomains} onChange={(e) => setShowSystemDomains(e.target.checked)} className="accent-teal-600" />
+              Mostrar domínios do painel ({systemSitesCount})
+            </label>
+          )}
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+            <button
+              type="button"
+              onClick={() => changeViewMode("cards")}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                viewMode === "cards" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />Cards
+            </button>
+            <button
+              type="button"
+              onClick={() => changeViewMode("list")}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                viewMode === "list" ? "bg-teal-600 text-white" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <List className="h-3.5 w-3.5" />Lista
+            </button>
+          </div>
+        </div>
       </div>
 
       {clientFilter && (
@@ -327,105 +446,265 @@ export function DomainsView({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {filtered.map((site) => (
-          <div key={`${site.owner}-${site.domain}`} onClick={() => onOpenDomain(site)} className="cursor-pointer rounded-2xl bg-white border border-slate-200/80 hover:border-teal-500 shadow-sm p-5 space-y-4 transition-colors">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="h-10 w-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0"><Globe className="h-5 w-5" /></span>
-                <div className="min-w-0">
-                  <h3 className="font-semibold text-slate-900 truncate">{site.domain}</h3>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
-                    {(() => {
-                      const c = clientMap.get(site.owner);
-                      return (
+      <div className={viewMode === "cards" ? "grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch" : "space-y-2.5"}>
+        {filteredGroups.map((grp) => {
+          const site = grp.parent;
+          const c = clientMap.get(site.owner);
+          const alert = quotaAlertMap.get(site.owner);
+          const grpKey = `${site.owner}-${site.domain}`;
+          const matchedSub = Boolean(activeQuery && grp.subs.some((s) => s.domain.toLowerCase().includes(activeQuery)));
+          const isExpanded = matchedSub || Boolean(expandedGroups[grpKey]);
+          const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1).replace(".", ",")} GB` : `${Math.round(mb)} MB`);
+          const diskUsed = c?.diskUsedMb ?? 0;
+          const diskQuota = c?.diskQuotaMb && c.diskQuotaMb !== "unlimited" ? Number(c.diskQuotaMb) || 0 : 0;
+          const diskPct = diskQuota > 0 ? Math.round((diskUsed / diskQuota) * 100) : Math.min(100, diskUsed > 0 ? 15 : 0);
+          const diskBarCls = diskQuota > 0 && diskPct >= 100 ? "bg-rose-500" : diskQuota > 0 && diskPct >= 80 ? "bg-amber-500" : "bg-teal-500";
+          const totalMails = site.mailCount + grp.subs.reduce((acc, s) => acc + s.mailCount, 0);
+          const canPlan = !isClient && !(effectiveRole === "reseller" && site.owner === data.hostingUser);
+          const canImp = Boolean(onImpersonate && !isClient && site.owner !== data.hostingUser);
+          const canDel = site.domain.toLowerCase() !== panelHost && (!isClient || site.domain.toLowerCase() !== panelHost);
+
+          return (
+            <div
+              key={grpKey}
+              className={`rounded-2xl bg-white border border-slate-200 hover:border-teal-500 shadow-sm transition-colors overflow-hidden ${
+                viewMode === "cards" ? "flex flex-col justify-between" : ""
+              }`}
+            >
+              <div
+                onClick={() => onOpenDomain(site)}
+                className={`cursor-pointer ${
+                  viewMode === "cards"
+                    ? "p-4 sm:p-5 flex-1 flex flex-col gap-3"
+                    : "px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
+                }`}
+              >
+                <div className={`flex items-center gap-3 min-w-0 ${viewMode === "list" ? "flex-1 min-w-[240px]" : ""}`}>
+                  <span className="h-9 w-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                    <Globe className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <h3 className="font-bold text-sm text-slate-900 truncate">{site.domain}</h3>
+                        {viewMode === "list" && grp.subs.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); toggleGroupExpand(grpKey); }}
+                            className="inline-flex items-center gap-0.5 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700 shrink-0"
+                          >
+                            {isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                            {grp.subs.length} sub
+                          </button>
+                        )}
+                      </div>
+                      {site.ssl ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 shrink-0">
+                          <Lock className="h-3 w-3" />SSL
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 shrink-0">
+                          <ShieldAlert className="h-3 w-3" />Sem SSL
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                      <strong className="font-mono text-slate-800">{site.owner}</strong>
+                      {c?.packageName && (
                         <>
-                          {c?.resellerOwner && (
-                            <span className="rounded-full bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 text-[10px] font-semibold text-indigo-700">
-                              Rev: {c.resellerOwner}
-                            </span>
-                          )}
-                          <span className="truncate">
-                            Cliente: <strong className="text-slate-700">{site.owner}</strong>
-                            {c?.packageName ? <> · Plano: <strong className="text-slate-700">{c.packageName}</strong></> : null}
-                          </span>
+                          <span>·</span>
+                          <strong className="font-mono text-teal-600">{c.packageName}</strong>
                         </>
+                      )}
+                      {c?.resellerOwner && (
+                        <>
+                          <span>·</span>
+                          <span className="text-indigo-600 font-medium">{c.resellerOwner}</span>
+                        </>
+                      )}
+                      {site.suspended && (
+                        <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">{t("common.suspended")}</span>
+                      )}
+                      {alert && (
+                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                          alert.isCritical ? "border-rose-200 bg-rose-50 text-rose-700" : "border-amber-200 bg-amber-50 text-amber-700"
+                        }`}>
+                          ⚠ {alert.maxPct}% do plano
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className={viewMode === "cards" ? "space-y-2 pt-2 border-t border-slate-100" : "flex flex-wrap items-center gap-4 min-w-[240px]"}>
+                  <div className="min-w-[140px] flex-1">
+                    <div className="flex justify-between text-[11px] text-slate-500 mb-1">
+                      <span>Disco</span>
+                      <span className="font-mono">{fmtMb(diskUsed)} / {diskQuota > 0 ? fmtMb(diskQuota) : "Ilimitado"}</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                      <div className={`h-full rounded-full ${diskBarCls}`} style={{ width: `${Math.min(100, diskPct)}%` }} />
+                    </div>
+                  </div>
+                  <div className="text-xs text-slate-500 whitespace-nowrap">
+                    PHP <strong className="text-slate-900">{site.phpVersion}</strong> · <strong className="text-slate-900">{totalMails}</strong> e-mails · <strong className="text-slate-900">{site.dbCount}</strong> DBs
+                  </div>
+                </div>
+
+                {viewMode === "cards" && grp.subs.length > 0 && (
+                  <div className="space-y-1.5 pt-2.5 border-t border-dashed border-slate-200">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Subdomínios ({grp.subs.length})
+                    </div>
+                    {grp.subs.map((sub) => {
+                      const hl = Boolean(activeQuery && sub.domain.toLowerCase().includes(activeQuery));
+                      return (
+                        <div
+                          key={`${sub.owner}-${sub.domain}`}
+                          onClick={(e) => { e.stopPropagation(); onOpenDomain(sub); }}
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                            hl
+                              ? "border-teal-400 bg-teal-50 text-teal-800"
+                              : "border-slate-200 bg-slate-50 text-slate-800 hover:border-teal-500"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0 font-mono text-[11.5px] font-semibold">
+                            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${sub.ssl ? "bg-emerald-500" : "bg-amber-500"}`} />
+                            <span className="truncate">{sub.domain}</span>
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10.5px] text-slate-500 font-mono">PHP {sub.phpVersion} →</span>
+                            {sub.domain.toLowerCase() !== panelHost && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                title="Apagar subdomínio"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmDomain("");
+                                  setDeleteSite(sub);
+                                }}
+                                className="rounded p-0.5 text-slate-400 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       );
-                    })()}
+                    })}
+                  </div>
+                )}
+
+                <div className={`flex items-center justify-between gap-2 ${viewMode === "cards" ? "pt-3 border-t border-slate-100 mt-auto" : ""}`}>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); onOpenDomain(site); }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-teal-600 hover:bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white"
+                  >
+                    {t("domains.manage")}<ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {canPlan && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title="Alterar plano"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPlanTarget({
+                            username: site.owner,
+                            domain: site.domain,
+                            currentPlan: c?.packageName || "default",
+                            domainCount: c?.webDomains ?? 1,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-teal-500 disabled:opacity-50"
+                      >
+                        <ArrowUpDown className="h-3 w-3" />Plano
+                      </button>
+                    )}
+                    {canImp && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title="Acessar como cliente"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onImpersonate?.(site.owner);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-teal-500 disabled:opacity-50"
+                      >
+                        <LogIn className="h-3 w-3" />
+                      </button>
+                    )}
+                    {canDel && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title={t("common.delete")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDomain("");
+                          setDeleteSite(site);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:border-rose-300 hover:text-rose-600 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
-              {site.ssl ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 shrink-0"><Lock className="h-3 w-3" />SSL</span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 shrink-0"><ShieldAlert className="h-3 w-3" />Sem SSL</span>
-              )}
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">PHP</div><div className="font-semibold text-slate-900 mt-0.5">{site.phpVersion}</div></div>
-              <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">E-mails</div><div className="font-semibold text-slate-900 mt-0.5">{site.mailCount}</div></div>
-              <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">Bancos</div><div className="font-semibold text-slate-900 mt-0.5">{site.dbCount}</div></div>
-            </div>
-            <div className="pt-2.5 border-t border-slate-100 space-y-2 text-xs font-medium">
-              <div className="flex items-center justify-between">
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${site.suspended ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
-                  {site.suspended ? t("common.suspended") : t("common.active")}
-                </span>
-                <span className="inline-flex items-center gap-1 text-teal-600 font-semibold">{t("domains.manage")}<ArrowRight className="h-3.5 w-3.5" /></span>
-              </div>
-              {(!isClient || site.domain.toLowerCase() !== panelHost) && (
-                <div className="grid grid-cols-3 gap-1.5">
-                  {!isClient && !(effectiveRole === "reseller" && site.owner === data.hostingUser) && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const c = clientMap.get(site.owner);
-                        setPlanTarget({
-                          username: site.owner,
-                          domain: site.domain,
-                          currentPlan: c?.packageName || "default",
-                          domainCount: c?.webDomains ?? 1,
-                        });
-                      }}
-                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
-                    >
-                      <ArrowUpDown className="h-3 w-3" />Plano
-                    </button>
-                  )}
-                  {onImpersonate && !isClient && site.owner !== data.hostingUser && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onImpersonate(site.owner);
-                      }}
-                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-100 disabled:opacity-50"
-                    >
-                      <LogIn className="h-3 w-3" />Acessar
-                    </button>
-                  )}
-                  {site.domain.toLowerCase() !== panelHost && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setConfirmDomain("");
-                        setDeleteSite(site);
-                      }}
-                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-                    >
-                      <Trash2 className="h-3 w-3" />{t("common.delete")}
-                    </button>
-                  )}
+
+              {viewMode === "list" && isExpanded && grp.subs.length > 0 && (
+                <div className="border-t border-slate-100 bg-slate-50 px-4 py-2 pl-10 space-y-1.5">
+                  {grp.subs.map((sub) => {
+                    const hl = Boolean(activeQuery && sub.domain.toLowerCase().includes(activeQuery));
+                    return (
+                      <div
+                        key={`${sub.owner}-${sub.domain}`}
+                        onClick={() => onOpenDomain(sub)}
+                        className={`cursor-pointer flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs transition-colors ${
+                          hl ? "border-teal-400 bg-teal-50" : "border-transparent hover:border-slate-200 hover:bg-white"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-slate-400">↳</span>
+                          <span className="font-mono font-semibold text-slate-800 truncate">{sub.domain}</span>
+                          {sub.ssl && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                              <Lock className="h-2.5 w-2.5" />SSL
+                            </span>
+                          )}
+                          <span className="text-[11px] text-slate-500">PHP {sub.phpVersion}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-teal-600">{t("domains.manage")} →</span>
+                          {sub.domain.toLowerCase() !== panelHost && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              title="Apagar subdomínio"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDomain("");
+                                setDeleteSite(sub);
+                              }}
+                              className="rounded p-1 text-slate-400 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {planTarget && (

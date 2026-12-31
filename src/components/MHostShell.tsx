@@ -405,7 +405,14 @@ export function MHostShell({ initialUser, initialSession = null, initialOverview
         )}
 
         {overview && view === "dashboard" && (
-          <OverviewSnapshot data={overview} onJump={(v) => switchView(v)} onOpenDomain={openDomain} />
+          <OverviewSnapshot
+            data={overview}
+            effectiveRole={effectiveRole}
+            onJump={(v) => switchView(v)}
+            onOpenDomain={openDomain}
+            onAction={runAction}
+            busy={busy}
+          />
         )}
 
         {overview && view === "clients" && (
