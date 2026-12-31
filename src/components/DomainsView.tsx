@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ArrowUpDown, Globe, Lock, LogIn, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowUpDown, Globe, Lock, LogIn, Plus, Search, ShieldAlert, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
@@ -50,6 +50,7 @@ export function DomainsView({
   const [verifyInfo, setVerifyInfo] = useState<{ domain: string; verifyHost: string; verifyValue: string; serverIp: string } | null>(null);
   const [resellerFilter, setResellerFilter] = useState("");
   const [localClientFilter, setLocalClientFilter] = useState("");
+  const [localSearch, setLocalSearch] = useState("");
   const [showSystemDomains, setShowSystemDomains] = useState(false);
   const panelHost = (data.system.hostname || "").trim().toLowerCase();
 
@@ -65,16 +66,21 @@ export function DomainsView({
     return true;
   });
 
-  const filtered = data.sites.filter((s) => {
+  const visiblePool = data.sites.filter((s) => {
     if (!isClient && !showSystemDomains && !activeClientFilter && isSystemSite(s)) return false;
+    return true;
+  });
+
+  const filtered = visiblePool.filter((s) => {
     if (activeClientFilter && s.owner !== activeClientFilter) return false;
     if (resellerFilter) {
       const cl = clientMap.get(s.owner);
       if (s.owner !== resellerFilter && cl?.resellerOwner !== resellerFilter) return false;
     }
-    const q = searchQuery.toLowerCase().trim();
-    const matchQuery = !q || s.domain.toLowerCase().includes(q) || s.owner.toLowerCase().includes(q);
-    return matchQuery;
+    const q = (localSearch || searchQuery).toLowerCase().trim();
+    if (!q) return true;
+    const pkgName = (clientMap.get(s.owner)?.packageName || "").toLowerCase();
+    return s.domain.toLowerCase().includes(q) || s.owner.toLowerCase().includes(q) || pkgName.includes(q);
   });
 
   async function handleCreate(e: React.FormEvent) {
@@ -237,21 +243,41 @@ export function DomainsView({
         </div>
       )}
 
-      {!isClient && (
-        <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            {effectiveRole === "admin" && resellers.length > 0 && (
-              <select
-                value={resellerFilter}
-                onChange={(e) => { setResellerFilter(e.target.value); setLocalClientFilter(""); }}
-                className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 font-semibold text-slate-700"
+      <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+          <div className="relative flex-1 min-w-[220px] max-w-sm">
+            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              placeholder="Buscar domínio, cliente ou plano..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-8 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-teal-500"
+            />
+            {localSearch && (
+              <button
+                type="button"
+                onClick={() => setLocalSearch("")}
+                title="Limpar busca"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-400 hover:text-slate-700"
               >
-                <option value="">Revenda: Todas</option>
-                {resellers.map((r) => (
-                  <option key={r.username} value={r.username}>Revenda: {r.username}</option>
-                ))}
-              </select>
+                <X className="h-3.5 w-3.5" />
+              </button>
             )}
+          </div>
+          {!isClient && effectiveRole === "admin" && resellers.length > 0 && (
+            <select
+              value={resellerFilter}
+              onChange={(e) => { setResellerFilter(e.target.value); setLocalClientFilter(""); }}
+              className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 font-semibold text-slate-700"
+            >
+              <option value="">Revenda: Todas</option>
+              {resellers.map((r) => (
+                <option key={r.username} value={r.username}>Revenda: {r.username}</option>
+              ))}
+            </select>
+          )}
+          {!isClient && (
             <select
               value={activeClientFilter}
               onChange={(e) => {
@@ -265,24 +291,27 @@ export function DomainsView({
                 <option key={c.username} value={c.username}>Cliente: {c.username}</option>
               ))}
             </select>
-            {(resellerFilter || localClientFilter || clientFilter) && (
-              <button
-                type="button"
-                onClick={() => { setResellerFilter(""); setLocalClientFilter(""); onClearFilter(); }}
-                className="text-teal-600 font-semibold hover:underline"
-              >
-                Limpar filtros
-              </button>
-            )}
-          </div>
-          {effectiveRole === "admin" && systemSitesCount > 0 && (
-            <label className="inline-flex items-center gap-1.5 text-slate-500 cursor-pointer">
-              <input type="checkbox" checked={showSystemDomains} onChange={(e) => setShowSystemDomains(e.target.checked)} className="accent-teal-600" />
-              Mostrar domínios do painel ({systemSitesCount})
-            </label>
+          )}
+          <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-teal-700">
+            {filtered.length} / {visiblePool.length} domínios
+          </span>
+          {(localSearch || resellerFilter || localClientFilter || clientFilter) && (
+            <button
+              type="button"
+              onClick={() => { setLocalSearch(""); setResellerFilter(""); setLocalClientFilter(""); onClearFilter(); }}
+              className="text-teal-600 font-semibold hover:underline"
+            >
+              Limpar filtros
+            </button>
           )}
         </div>
-      )}
+        {!isClient && effectiveRole === "admin" && systemSitesCount > 0 && (
+          <label className="inline-flex items-center gap-1.5 text-slate-500 cursor-pointer">
+            <input type="checkbox" checked={showSystemDomains} onChange={(e) => setShowSystemDomains(e.target.checked)} className="accent-teal-600" />
+            Mostrar domínios do painel ({systemSitesCount})
+          </label>
+        )}
+      </div>
 
       {clientFilter && (
         <div className="flex items-center justify-between rounded-xl bg-teal-50 border border-teal-200/80 px-4 py-2.5 text-sm text-teal-800">

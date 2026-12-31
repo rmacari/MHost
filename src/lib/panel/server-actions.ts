@@ -63,7 +63,7 @@ export async function savePackage(p: Record<string, string>) {
     `for u in $(v-list-users plain | awk -v p="${name}" '$2==p {print $1}'); do v-change-user-package "$u" "${name}" || true; done`,
   ].join(" && ");
 
-  return runOnHost(cmd, 25000);
+  return runOnHost(cmd, 120000);
 }
 
 export async function deletePackage(nameRaw: string) {
@@ -184,7 +184,7 @@ export async function addWhitelistIp(ipRaw: string) {
     `v-delete-firewall-ban '${ip}' SSH 2>/dev/null || true`,
     "v-update-firewall || true",
   ].join(" && ");
-  return runOnHost(cmd, 25000);
+  return runOnHost(cmd, 120000);
 }
 
 export async function removeWhitelistIp(ipRaw: string) {
@@ -200,7 +200,7 @@ export async function removeWhitelistIp(ipRaw: string) {
     `for id in $(v-list-firewall plain | awk -v ip='${ip}' '$5==ip && $6=="MHOST_WHITELIST" {print $1}'); do v-delete-firewall-rule "$id" || true; done`,
     "v-update-firewall || true",
   ].join(" && ");
-  return runOnHost(cmd, 25000);
+  return runOnHost(cmd, 120000);
 }
 
 export async function managePhpVersion(mode: "default" | "install" | "delete", verRaw: string) {

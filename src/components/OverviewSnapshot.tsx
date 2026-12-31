@@ -303,7 +303,9 @@ export function OverviewSnapshot({ data, onJump }: Props) {
               {data.fail2banBans.slice(0, 5).map((b, idx) => (
                 <div key={`${b.ip}-${idx}`} className="py-1.5 flex items-center justify-between gap-2 font-mono">
                   <span className="text-slate-800">{b.ip}</span>
-                  <span className="rounded-full bg-rose-50 text-rose-700 px-2 py-0.5 text-[10px] font-semibold">{b.chain}</span>
+                  <span className="rounded-full bg-rose-50 text-rose-700 px-2 py-0.5 text-[10px] font-semibold">
+                    {b.serviceLabel || b.chain}{b.chain.toUpperCase() === "RECIDIVE" && b.banCount && b.banCount > 1 ? ` · ${b.banCount}×` : ""}
+                  </span>
                 </div>
               ))}
             </div>

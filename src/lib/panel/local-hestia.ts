@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { runSshCommand } from "../ssh";
 import type {
   ClientAccount,
@@ -151,18 +152,110 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
     databases: Number(info.U_DATABASES || 0),
   }));
 
-  const packages: HostingPackage[] = Object.entries(pkgsJson).map(([name, p]) => ({
-    name,
-    webDomains: p.WEB_DOMAINS || "unlimited",
-    mailDomains: p.MAIL_DOMAINS || "unlimited",
-    mailAccounts: p.MAIL_ACCOUNTS || "unlimited",
-    mailQuotaMb: p.MHOST_MAIL_QUOTA_MB || "",
-    planType: p.MHOST_PLAN_TYPE === "reseller" ? "reseller" : "client",
-    maxClients: p.MHOST_MAX_CLIENTS || "",
-    databases: p.DATABASES || "unlimited",
-    diskQuotaMb: p.DISK_QUOTA || "unlimited",
-    bandwidthMb: p.BANDWIDTH || "unlimited",
-  }));
+function readPkgCustomFields(name: string): { mailQuotaMb?: string; planType?: string; maxClients?: string } {
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name)) return {};
+  try {
+    const raw = fs.readFileSync(`/usr/local/hestia/data/packages/${name}.pkg`, "utf8");
+    const getVal = (key: string) => {
+      const m = raw.match(new RegExp(`^${key}='?([^'\\r\\n]*)'?`, "m"));
+      return m ? m[1].trim() : "";
+    };
+    return {
+      mailQuotaMb: getVal("MHOST_MAIL_QUOTA_MB") || undefined,
+      planType: getVal("MHOST_PLAN_TYPE") || undefined,
+      maxClients: getVal("MHOST_MAX_CLIENTS") || undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function jailToServiceLabel(jailOrChain: string): string {
+  const k = jailOrChain.toLowerCase();
+  if (k.includes("ssh")) return "SSH (Porta 22)";
+  if (k.includes("exim") || k.includes("smtp")) return "SMTP / Exim (E-mail)";
+  if (k.includes("dovecot") || k.includes("imap") || k.includes("pop")) return "IMAP / POP3 (Dovecot)";
+  if (k.includes("mail") || k.includes("roundcube")) return "E-mail / Webmail";
+  if (k.includes("ftp")) return "FTP";
+  if (k.includes("hestia") || k.includes("panel")) return "Painel / Login";
+  if (k.includes("nginx") || k.includes("apache") || k.includes("web") || k.includes("http")) return "Web / HTTP";
+  if (k.includes("recidive")) return "Reincidente (múltiplos serviços)";
+  return jailOrChain.toUpperCase();
+}
+
+function enrichFail2banBans(bans: Fail2banEntry[]): Fail2banEntry[] {
+  if (bans.length === 0) return bans;
+  const ipSet = new Set(bans.map((b) => b.ip));
+  const stats = new Map<string, { lastJail: string; banCount: number; foundCount: number }>();
+
+  const logFiles = ["/var/log/fail2ban.log", "/var/log/fail2ban.log.1"];
+  for (const logPath of logFiles) {
+    try {
+      if (!fs.existsSync(logPath)) continue;
+      const st = fs.statSync(logPath);
+      const maxRead = 262144;
+      const start = Math.max(0, st.size - maxRead);
+      const len = st.size - start;
+      if (len <= 0) continue;
+      const fd = fs.openSync(logPath, "r");
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, start);
+      fs.closeSync(fd);
+
+      const lines = buf.toString("utf8").split("\n");
+      for (const line of lines) {
+        const m = line.match(/\[([a-zA-Z0-9._-]+)\]\s+(Ban|Restore Ban|Found)\s+([0-9a-fA-F:.]+)/);
+        if (!m) continue;
+        const [, jail, kind, ip] = m;
+        if (!ipSet.has(ip)) continue;
+        const cur = stats.get(ip) ?? { lastJail: "", banCount: 0, foundCount: 0 };
+        const isRecidive = jail.toLowerCase().includes("recidive");
+        if (!isRecidive) cur.lastJail = jail;
+        if (kind === "Ban") cur.banCount += 1;
+        else if (kind === "Found") cur.foundCount += 1;
+        stats.set(ip, cur);
+      }
+    } catch {
+      // ignore unreadable log
+    }
+  }
+
+  return bans.map((b) => {
+    const info = stats.get(b.ip);
+    const isRecidive = b.chain.toUpperCase() === "RECIDIVE";
+    const originJail = info?.lastJail || "";
+    const serviceLabel = jailToServiceLabel(originJail || b.chain);
+    const banCount = info?.banCount || (isRecidive ? 1 : 0);
+    let reason = "";
+    if (isRecidive && originJail) {
+      reason = `Tentativas repetidas em ${originJail} · escalado para RECIDIVE`;
+    } else if (isRecidive) {
+      reason = "Bloqueio prolongado por múltiplos banimentos (RECIDIVE)";
+    } else if (originJail) {
+      reason = `Falhas repetidas de acesso em ${originJail}`;
+    } else {
+      reason = `Bloqueado na regra ${b.chain}`;
+    }
+    return { ...b, serviceLabel, originJail: originJail || undefined, banCount: banCount > 0 ? banCount : undefined, reason };
+  });
+}
+
+  const packages: HostingPackage[] = Object.entries(pkgsJson).map(([name, p]) => {
+    const custom = readPkgCustomFields(name);
+    const planTypeRaw = custom.planType || p.MHOST_PLAN_TYPE || "";
+    return {
+      name,
+      webDomains: p.WEB_DOMAINS || "unlimited",
+      mailDomains: p.MAIL_DOMAINS || "unlimited",
+      mailAccounts: p.MAIL_ACCOUNTS || "unlimited",
+      mailQuotaMb: custom.mailQuotaMb || p.MHOST_MAIL_QUOTA_MB || "",
+      planType: planTypeRaw === "reseller" ? "reseller" : "client",
+      maxClients: custom.maxClients || p.MHOST_MAX_CLIENTS || "",
+      databases: p.DATABASES || "unlimited",
+      diskQuotaMb: p.DISK_QUOTA || "unlimited",
+      bandwidthMb: p.BANDWIDTH || "unlimited",
+    };
+  });
 
   const firewallRules: FirewallRule[] = Object.entries(fwJson).map(([id, r]) => ({
     id,
@@ -174,12 +267,14 @@ export async function fetchHostingOverview(clientIp = ""): Promise<HostingOvervi
     suspended: r.SUSPENDED === "yes",
   }));
 
-  const fail2banBans: Fail2banEntry[] = Object.entries(banJson).map(([ip, b]) => ({
-    ip,
-    chain: b.CHAIN || "SSH",
-    date: b.DATE || "",
-    time: b.TIME || "",
-  }));
+  const fail2banBans: Fail2banEntry[] = enrichFail2banBans(
+    Object.entries(banJson).map(([ip, b]) => ({
+      ip,
+      chain: b.CHAIN || "SSH",
+      date: b.DATE || "",
+      time: b.TIME || "",
+    })),
+  );
 
   const sites: DomainItem[] = [];
   const databases: HostingOverview["databases"] = [];

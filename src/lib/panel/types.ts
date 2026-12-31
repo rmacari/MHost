@@ -65,6 +65,10 @@ export interface Fail2banEntry {
   chain: string;
   date: string;
   time: string;
+  serviceLabel?: string;
+  originJail?: string;
+  banCount?: number;
+  reason?: string;
 }
 
 export interface AntiSpamConfig {

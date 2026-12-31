@@ -244,12 +244,38 @@ export function FirewallView({ data, onAction, busy }: Props) {
           <p className="text-sm text-slate-500 py-2">Nenhum IP banido no momento.</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {data.fail2banBans.map((b) => (
-              <div key={`${b.ip}-${b.chain}`} className="rounded-xl border border-slate-200 p-3.5 flex items-center justify-between text-xs font-mono">
-                <div><div className="font-semibold text-slate-900">{b.ip}</div><div className="text-slate-500">{b.chain} · {b.date} {b.time}</div></div>
-                <button type="button" disabled={busy} onClick={() => onAction("f2b-unban", { ip: b.ip, chain: b.chain })} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50"><Unlock className="h-3 w-3" />Desbanir</button>
-              </div>
-            ))}
+            {data.fail2banBans.map((b) => {
+              const isRecidive = b.chain.toUpperCase() === "RECIDIVE";
+              return (
+                <div key={`${b.ip}-${b.chain}`} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col gap-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-slate-900">{b.ip}</span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onAction("f2b-unban", { ip: b.ip, chain: b.chain })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-teal-500 disabled:opacity-50"
+                    >
+                      <Unlock className="h-3 w-3" />Desbanir
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                      {b.serviceLabel || b.chain}
+                    </span>
+                    {isRecidive && (
+                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                        Reincidente{b.banCount && b.banCount > 1 ? ` · ${b.banCount}×` : ""}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500 leading-relaxed">
+                    {b.reason && <div>{b.reason}</div>}
+                    <div className="font-mono text-slate-400 mt-0.5">Banido em {b.date} às {b.time}</div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
