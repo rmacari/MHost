@@ -38,22 +38,30 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
   const list = mails.filter((m) => m.domain === domain);
 
   useEffect(() => {
-    fetch("/api/panel/profile", { cache: "no-store" })
+    fetch(`/api/panel/webtools?kind=webmail-mode&owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
-        if (j?.profile?.effectiveWebmailClient === "roundcube") setWebmailClient("roundcube");
+        if (j?.mode === "roundcube") setWebmailClient("roundcube");
         else setWebmailClient("mhost");
       })
       .catch(() => {});
-  }, []);
+  }, [owner, domain]);
 
   async function selectWebmail(next: "mhost" | "roundcube") {
-    setWebmailClient(next);
-    await fetch("/api/panel/profile", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "update-webmail", webmailClient: next }),
-    }).catch(() => {});
+    if (busy || next === webmailClient) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const j = await postWebtool({ owner, domain, action: "webmail-mode", mode: next });
+      if (j?.ok) {
+        setWebmailClient(next);
+        setMsg(j.message || `Webmail de ${domain} alterado para ${next === "mhost" ? "MHost Mail" : "Roundcube"}.`);
+      } else {
+        setMsg(j?.message || j?.error || "Erro ao alterar webmail do domínio.");
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
   function openQuotaModal(m: HostingOverview["mails"][number]) {
@@ -100,20 +108,33 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
   return (
     <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2"><Mail className="h-4 w-4 text-indigo-600" />Contas de E-mail (@{domain})</h3>
+        <div>
+          <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2"><Mail className="h-4 w-4 text-indigo-600" />Contas de E-mail (@{domain})</h3>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+            <span>Webmail do domínio:</span>
+            <a href={`https://webmail.${domain}${webmailClient === "mhost" ? "/mail" : "/"}`} target="_blank" rel="noreferrer" className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-teal-700 hover:underline">
+              https://webmail.{domain}
+            </a>
+            <a href={`https://${domain}/mail`} target="_blank" rel="noreferrer" className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-teal-700 hover:underline">
+              https://{domain}/mail
+            </a>
+          </div>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-semibold">
+          <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-semibold" title="Define qual webmail abre em webmail.<domínio> e <domínio>/mail">
             <button
               type="button"
+              disabled={busy}
               onClick={() => selectWebmail("mhost")}
-              className={`rounded-lg px-2.5 py-1 transition ${webmailClient === "mhost" ? "bg-white text-teal-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
+              className={`rounded-lg px-2.5 py-1 transition disabled:opacity-50 ${webmailClient === "mhost" ? "bg-white text-teal-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
             >
               MHost Mail
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={() => selectWebmail("roundcube")}
-              className={`rounded-lg px-2.5 py-1 transition ${webmailClient === "roundcube" ? "bg-white text-teal-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
+              className={`rounded-lg px-2.5 py-1 transition disabled:opacity-50 ${webmailClient === "roundcube" ? "bg-white text-teal-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
             >
               Roundcube
             </button>
@@ -121,7 +142,7 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
           <a
             href={list.length > 0
               ? `/api/panel/webmail-sso?owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}&account=${encodeURIComponent(list[0].address.split("@")[0])}&client=${webmailClient}`
-              : webmailClient === "mhost" ? "/mail" : `https://${hostname}/webmail/`}
+              : `https://webmail.${domain}${webmailClient === "mhost" ? "/mail" : "/"}`}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"

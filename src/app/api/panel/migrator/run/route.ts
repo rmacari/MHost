@@ -696,6 +696,24 @@ print(f">>> Senhas originais de e-mail Plesk restauradas: {ok}")
         'done',
         'if [ "$CNT_MSSL" -gt 0 ]; then systemctl reload dovecot 2>/dev/null || true; systemctl reload exim4 2>/dev/null || true; fi',
         'echo ">>> Certificados SSL de e-mail emitidos automaticamente: $CNT_MSSL"',
+        // Apply white-label MHost Mail Nginx snippets (default: mhost) for migrated domains
+        'CNT_WM=0',
+        `for MDOM in ${migratedDomainList}; do`,
+        '  MOWNER=$(v-search-domain-owner "$MDOM" mail 2>/dev/null | head -n1 | tr -d "[:space:]")',
+        '  [ -z "$MOWNER" ] && continue',
+        '  MDIR="/home/$MOWNER/conf/mail/$MDOM"; WDIR="/home/$MOWNER/conf/web/$MDOM"',
+        '  if [ -d "$MDIR" ] && [ ! -f "$MDIR/.mhost-webmail-mode" ]; then',
+        '    printf "%s\\n" "# MHost Native Webmail (White-Label Proxy)" "location ^~ /api/panel/ { return 404; }" "location ^~ /api/auth/  { return 404; }" "location = / { return 302 /mail; }" "location ^~ /mail { proxy_pass http://127.0.0.1:3000; proxy_http_version 1.1; proxy_set_header Host \\$host; proxy_set_header X-Real-IP \\$remote_addr; proxy_set_header X-Forwarded-For \\$proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto \\$scheme; proxy_set_header X-Forwarded-Host \\$host; }" "location ^~ /api/mail/ { proxy_pass http://127.0.0.1:3000; proxy_http_version 1.1; proxy_set_header Host \\$host; proxy_set_header X-Real-IP \\$remote_addr; proxy_set_header X-Forwarded-For \\$proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto \\$scheme; proxy_set_header X-Forwarded-Host \\$host; client_max_body_size 50m; }" "location ^~ /_next/ { proxy_pass http://127.0.0.1:3000; proxy_http_version 1.1; proxy_set_header Host \\$host; proxy_set_header X-Forwarded-Proto \\$scheme; }" "location = /icon.svg { proxy_pass http://127.0.0.1:3000; proxy_http_version 1.1; proxy_set_header Host \\$host; }" > "$MDIR/nginx.ssl.conf_mhost_webmail"',
+        '    cp -f "$MDIR/nginx.ssl.conf_mhost_webmail" "$MDIR/nginx.conf_mhost_webmail"',
+        '    printf "mhost\\n" > "$MDIR/.mhost-webmail-mode"',
+        '    if [ -d "$WDIR" ]; then',
+        '      printf "location = /mail  { return 302 https://webmail.%s/mail; }\\nlocation = /mail/ { return 302 https://webmail.%s/mail; }\\n" "$MDOM" "$MDOM" > "$WDIR/nginx.ssl.conf_mhost_mail"',
+        '      cp -f "$WDIR/nginx.ssl.conf_mhost_mail" "$WDIR/nginx.conf_mhost_mail"',
+        '    fi',
+        '    CNT_WM=$((CNT_WM+1))',
+        '  fi',
+        'done',
+        'if [ "$CNT_WM" -gt 0 ] && nginx -t >/dev/null 2>&1; then systemctl reload nginx 2>/dev/null || true; echo ">>> Webmail nativo MHost Mail ativado em $CNT_WM domínio(s)."; fi',
       );
     }
 

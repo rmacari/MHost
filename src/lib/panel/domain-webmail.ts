@@ -1,0 +1,176 @@
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { promisify } from "node:util";
+import { safeToken } from "./local-hestia";
+
+const execFileAsync = promisify(execFile);
+
+export type DomainWebmailMode = "mhost" | "roundcube";
+
+function buildMailProxySnippet(): string {
+  return [
+    "# MHost Native Webmail (White-Label Proxy)",
+    "location ^~ /api/panel/ { return 404; }",
+    "location ^~ /api/auth/  { return 404; }",
+    "location = / {",
+    "    return 302 /mail;",
+    "}",
+    "location ^~ /mail {",
+    "    proxy_pass http://127.0.0.1:3000;",
+    "    proxy_http_version 1.1;",
+    "    proxy_set_header Host $host;",
+    "    proxy_set_header X-Real-IP $remote_addr;",
+    "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+    "    proxy_set_header X-Forwarded-Proto $scheme;",
+    "    proxy_set_header X-Forwarded-Host $host;",
+    "}",
+    "location ^~ /api/mail/ {",
+    "    proxy_pass http://127.0.0.1:3000;",
+    "    proxy_http_version 1.1;",
+    "    proxy_set_header Host $host;",
+    "    proxy_set_header X-Real-IP $remote_addr;",
+    "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+    "    proxy_set_header X-Forwarded-Proto $scheme;",
+    "    proxy_set_header X-Forwarded-Host $host;",
+    "    client_max_body_size 50m;",
+    "}",
+    "location ^~ /_next/ {",
+    "    proxy_pass http://127.0.0.1:3000;",
+    "    proxy_http_version 1.1;",
+    "    proxy_set_header Host $host;",
+    "    proxy_set_header X-Forwarded-Proto $scheme;",
+    "}",
+    "location = /icon.svg {",
+    "    proxy_pass http://127.0.0.1:3000;",
+    "    proxy_http_version 1.1;",
+    "    proxy_set_header Host $host;",
+    "}",
+    "",
+  ].join("\n");
+}
+
+function buildWebRedirectSnippet(domain: string, mode: DomainWebmailMode): string {
+  const target = mode === "mhost" ? `https://webmail.${domain}/mail` : `https://webmail.${domain}/`;
+  return [
+    "# MHost White-Label /mail redirect",
+    `location = /mail  { return 302 ${target}; }`,
+    `location = /mail/ { return 302 ${target}; }`,
+    "",
+  ].join("\n");
+}
+
+export function getDomainWebmailMode(owner: string, domain: string): DomainWebmailMode {
+  const safeOwner = safeToken(owner, "Cliente");
+  const safeDom = safeToken(domain, "Domínio");
+  const mailDir = path.join("/home", safeOwner, "conf", "mail", safeDom);
+  const modeFile = path.join(mailDir, ".mhost-webmail-mode");
+  try {
+    if (fs.existsSync(modeFile)) {
+      const raw = fs.readFileSync(modeFile, "utf8").trim().toLowerCase();
+      if (raw === "roundcube") return "roundcube";
+      if (raw === "mhost") return "mhost";
+    }
+    if (fs.existsSync(path.join(mailDir, "nginx.ssl.conf_mhost_webmail"))) return "mhost";
+  } catch {
+    // ignore read error
+  }
+  return "mhost";
+}
+
+export async function setDomainWebmailMode(
+  owner: string,
+  domain: string,
+  mode: DomainWebmailMode,
+  reloadNginx = true,
+): Promise<{ ok: boolean; mode: DomainWebmailMode; message: string }> {
+  const safeOwner = safeToken(owner, "Cliente");
+  const safeDom = safeToken(domain, "Domínio");
+  const mailDir = path.join("/home", safeOwner, "conf", "mail", safeDom);
+  const webDir = path.join("/home", safeOwner, "conf", "web", safeDom);
+
+  const trackedFiles = [
+    path.join(mailDir, "nginx.ssl.conf_mhost_webmail"),
+    path.join(mailDir, "nginx.conf_mhost_webmail"),
+    path.join(mailDir, ".mhost-webmail-mode"),
+    path.join(webDir, "nginx.ssl.conf_mhost_mail"),
+    path.join(webDir, "nginx.conf_mhost_mail"),
+  ];
+
+  // Snapshot previous file contents for automatic rollback if nginx -t fails
+  const snapshots = new Map<string, string | null>();
+  for (const fp of trackedFiles) {
+    try {
+      snapshots.set(fp, fs.existsSync(fp) ? fs.readFileSync(fp, "utf8") : null);
+    } catch {
+      snapshots.set(fp, null);
+    }
+  }
+
+  const restoreSnapshots = () => {
+    for (const [fp, prev] of snapshots.entries()) {
+      try {
+        if (prev === null) {
+          if (fs.existsSync(fp)) fs.unlinkSync(fp);
+        } else {
+          fs.writeFileSync(fp, prev, { mode: 0o644 });
+        }
+      } catch {
+        // ignore rollback error
+      }
+    }
+  };
+
+  try {
+    if (fs.existsSync(mailDir)) {
+      const sslFile = path.join(mailDir, "nginx.ssl.conf_mhost_webmail");
+      const httpFile = path.join(mailDir, "nginx.conf_mhost_webmail");
+      if (mode === "mhost") {
+        const snippet = buildMailProxySnippet();
+        fs.writeFileSync(sslFile, snippet, { mode: 0o644 });
+        fs.writeFileSync(httpFile, snippet, { mode: 0o644 });
+      } else {
+        if (fs.existsSync(sslFile)) fs.unlinkSync(sslFile);
+        if (fs.existsSync(httpFile)) fs.unlinkSync(httpFile);
+      }
+      fs.writeFileSync(path.join(mailDir, ".mhost-webmail-mode"), `${mode}\n`, { mode: 0o644 });
+    }
+
+    if (fs.existsSync(webDir)) {
+      const webSnippet = buildWebRedirectSnippet(safeDom, mode);
+      fs.writeFileSync(path.join(webDir, "nginx.ssl.conf_mhost_mail"), webSnippet, { mode: 0o644 });
+      fs.writeFileSync(path.join(webDir, "nginx.conf_mhost_mail"), webSnippet, { mode: 0o644 });
+    }
+
+    if (reloadNginx) {
+      try {
+        await execFileAsync("nginx", ["-t"], { timeout: 10000 });
+        await execFileAsync("systemctl", ["reload", "nginx"], { timeout: 15000 });
+      } catch (err: unknown) {
+        restoreSnapshots();
+        const e = err as { stderr?: string; message?: string };
+        return {
+          ok: false,
+          mode: getDomainWebmailMode(safeOwner, safeDom),
+          message: `Falha na validação do Nginx (rollback automático aplicado): ${(e.stderr || e.message || "").trim().slice(0, 180)}`,
+        };
+      }
+    }
+
+    return {
+      ok: true,
+      mode,
+      message:
+        mode === "mhost"
+          ? `Webmail de ${safeDom} configurado para MHost Mail (https://webmail.${safeDom} e https://${safeDom}/mail).`
+          : `Webmail de ${safeDom} configurado para Roundcube (https://webmail.${safeDom} e https://${safeDom}/mail).`,
+    };
+  } catch (err: unknown) {
+    restoreSnapshots();
+    return {
+      ok: false,
+      mode: getDomainWebmailMode(safeOwner, safeDom),
+      message: err instanceof Error ? err.message : "Erro ao configurar webmail do domínio.",
+    };
+  }
+}

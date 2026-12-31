@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 import { recordAudit } from "@/lib/audit";
 import { getSessionContext } from "@/lib/auth";
+import { getDomainWebmailMode, setDomainWebmailMode } from "@/lib/panel/domain-webmail";
 import { safeToken } from "@/lib/panel/local-hestia";
 import { canAccessOwner } from "@/lib/rbac";
 
@@ -76,6 +77,11 @@ export async function GET(req: Request) {
   try {
     const safeOwner = safeToken(owner, "Cliente");
     if (!(await canAccessOwner(ctx, safeOwner))) return NextResponse.json({ error: "Sem permissão." }, { status: 403 });
+
+    if (kind === "webmail-mode") {
+      const safeDom = safeToken(domain, "Domínio");
+      return NextResponse.json({ mode: getDomainWebmailMode(safeOwner, safeDom) });
+    }
 
     if (kind === "ftp") {
       const safeDom = safeToken(domain, "Domínio");
@@ -218,6 +224,12 @@ export async function POST(req: Request) {
       const aliasLocal = safeToken(String(body.alias || "").split("@")[0], "Alias");
       target = `${aliasLocal}@${body.domain}`;
       r = await runH("v-delete-mail-account-alias", [owner, safeToken(body.domain, "Domínio"), safeToken(body.account, "Conta"), aliasLocal]);
+    } else if (action === "webmail-mode") {
+      const safeDom = safeToken(body.domain, "Domínio");
+      const mode = body.mode === "roundcube" ? "roundcube" : "mhost";
+      const wm = await setDomainWebmailMode(owner, safeDom, mode);
+      await recordAudit({ ctx, action, target: `${safeDom} -> ${mode}`, detail: wm.message.slice(0, 140), ok: wm.ok });
+      return NextResponse.json({ ok: wm.ok, mode: wm.mode, message: wm.message });
     } else if (action === "mail-delete") {
       target = `${body.account}@${body.domain}`;
       r = await runH("v-delete-mail-account", [owner, safeToken(body.domain, "Domínio"), safeToken(body.account, "Conta")]);

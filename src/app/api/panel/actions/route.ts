@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 const execFileAsync = promisify(execFile);
 import { recordAudit } from "@/lib/audit";
 import { getSessionContext, type PanelRole } from "@/lib/auth";
+import { setDomainWebmailMode } from "@/lib/panel/domain-webmail";
 import { runOnHost, safeToken } from "@/lib/panel/local-hestia";
 import {
   addWhitelistIp,
@@ -630,6 +631,14 @@ chmod +x /etc/cron.daily/mhost-ssl-renew; fi`,
     }
 
     const res = await runOnHost(cmd, 30000);
+    if (res.exitCode === 0 && (body.action === "create-site" || body.action === "create-mail") && p.owner && p.domain) {
+      const safeO = safeToken(p.owner, "Cliente");
+      const safeD = safeToken(p.domain, "Domínio");
+      const modeFile = `/home/${safeO}/conf/mail/${safeD}/.mhost-webmail-mode`;
+      if (!fs.existsSync(modeFile)) {
+        await setDomainWebmailMode(safeO, safeD, "mhost").catch(() => {});
+      }
+    }
     const target = p.domain || p.username || p.owner || p.name || p.preset || p.ip || p.service || "-";
     await recordAudit({
       ctx,
