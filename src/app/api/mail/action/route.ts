@@ -37,7 +37,8 @@ export async function POST(req: Request) {
       account: string;
       extId?: string;
       folder: string;
-      uid: number;
+      uid?: number;
+      uids?: number[];
       action: "mark-read" | "mark-unread" | "star" | "unstar" | "archive" | "delete" | "mark-spam" | "mark-ham" | "learn-ham" | "move";
       targetFolder?: string;
       blockTarget?: string;
@@ -47,10 +48,20 @@ export async function POST(req: Request) {
 
     const access = await authorizeMailbox({ owner: body.owner, domain: body.domain, account: body.account, extId: body.extId });
     const folder = body.folder || "INBOX";
-    const uid = Number(body.uid || 0);
-    if (!Number.isInteger(uid) || uid <= 0) {
+    const uidList = Array.from(
+      new Set(
+        (Array.isArray(body.uids) && body.uids.length > 0 ? body.uids : [body.uid])
+          .map((x) => Number(x || 0))
+          .filter((n) => Number.isInteger(n) && n > 0),
+      ),
+    ).slice(0, 200);
+    if (uidList.length === 0) {
       return NextResponse.json({ ok: false, error: "UID inválido." }, { status: 400 });
     }
+    const uid = uidList[0];
+    const uidSeq = uidList.join(",");
+    const isBulk = uidList.length > 1;
+    const count = uidList.length;
 
     let message = "Ação concluída.";
 
@@ -58,44 +69,45 @@ export async function POST(req: Request) {
       const lock = await client.getMailboxLock(folder);
       try {
         if (body.action === "mark-read") {
-          await client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
-          message = "Marcada como lida.";
+          await client.messageFlagsAdd(uidSeq, ["\\Seen"], { uid: true });
+          message = isBulk ? `${count} mensagens marcadas como lidas.` : "Marcada como lida.";
         } else if (body.action === "mark-unread") {
-          await client.messageFlagsRemove(String(uid), ["\\Seen"], { uid: true });
-          message = "Marcada como não lida.";
+          await client.messageFlagsRemove(uidSeq, ["\\Seen"], { uid: true });
+          message = isBulk ? `${count} mensagens marcadas como não lidas.` : "Marcada como não lida.";
         } else if (body.action === "star") {
-          await client.messageFlagsAdd(String(uid), ["\\Flagged"], { uid: true });
-          message = "Adicionada aos favoritos.";
+          await client.messageFlagsAdd(uidSeq, ["\\Flagged"], { uid: true });
+          message = isBulk ? `${count} mensagens adicionadas aos favoritos.` : "Adicionada aos favoritos.";
         } else if (body.action === "unstar") {
-          await client.messageFlagsRemove(String(uid), ["\\Flagged"], { uid: true });
-          message = "Removida dos favoritos.";
+          await client.messageFlagsRemove(uidSeq, ["\\Flagged"], { uid: true });
+          message = isBulk ? `${count} mensagens removidas dos favoritos.` : "Removida dos favoritos.";
         } else if (body.action === "archive") {
           const arch = (await findSpecialFolder(client, "archive")) || "Archive";
           await client.mailboxCreate(arch).catch(() => {});
-          await client.messageMove(String(uid), arch, { uid: true });
-          message = "E-mail arquivado.";
+          await client.messageMove(uidSeq, arch, { uid: true });
+          message = isBulk ? `${count} e-mails arquivados.` : "E-mail arquivado.";
         } else if (body.action === "move" && body.targetFolder) {
-          await client.messageMove(String(uid), body.targetFolder, { uid: true });
-          message = `Movido para ${body.targetFolder}.`;
+          await client.messageMove(uidSeq, body.targetFolder, { uid: true });
+          message = isBulk ? `${count} e-mails movidos para ${body.targetFolder}.` : `Movido para ${body.targetFolder}.`;
         } else if (body.action === "delete") {
           const trash = (await findSpecialFolder(client, "trash")) || "Trash";
           if (folder.toLowerCase() === trash.toLowerCase()) {
-            await client.messageDelete(String(uid), { uid: true });
-            message = "E-mail apagado permanentemente.";
+            await client.messageDelete(uidSeq, { uid: true });
+            message = isBulk ? `${count} e-mails apagados permanentemente.` : "E-mail apagado permanentemente.";
           } else {
             await client.mailboxCreate(trash).catch(() => {});
-            await client.messageMove(String(uid), trash, { uid: true });
-            message = "Movido para a Lixeira.";
+            await client.messageMove(uidSeq, trash, { uid: true });
+            message = isBulk ? `${count} e-mails movidos para a Lixeira.` : "Movido para a Lixeira.";
           }
         } else if (body.action === "mark-spam") {
-          if (access.isExternal) {
+          if (access.isExternal || isBulk) {
             if (body.purge) {
-              await client.messageDelete(String(uid), { uid: true });
-              message = "Spam apagado permanentemente na conta externa!";
+              await client.messageDelete(uidSeq, { uid: true });
+              message = isBulk ? `${count} mensagens de spam apagadas permanentemente.` : "Spam apagado permanentemente na conta externa!";
             } else {
               const junk = (await findSpecialFolder(client, "junk")) || "Spam";
-              await client.messageMove(String(uid), junk, { uid: true });
-              message = "Movido para Spam na conta externa.";
+              await client.mailboxCreate(junk).catch(() => {});
+              await client.messageMove(uidSeq, junk, { uid: true });
+              message = isBulk ? `${count} mensagens movidas para Spam.` : "Movido para Spam na conta externa.";
             }
           } else {
             const dl = await client.download(String(uid), undefined, { uid: true });
@@ -176,7 +188,7 @@ export async function POST(req: Request) {
     await recordAudit({
       ctx: access.ctx,
       action: `mail-${body.action}`,
-      target: `${access.email} #${uid}`,
+      target: isBulk ? `${access.email} (${count} msgs)` : `${access.email} #${uid}`,
       detail: message.slice(0, 120),
       ok: true,
     });

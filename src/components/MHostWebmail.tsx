@@ -3,6 +3,7 @@
 import {
   Archive,
   ArrowLeft,
+  Check,
   ChevronLeft,
   ChevronRight,
   Columns2,
@@ -196,6 +197,8 @@ export function MHostWebmail() {
   const [messages, setMessages] = useState<MailSummary[]>([]);
   const [selectedUid, setSelectedUid] = useState<number | null>(null);
   const [selectedExtId, setSelectedExtId] = useState<string>("");
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const lastAnchorIndexRef = useRef<number | null>(null);
   const [activeMessage, setActiveMessage] = useState<FullMailMessage | null>(null);
 
   const [loadingList, setLoadingList] = useState(false);
@@ -584,6 +587,117 @@ export function MHostWebmail() {
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [owner, domain, account, prefs.autoCheckMinutes, activeFolder, page, query, settingsOpen, loadFolders, loadMessages]);
+
+  const runBulkAction = useCallback(
+    async (action: "mark-read" | "mark-unread" | "archive" | "mark-spam" | "delete") => {
+      if (selectedKeys.size === 0 || busy) return;
+      const picked = messages.filter((m) => {
+        const mExt = m.accountExtId ?? activeExtId;
+        return selectedKeys.has(`${mExt || "local"}:${m.uid}`);
+      });
+      if (picked.length === 0) {
+        setSelectedKeys(new Set());
+        return;
+      }
+
+      const byExt = new Map<string, number[]>();
+      for (const m of picked) {
+        const extKey = isUnified ? (m.accountExtId ?? "") : activeExtId;
+        const arr = byExt.get(extKey) || [];
+        arr.push(m.uid);
+        byExt.set(extKey, arr);
+      }
+
+      setBusy(true);
+      setNotice(null);
+      try {
+        let lastMsg = "Ação concluída.";
+        let allOk = true;
+        for (const [extKey, uids] of byExt.entries()) {
+          const res = await fetch("/api/mail/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              owner,
+              domain,
+              account,
+              extId: extKey || undefined,
+              folder: isUnified ? "INBOX" : activeFolder,
+              uids,
+              action,
+            }),
+          });
+          const j = await res.json();
+          if (!j.ok) allOk = false;
+          if (j.message || j.error) lastMsg = j.message || j.error;
+        }
+        setNotice(lastMsg);
+        if (allOk) {
+          if (action === "mark-read" || action === "mark-unread") {
+            const nextSeen = action === "mark-read";
+            setMessages((prev) =>
+              prev.map((m) => {
+                const mExt = m.accountExtId ?? activeExtId;
+                return selectedKeys.has(`${mExt || "local"}:${m.uid}`) ? { ...m, seen: nextSeen } : m;
+              }),
+            );
+          } else {
+            setMessages((prev) =>
+              prev.filter((m) => {
+                const mExt = m.accountExtId ?? activeExtId;
+                return !selectedKeys.has(`${mExt || "local"}:${m.uid}`);
+              }),
+            );
+            if (selectedUid && selectedKeys.has(`${(isUnified ? selectedExtId : activeExtId) || "local"}:${selectedUid}`)) {
+              setSelectedUid(null);
+              setActiveMessage(null);
+            }
+          }
+          setSelectedKeys(new Set());
+          await Promise.all([loadFolders(), loadMessages(activeFolder, page, query)]);
+        }
+      } finally {
+        setBusy(false);
+      }
+    },
+    [selectedKeys, busy, messages, activeExtId, isUnified, owner, domain, account, activeFolder, selectedUid, selectedExtId, loadFolders, loadMessages, page, query],
+  );
+
+  // Clear multi-selection when switching folder, page, account or search query
+  useEffect(() => {
+    setSelectedKeys(new Set());
+    lastAnchorIndexRef.current = null;
+  }, [activeFolder, page, activeExtId, query]);
+
+  // Apple Mail / Windows Mail keyboard shortcuts: ⌘A / Ctrl+A, Esc, Delete/Backspace
+  useEffect(() => {
+    if (!owner || !domain || !account) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (settingsOpen || composeState.open || connectOpen) return;
+      const el = document.activeElement as HTMLElement | null;
+      const tag = el?.tagName?.toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+        if (messages.length === 0) return;
+        e.preventDefault();
+        const next = new Set<string>();
+        for (const m of messages) {
+          const mExt = m.accountExtId ?? activeExtId;
+          next.add(`${mExt || "local"}:${m.uid}`);
+        }
+        setSelectedKeys(next);
+      } else if (e.key === "Escape" && selectedKeys.size > 0) {
+        e.preventDefault();
+        setSelectedKeys(new Set());
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedKeys.size > 0 && !busy) {
+        e.preventDefault();
+        void runBulkAction("delete");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [owner, domain, account, settingsOpen, composeState.open, connectOpen, messages, activeExtId, selectedKeys.size, busy, runBulkAction]);
 
   async function openMessage(uid: number, msgExtId?: string) {
     const targetExt = msgExtId !== undefined ? msgExtId : (isUnified ? selectedExtId : activeExtId);
@@ -1204,6 +1318,43 @@ export function MHostWebmail() {
             })}
           </div>
 
+          {/* Bulk selection action bar (shown when 1+ messages selected via ⌘A/Ctrl+A, Shift/⌘-Click) */}
+          {selectedKeys.size > 0 && (
+            <div className="px-3 py-2 border-b border-teal-700 bg-slate-900 text-slate-100 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-teal-300 inline-flex items-center gap-1">
+                  <Check className="h-3.5 w-3.5" />
+                  {selectedKeys.size} {selectedKeys.size === 1 ? "mensagem selecionada" : "mensagens selecionadas"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedKeys(new Set())}
+                  className="text-[11px] text-slate-300 hover:text-white inline-flex items-center gap-0.5"
+                  title="Limpar seleção (Esc)"
+                >
+                  Limpar <X className="h-3 w-3" />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                <button type="button" disabled={busy} onClick={() => void runBulkAction("mark-read")} className="rounded-lg border border-teal-700 bg-teal-950 hover:bg-teal-900 px-2 py-1 font-semibold text-teal-100 disabled:opacity-50">
+                  Lidas
+                </button>
+                <button type="button" disabled={busy} onClick={() => void runBulkAction("mark-unread")} className="rounded-lg border border-teal-700 bg-teal-950 hover:bg-teal-900 px-2 py-1 font-semibold text-teal-100 disabled:opacity-50">
+                  Não lidas
+                </button>
+                <button type="button" disabled={busy} onClick={() => void runBulkAction("archive")} className="rounded-lg border border-teal-700 bg-teal-950 hover:bg-teal-900 px-2 py-1 font-semibold text-teal-100 disabled:opacity-50">
+                  Arquivar
+                </button>
+                <button type="button" disabled={busy} onClick={() => void runBulkAction("mark-spam")} className="rounded-lg border border-amber-700 bg-amber-950 hover:bg-amber-900 px-2 py-1 font-semibold text-amber-200 disabled:opacity-50">
+                  Spam
+                </button>
+                <button type="button" disabled={busy} onClick={() => void runBulkAction("delete")} className="rounded-lg border border-rose-700 bg-rose-950 hover:bg-rose-900 px-2 py-1 font-semibold text-rose-200 disabled:opacity-50">
+                  Apagar
+                </button>
+              </div>
+            </div>
+          )}
+
           {(loadingList || query) && (
             <div className="px-3.5 py-2 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
               {loadingList ? (
@@ -1249,10 +1400,11 @@ export function MHostWebmail() {
             ) : messages.length === 0 ? (
               <p className="p-6 text-center text-xs text-slate-400">Nenhuma mensagem nesta pasta.</p>
             ) : (
-              messages.map((m) => {
+              messages.map((m, idx) => {
                 const mExt = m.accountExtId ?? activeExtId;
                 const rowKey = `${mExt || "local"}:${m.uid}`;
-                const selected = m.uid === selectedUid && (!isUnified || mExt === selectedExtId);
+                const isMultiSelected = selectedKeys.has(rowKey);
+                const selected = isMultiSelected || (m.uid === selectedUid && (!isUnified || mExt === selectedExtId));
                 const tagStyle = getAccountColorStyle(m.accountEmail || primaryEmail, m.accountColorIndex ?? 0);
                 const colorOnlyMode = isUnified && prefs.unifiedDisplayStyle === "color";
                 return (
@@ -1268,7 +1420,38 @@ export function MHostWebmail() {
                       e.dataTransfer.effectAllowed = "move";
                     }}
                     onDragEnd={() => { setDragUid(null); setDragOverFolder(null); }}
-                    onClick={() => openMessage(m.uid, isUnified ? mExt : activeExtId)}
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey) {
+                        e.preventDefault();
+                        setSelectedKeys((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(rowKey)) next.delete(rowKey);
+                          else next.add(rowKey);
+                          return next;
+                        });
+                        lastAnchorIndexRef.current = idx;
+                        return;
+                      }
+                      if (e.shiftKey && lastAnchorIndexRef.current !== null) {
+                        e.preventDefault();
+                        const start = Math.min(lastAnchorIndexRef.current, idx);
+                        const end = Math.max(lastAnchorIndexRef.current, idx);
+                        setSelectedKeys((prev) => {
+                          const next = new Set(prev);
+                          for (let i = start; i <= end; i++) {
+                            const item = messages[i];
+                            if (!item) continue;
+                            const itemExt = item.accountExtId ?? activeExtId;
+                            next.add(`${itemExt || "local"}:${item.uid}`);
+                          }
+                          return next;
+                        });
+                        return;
+                      }
+                      if (selectedKeys.size > 0) setSelectedKeys(new Set());
+                      lastAnchorIndexRef.current = idx;
+                      openMessage(m.uid, isUnified ? mExt : activeExtId);
+                    }}
                     style={
                       colorOnlyMode
                         ? {
@@ -1295,6 +1478,17 @@ export function MHostWebmail() {
                     )}
                     <div className="flex items-center justify-between gap-2">
                       <span className={`text-xs truncate flex items-center gap-1.5 ${!m.seen ? "font-extrabold text-slate-950" : "font-medium text-slate-700"}`}>
+                        {selectedKeys.size > 0 && (
+                          <span
+                            className={`h-3.5 w-3.5 rounded flex items-center justify-center shrink-0 border ${
+                              isMultiSelected
+                                ? "bg-teal-600 border-teal-600 text-white"
+                                : "border-slate-300 bg-white"
+                            }`}
+                          >
+                            {isMultiSelected && <Check className="h-2.5 w-2.5" />}
+                          </span>
+                        )}
                         {!m.seen && <span className="h-2 w-2 rounded-full bg-teal-600 shrink-0" />}
                         <span className="truncate">{m.fromName}</span>
                       </span>
