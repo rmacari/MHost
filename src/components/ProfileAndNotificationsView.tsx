@@ -35,11 +35,13 @@ export function ProfileAndNotificationsView({
   const [effectiveWebmail, setEffectiveWebmail] = useState<"mhost" | "roundcube">("mhost");
   const [darkMode, setDarkMode] = useState(false);
   const [cardStyle, setCardStyle] = useState<"accent" | "clean">("accent");
+  const [cardScope, setCardScope] = useState<"all" | "domains">("all");
 
   useEffect(() => {
     const syncTheme = () => {
       setDarkMode(document.documentElement.classList.contains("dark"));
       setCardStyle(document.documentElement.dataset.cardStyle === "clean" ? "clean" : "accent");
+      setCardScope(document.documentElement.dataset.cardScope === "domains" ? "domains" : "all");
     };
     syncTheme();
     window.addEventListener("mhost-theme-change", syncTheme);
@@ -57,6 +59,13 @@ export function ProfileAndNotificationsView({
     setCardStyle(nextStyle);
     document.documentElement.dataset.cardStyle = nextStyle;
     try { localStorage.setItem("mhost-card-style", nextStyle); } catch { /* ignore */ }
+    window.dispatchEvent(new Event("mhost-theme-change"));
+  }
+
+  function applyCardScope(nextScope: "all" | "domains") {
+    setCardScope(nextScope);
+    document.documentElement.dataset.cardScope = nextScope;
+    try { localStorage.setItem("mhost-card-scope", nextScope); } catch { /* ignore */ }
     window.dispatchEvent(new Event("mhost-theme-change"));
   }
   const [username, setUsername] = useState("");
@@ -392,6 +401,38 @@ export function ProfileAndNotificationsView({
                     <span className="font-semibold text-slate-900">Contorno Minimalista</span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-snug">Borda nítida com elevação sutil e destaque teal ao passar o mouse.</p>
+                </button>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-medium text-slate-500">Onde aplicar o estilo</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => applyCardScope("all")}
+                  className={`text-left rounded-xl border px-3 py-2.5 transition-colors ${
+                    cardScope === "all"
+                      ? "border-teal-500 bg-teal-50"
+                      : "border-slate-200 bg-slate-50 hover:bg-slate-100"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-semibold text-slate-900">Todos os cards do painel</span>
+                    <span className="rounded-full border border-teal-300 bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700">Padrão</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">Visão Geral, Domínios, Clientes, Serviços, E-mails, Firewall, Anti-Spam e Perfil.</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyCardScope("domains")}
+                  className={`text-left rounded-xl border px-3 py-2.5 transition-colors ${
+                    cardScope === "domains"
+                      ? "border-teal-500 bg-teal-50"
+                      : "border-slate-200 bg-slate-50 hover:bg-slate-100"
+                  }`}
+                >
+                  <span className="font-semibold text-slate-900 block">Somente cards de Domínios</span>
+                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">Aplica o filete/destaque apenas na grade de Domínios.</p>
                 </button>
               </div>
             </div>

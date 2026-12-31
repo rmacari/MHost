@@ -30,6 +30,8 @@ const themeInitScript = `
     }
     var cs = localStorage.getItem('mhost-card-style');
     document.documentElement.dataset.cardStyle = cs === 'clean' ? 'clean' : 'accent';
+    var sc = localStorage.getItem('mhost-card-scope');
+    document.documentElement.dataset.cardScope = sc === 'domains' ? 'domains' : 'all';
   } catch (e) {}
 })();
 `;
