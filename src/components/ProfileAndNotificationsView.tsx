@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Globe, Mail, MessageSquare, Plus, Save, Shield, Trash2, User } from "lucide-react";
+import { Bell, Globe, Mail, MessageSquare, Moon, Palette, Plus, Save, Shield, Sun, Trash2, User } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { normalizeLocale, SUPPORTED_LOCALES, type LocaleCode } from "@/i18n";
 import { useI18n } from "@/i18n/context";
@@ -33,6 +33,32 @@ export function ProfileAndNotificationsView({
   const [selectedLocale, setSelectedLocale] = useState<LocaleCode>(locale);
   const [webmailClient, setWebmailClient] = useState<"" | "mhost" | "roundcube">("");
   const [effectiveWebmail, setEffectiveWebmail] = useState<"mhost" | "roundcube">("mhost");
+  const [darkMode, setDarkMode] = useState(false);
+  const [cardStyle, setCardStyle] = useState<"accent" | "clean">("accent");
+
+  useEffect(() => {
+    const syncTheme = () => {
+      setDarkMode(document.documentElement.classList.contains("dark"));
+      setCardStyle(document.documentElement.dataset.cardStyle === "clean" ? "clean" : "accent");
+    };
+    syncTheme();
+    window.addEventListener("mhost-theme-change", syncTheme);
+    return () => window.removeEventListener("mhost-theme-change", syncTheme);
+  }, []);
+
+  function applyColorMode(nextDark: boolean) {
+    setDarkMode(nextDark);
+    document.documentElement.classList.toggle("dark", nextDark);
+    try { localStorage.setItem("mhost-theme", nextDark ? "dark" : "light"); } catch { /* ignore */ }
+    window.dispatchEvent(new Event("mhost-theme-change"));
+  }
+
+  function applyCardStyle(nextStyle: "accent" | "clean") {
+    setCardStyle(nextStyle);
+    document.documentElement.dataset.cardStyle = nextStyle;
+    try { localStorage.setItem("mhost-card-style", nextStyle); } catch { /* ignore */ }
+    window.dispatchEvent(new Event("mhost-theme-change"));
+  }
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
@@ -284,6 +310,92 @@ export function ProfileAndNotificationsView({
           <button type="button" disabled={busy} onClick={() => { callApi("/api/panel/profile", { action: "update-self", newUsername: username, email, whatsapp, locale: selectedLocale, currentPassword, newPassword }); setCurrentPassword(""); setNewPassword(""); }} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 text-xs font-medium disabled:opacity-50">
             <Save className="h-3.5 w-3.5" />{t("common.save")}
           </button>
+
+          <div className="pt-4 border-t border-slate-100 space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5"><Palette className="h-4 w-4 text-teal-600" />Aparência &amp; Tema</h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">Escolha o modo de cor e o estilo de contorno dos cards (aplicado instantaneamente).</p>
+            </div>
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-medium text-slate-500">Modo de cor</span>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => applyColorMode(false)}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-semibold transition-colors ${
+                    !darkMode ? "border-teal-500 bg-teal-50 text-teal-700" : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <Sun className="h-3.5 w-3.5 text-amber-500" />Modo Diurno
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyColorMode(true)}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-semibold transition-colors ${
+                    darkMode ? "border-teal-500 bg-teal-50 text-teal-700" : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5 text-indigo-400" />Modo Noturno
+                </button>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-medium text-slate-500">Estilo dos cards</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => applyCardStyle("accent")}
+                  className={`text-left rounded-xl border p-3 space-y-2 transition-colors ${
+                    cardStyle === "accent"
+                      ? "border-teal-500 bg-teal-50"
+                      : "border-slate-200 bg-slate-50 hover:bg-slate-100"
+                  }`}
+                >
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="relative overflow-hidden rounded-md border border-slate-300 bg-white p-1.5 space-y-1">
+                      <span className="absolute inset-x-0 top-0 h-0.5 bg-teal-500" />
+                      <div className="h-1 w-8 rounded-full bg-slate-400" />
+                      <div className="h-1 w-full rounded-full bg-teal-500" />
+                    </div>
+                    <div className="relative overflow-hidden rounded-md border border-rose-300 bg-white p-1.5 space-y-1">
+                      <span className="absolute inset-x-0 top-0 h-0.5 bg-rose-500" />
+                      <div className="h-1 w-8 rounded-full bg-slate-400" />
+                      <div className="h-1 w-full rounded-full bg-rose-500" />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-semibold text-slate-900">Contorno + Status</span>
+                    <span className="rounded-full border border-teal-300 bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700">Padrão</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-snug">Borda nítida com filete superior colorido por saúde do domínio.</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyCardStyle("clean")}
+                  className={`text-left rounded-xl border p-3 space-y-2 transition-colors ${
+                    cardStyle === "clean"
+                      ? "border-teal-500 bg-teal-50"
+                      : "border-slate-200 bg-slate-50 hover:bg-slate-100"
+                  }`}
+                >
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="rounded-md border border-slate-300 bg-white p-1.5 space-y-1">
+                      <div className="h-1 w-8 rounded-full bg-slate-400" />
+                      <div className="h-1 w-full rounded-full bg-teal-500" />
+                    </div>
+                    <div className="rounded-md border border-slate-300 bg-white p-1.5 space-y-1">
+                      <div className="h-1 w-8 rounded-full bg-slate-400" />
+                      <div className="h-1 w-full rounded-full bg-teal-500" />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-semibold text-slate-900">Contorno Minimalista</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-snug">Borda nítida com elevação sutil e destaque teal ao passar o mouse.</p>
+                </button>
+              </div>
+            </div>
+          </div>
 
           {effectiveRole === "admin" && (
             <div className="pt-4 border-t border-slate-100 space-y-3">

@@ -7,7 +7,10 @@ export function ThemeToggle() {
   const [dark, setDark] = useState(false);
 
   useEffect(() => {
-    setDark(document.documentElement.classList.contains("dark"));
+    const sync = () => setDark(document.documentElement.classList.contains("dark"));
+    sync();
+    window.addEventListener("mhost-theme-change", sync);
+    return () => window.removeEventListener("mhost-theme-change", sync);
   }, []);
 
   function toggle() {
@@ -19,6 +22,7 @@ export function ThemeToggle() {
     } catch {
       // ignore storage errors
     }
+    window.dispatchEvent(new Event("mhost-theme-change"));
   }
 
   return (

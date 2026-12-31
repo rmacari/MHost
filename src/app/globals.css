@@ -250,3 +250,64 @@ html.dark .hover\:bg-rose-50:hover,
 html.dark .hover\:bg-rose-100:hover {
   background-color: rgba(244, 63, 94, 0.24) !important;
 }
+
+/* Enhanced card definition (global dark mode + user-selectable card style: accent [default] | clean) */
+html.dark .rounded-2xl.bg-white {
+  border-color: #2e3f54 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 10px 24px -12px rgba(0, 0, 0, 0.72) !important;
+}
+
+[data-domain-card="true"] {
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+/* Option A (clean): crisp contour + subtle elevation + teal hover glow */
+html[data-card-style="clean"].dark [data-domain-card="true"]:hover {
+  border-color: #268981 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(45, 212, 191, 0.16),
+    0 14px 30px -12px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(20, 184, 166, 0.22) !important;
+}
+
+html[data-card-style="clean"]:not(.dark) [data-domain-card="true"]:hover {
+  border-color: #14b8a6 !important;
+  box-shadow: 0 8px 20px -10px rgba(15, 23, 42, 0.18) !important;
+}
+
+/* Option B (accent — default): crisp contour + 2.5px top status bar */
+html:not([data-card-style="clean"]) [data-domain-card="true"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  pointer-events: none;
+  background-color: #14b8a6;
+}
+
+html:not([data-card-style="clean"]) [data-domain-card="true"][data-card-status="warn"]::before {
+  background-color: #f59e0b;
+}
+
+html:not([data-card-style="clean"]) [data-domain-card="true"][data-card-status="over"]::before {
+  background-color: #f43f5e;
+}
+
+html.dark:not([data-card-style="clean"]) [data-domain-card="true"][data-card-status="warn"] {
+  border-color: #5b4620 !important;
+}
+
+html.dark:not([data-card-style="clean"]) [data-domain-card="true"][data-card-status="over"] {
+  border-color: #6b2434 !important;
+}
+
+html.dark:not([data-card-style="clean"]) [data-domain-card="true"]:hover {
+  border-color: #3d5470 !important;
+  box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.85) !important;
+}

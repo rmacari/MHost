@@ -463,10 +463,13 @@ export function DomainsView({
           const canPlan = !isClient && !(effectiveRole === "reseller" && site.owner === data.hostingUser);
           const canImp = Boolean(onImpersonate && !isClient && site.owner !== data.hostingUser);
           const canDel = site.domain.toLowerCase() !== panelHost && (!isClient || site.domain.toLowerCase() !== panelHost);
+          const cardStatus = alert ? (alert.isCritical ? "over" : "warn") : "ok";
 
           return (
             <div
               key={grpKey}
+              data-domain-card={viewMode === "cards" ? "true" : undefined}
+              data-card-status={viewMode === "cards" ? cardStatus : undefined}
               className={`rounded-2xl bg-white border border-slate-200 hover:border-teal-500 shadow-sm transition-colors overflow-hidden ${
                 viewMode === "cards" ? "flex flex-col justify-between" : ""
               }`}
