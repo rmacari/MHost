@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, Database, Download, ExternalLink, FolderOpen, HardDrive, KeyRound, Mail, Plus, RotateCcw, Server, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { Clock, Database, Download, ExternalLink, HardDrive, KeyRound, Mail, Pencil, Plus, RotateCcw, Server, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { HostingOverview } from "@/lib/panel/types";
 import { useDialog } from "./DialogProvider";
@@ -369,13 +369,17 @@ export function DatabasesManagerPanel({ owner, hostname, databases, onCreateDb, 
 }
 
 export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: string; hostname: string }) {
-  const { confirm, prompt } = useDialog();
+  const { confirm } = useDialog();
   const [accounts, setAccounts] = useState<Array<{ user: string; subpath?: string; path: string }>>([]);
   const [ftpUser, setFtpUser] = useState("");
   const [password, setPassword] = useState("");
   const [ftpPath, setFtpPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ origUser: string; shortUser: string; subpath: string; password: string } | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const prefix = `${owner}_`;
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/panel/webtools?kind=ftp&owner=${encodeURIComponent(owner)}&domain=${encodeURIComponent(domain)}`, { cache: "no-store" });
@@ -391,8 +395,43 @@ export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: s
       const j = await postWebtool({ owner, domain, ...payload });
       setMsg(j.message || j.error || "Concluído.");
       if (j.ok) await load();
+      return j;
     } finally {
       setBusy(false);
+    }
+  }
+
+  function openEdit(a: { user: string; subpath?: string; path: string }) {
+    const short = a.user.startsWith(prefix) ? a.user.slice(prefix.length) : a.user;
+    setEditError(null);
+    setEditing({
+      origUser: a.user,
+      shortUser: short,
+      subpath: (a.subpath || "public_html").replace(/^\/+/, ""),
+      password: "",
+    });
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    const shortClean = editing.shortUser.trim();
+    if (!shortClean) {
+      setEditError("Informe o nome do usuário FTP.");
+      return;
+    }
+    setEditError(null);
+    const j = await run({
+      action: "ftp-update",
+      ftpUser: editing.origUser,
+      newFtpUser: shortClean,
+      ftpPath: editing.subpath.trim(),
+      password: editing.password,
+    });
+    if (j?.ok) {
+      setEditing(null);
+    } else {
+      setEditError(j?.error || j?.message || "Erro ao salvar alterações.");
     }
   }
 
@@ -418,35 +457,10 @@ export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: s
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={async () => {
-                    const p = await prompt({
-                      title: `Alterar senha de ${a.user}`,
-                      inputType: "password",
-                      placeholder: "Nova senha forte",
-                      confirmLabel: "Salvar senha",
-                    });
-                    if (p) run({ action: "ftp-password", ftpUser: a.user, password: p });
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  onClick={() => openEdit(a)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 font-medium text-teal-700 hover:bg-teal-100 disabled:opacity-50"
                 >
-                  <KeyRound className="h-3 w-3" />Senha
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    const p = await prompt({
-                      title: `Alterar pasta de ${a.user}`,
-                      message: `Caminho relativo dentro de /home/${owner}/web/${domain}/ (ex: public_html ou public_html/subpasta).`,
-                      defaultValue: (a.subpath || "public_html").replace(/^\/+/, ""),
-                      placeholder: "public_html ou public_html/pasta",
-                      confirmLabel: "Salvar pasta",
-                    });
-                    if (p !== null && p.trim()) run({ action: "ftp-path", ftpUser: a.user, ftpPath: p.trim() });
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  <FolderOpen className="h-3 w-3" />Pasta
+                  <Pencil className="h-3 w-3" />Editar
                 </button>
                 <button
                   type="button"
@@ -477,6 +491,90 @@ export function FtpPanel({ owner, domain, hostname }: { owner: string; domain: s
           <div className="px-3 py-2 flex flex-col gap-0.5"><span className="text-slate-500">Pasta Pública do Site</span><span className="font-mono font-medium break-all text-slate-800">/home/{owner}/web/{domain}/public_html</span></div>
         </div>
       </div>
+
+      {editing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <form onSubmit={saveEdit} className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
+              <h3 className="font-semibold text-sm text-slate-900">Editar conta FTP</h3>
+              <button type="button" disabled={busy} onClick={() => setEditing(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Usuário FTP</label>
+                <div className="flex items-stretch rounded-xl border border-slate-200 overflow-hidden focus-within:border-teal-500">
+                  <span className="bg-slate-100 border-r border-slate-200 px-3 py-2 font-mono text-slate-500 select-none">{prefix}</span>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={editing.shortUser}
+                    onChange={(e) => setEditing({ ...editing, shortUser: e.target.value })}
+                    placeholder="nome_usuario"
+                    className="flex-1 px-3 py-2 font-mono outline-none bg-white text-slate-900"
+                    required
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Login final no FTP: <strong className="font-mono text-teal-700">{prefix}{editing.shortUser.trim() || "..."}</strong>
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Pasta de acesso</label>
+                <div className="flex items-stretch rounded-xl border border-slate-200 overflow-hidden focus-within:border-teal-500">
+                  <span className="bg-slate-100 border-r border-slate-200 px-2.5 py-2 font-mono text-[11px] text-slate-500 select-none truncate max-w-[55%]" title={`/home/${owner}/web/${domain}/`}>
+                    /home/{owner}/web/{domain}/
+                  </span>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={editing.subpath}
+                    onChange={(e) => setEditing({ ...editing, subpath: e.target.value })}
+                    placeholder="public_html"
+                    className="flex-1 px-3 py-2 font-mono outline-none bg-white text-slate-900"
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">Ex.: <span className="font-mono">public_html</span> ou <span className="font-mono">public_html/subpasta</span></p>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Nova senha (opcional)</label>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={editing.password}
+                  onChange={(e) => setEditing({ ...editing, password: e.target.value })}
+                  placeholder="Deixe em branco para manter a senha atual"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-teal-500 bg-white text-slate-900"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">Mesmo alterando o nome do usuário, a senha atual é preservada se este campo ficar vazio.</p>
+              </div>
+
+              {`${prefix}${editing.shortUser.trim()}` !== editing.origUser && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                  Ao renomear o usuário, o MHost cria primeiro <strong>{prefix}{editing.shortUser.trim()}</strong> com a senha/pasta preservadas e só remove <strong>{editing.origUser}</strong> após confirmar sucesso.
+                </div>
+              )}
+
+              {editError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700 font-medium">
+                  {editError}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-slate-200 bg-slate-50 text-xs">
+              <button type="button" disabled={busy} onClick={() => setEditing(null)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50">
+                Cancelar
+              </button>
+              <button type="submit" disabled={busy} className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 font-semibold disabled:opacity-50">
+                {busy ? "Salvando..." : "Salvar alterações"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

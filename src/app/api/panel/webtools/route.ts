@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -27,6 +28,40 @@ async function ownerHasDb(owner: string, dbName: string): Promise<boolean> {
   if (!r.ok || !r.out.startsWith("{")) return false;
   const obj = JSON.parse(r.out) as Record<string, unknown>;
   return Object.prototype.hasOwnProperty.call(obj, dbName);
+}
+
+async function linuxUserExists(username: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync("getent", ["passwd", username], { timeout: 5000 });
+    return stdout.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function getShadowHash(username: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("getent", ["shadow", username], { timeout: 5000 });
+    const line = stdout.trim().split("\n")[0] || "";
+    const hash = line.split(":")[1] || "";
+    if (!hash || hash === "!" || hash === "*" || hash === "!!" || hash === "!*") return null;
+    return hash;
+  } catch {
+    return null;
+  }
+}
+
+function applyShadowHash(username: string, hash: string): Promise<{ ok: boolean; out: string }> {
+  return new Promise((resolve) => {
+    const child = spawn("chpasswd", ["-e"], { stdio: ["pipe", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (d) => { out += String(d); });
+    child.stderr.on("data", (d) => { out += String(d); });
+    child.on("error", (err) => resolve({ ok: false, out: err.message }));
+    child.on("close", (code) => resolve({ ok: code === 0, out: out.trim() }));
+    child.stdin.write(`${username}:${hash}\n`);
+    child.stdin.end();
+  });
 }
 
 export async function GET(req: Request) {
@@ -208,6 +243,63 @@ export async function POST(req: Request) {
       target = body.ftpUser || "";
       const cleanPath = (body.ftpPath || "").trim().replace(/[^a-zA-Z0-9/_-]/g, "").replace(/^\/+/, "");
       r = await runH("v-change-web-domain-ftp-path", [owner, safeToken(body.domain, "Domínio"), safeToken(body.ftpUser, "Usuário FTP"), cleanPath]);
+    } else if (action === "ftp-update") {
+      const safeDom = safeToken(body.domain, "Domínio");
+      const currentUser = safeToken(body.ftpUser, "Usuário FTP");
+      const prefix = `${owner}_`;
+      const rawNew = (body.newFtpUser || "").trim();
+      const newShort = (rawNew.startsWith(prefix) ? rawNew.slice(prefix.length) : rawNew).trim();
+      if (!newShort || !/^[a-zA-Z0-9._-]{1,32}$/.test(newShort)) {
+        return NextResponse.json({ ok: false, error: "Nome de usuário FTP inválido (use letras, números, ponto, traço ou sublinhado)." }, { status: 400 });
+      }
+      const newFullUser = `${prefix}${newShort}`;
+      const cleanPath = (body.ftpPath || "").trim().replace(/[^a-zA-Z0-9/_-]/g, "").replace(/^\/+/, "");
+      const newPass = (body.password || "").trim();
+      target = newFullUser !== currentUser ? `${currentUser} -> ${newFullUser}` : currentUser;
+
+      if (newFullUser === currentUser) {
+        r = { ok: true, out: "" };
+        if (typeof body.ftpPath === "string") {
+          const rp = await runH("v-change-web-domain-ftp-path", [owner, safeDom, currentUser, cleanPath]);
+          if (!rp.ok) r = rp;
+        }
+        if (r.ok && newPass) {
+          const rpw = await runH("v-change-web-domain-ftp-password", [owner, safeDom, currentUser, safeToken(newPass, "Senha")]);
+          if (!rpw.ok) r = rpw;
+        }
+      } else {
+        if (await linuxUserExists(newFullUser)) {
+          return NextResponse.json({ ok: false, error: `O usuário FTP "${newFullUser}" já existe no servidor.` }, { status: 409 });
+        }
+        let savedHash: string | null = null;
+        if (!newPass) {
+          savedHash = await getShadowHash(currentUser);
+          if (!savedHash) {
+            return NextResponse.json({ ok: false, error: "Não foi possível ler a senha atual para preservar. Informe uma nova senha para renomear o usuário." }, { status: 400 });
+          }
+        }
+        const effectivePass = newPass ? safeToken(newPass, "Senha") : `Tmp!${crypto.randomBytes(16).toString("base64url")}`;
+        const addArgs = [owner, safeDom, newShort, effectivePass];
+        if (cleanPath) addArgs.push(cleanPath);
+        const rAdd = await runH("v-add-web-domain-ftp", addArgs);
+        if (!rAdd.ok) {
+          r = rAdd;
+        } else {
+          let hashOk = true;
+          if (savedHash) {
+            const rh = await applyShadowHash(newFullUser, savedHash);
+            if (!rh.ok) {
+              hashOk = false;
+              await runH("v-delete-web-domain-ftp", [owner, safeDom, newFullUser]);
+              r = { ok: false, out: `Falha ao preservar a senha do novo usuário (${rh.out || "chpasswd"}). Conta antiga mantida intacta.` };
+            }
+          }
+          if (hashOk) {
+            const rDel = await runH("v-delete-web-domain-ftp", [owner, safeDom, currentUser]);
+            r = rDel.ok ? { ok: true, out: "" } : { ok: false, out: `Novo usuário ${newFullUser} criado, mas falhou ao remover o antigo ${currentUser}: ${rDel.out}` };
+          }
+        }
+      }
     } else if (action === "ftp-delete") {
       target = body.ftpUser || "";
       r = await runH("v-delete-web-domain-ftp", [owner, safeToken(body.domain, "Domínio"), safeToken(body.ftpUser, "Usuário FTP")]);
