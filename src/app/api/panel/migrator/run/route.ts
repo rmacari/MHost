@@ -469,7 +469,9 @@ export async function POST(req: Request) {
           `[ -z "$MAIL_OWNER" ] && MAIL_OWNER="$(v-search-domain-owner '${md}' web 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"`,
           `[ -z "$MAIL_OWNER" ] && MAIL_OWNER='${targetUser}'`,
           `v-change-user-package "$MAIL_OWNER" 'default' 2>/dev/null || true`,
-          `v-add-mail-domain "$MAIL_OWNER" '${md}' >/dev/null 2>&1 || true`
+          `v-add-mail-domain "$MAIL_OWNER" '${md}' >/dev/null 2>&1 || true`,
+          `v-add-mail-domain-antispam "$MAIL_OWNER" '${md}' >/dev/null 2>&1 || true`,
+          `v-add-mail-domain-reject "$MAIL_OWNER" '${md}' >/dev/null 2>&1 || true`
         );
       }
       for (const m of body.mails.filter((x) => x.type === "mailbox")) {
@@ -551,6 +553,8 @@ export async function POST(req: Request) {
         '      [ -z "$OWNER" ] && OWNER=$(v-search-domain-owner "$DOM" web 2>/dev/null | head -n1 | tr -d "[:space:]")',
         '      [ -z "$OWNER" ] && continue',
         '      v-add-mail-domain "$OWNER" "$DOM" >/dev/null 2>&1 || true',
+        '      v-add-mail-domain-antispam "$OWNER" "$DOM" >/dev/null 2>&1 || true',
+        '      v-add-mail-domain-reject "$OWNER" "$DOM" >/dev/null 2>&1 || true',
         '      if ! v-list-mail-account "$OWNER" "$DOM" "$ACC" >/dev/null 2>&1; then',
         '        v-add-mail-account "$OWNER" "$DOM" "$ACC" "$(openssl rand -base64 14 | tr -dc A-Za-z0-9 | head -c 14)" >/dev/null 2>&1 || true',
         '        [ "$POSTBOX" = "false" ] && v-add-mail-account-fwd-only "$OWNER" "$DOM" "$ACC" >/dev/null 2>&1 || true',

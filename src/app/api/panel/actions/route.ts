@@ -471,7 +471,7 @@ chmod +x /etc/cron.daily/mhost-ssl-renew; fi`,
       const owner = safeToken(p.owner, "Cliente");
       if (!(await canAccessOwner(ctx, owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });
       const domain = safeToken(p.domain, "Domínio");
-      cmd += `(v-add-mail-domain ${owner} ${domain} || true) && v-add-mail-account ${owner} ${domain} ${safeToken(p.account, "Conta")} ${safeToken(p.password, "Senha")}`;
+      cmd += `(v-add-mail-domain ${owner} ${domain} || true) && (v-add-mail-domain-antispam ${owner} ${domain} || true) && (v-add-mail-domain-reject ${owner} ${domain} || true) && v-add-mail-account ${owner} ${domain} ${safeToken(p.account, "Conta")} ${safeToken(p.password, "Senha")}`;
     } else if (body.action === "fw-add") {
       const fwAction = p.fwAction === "DROP" ? "DROP" : "ACCEPT";
       const protocol = p.protocol === "UDP" ? "UDP" : "TCP";
