@@ -75,6 +75,21 @@ function isPrivateIp(ip: string): boolean {
   return true;
 }
 
+export async function isLocalMailDomain(domainRaw: string): Promise<boolean> {
+  const dom = domainRaw.trim().toLowerCase();
+  if (!/^[a-z0-9.-]{3,120}$/.test(dom) || !dom.includes(".")) return false;
+  try {
+    const { stdout } = await execFileAsync(
+      "/usr/local/hestia/bin/v-search-domain-owner",
+      [dom, "mail"],
+      { timeout: 5000 },
+    );
+    return Boolean(stdout.trim());
+  } catch {
+    return false;
+  }
+}
+
 export async function assertSafeExternalHost(raw: string): Promise<void> {
   if (!isSafeExternalHost(raw)) {
     throw new Error("Host IMAP/SMTP inválido ou não permitido.");
@@ -160,8 +175,12 @@ export async function authorizeMailbox(params: {
         .where(and(eq(externalMailAccounts.id, extId), eq(externalMailAccounts.ownerEmail, primaryEmail)))
     )[0];
     if (!ext) throw new Error("Conta externa não encontrada.");
-    await assertSafeExternalHost(ext.imapHost);
-    await assertSafeExternalHost(ext.smtpHost);
+    const extDom = ext.email.split("@")[1] || "";
+    const localHosted = await isLocalMailDomain(extDom);
+    if (!localHosted) {
+      await assertSafeExternalHost(ext.imapHost);
+      await assertSafeExternalHost(ext.smtpHost);
+    }
     const pass = decryptSecret(ext.passwordEnc);
     return {
       ctx,
@@ -172,12 +191,12 @@ export async function authorizeMailbox(params: {
       email: ext.email,
       isExternal: true,
       extId: ext.id,
-      imapHost: ext.imapHost,
-      imapPort: ext.imapPort,
-      imapSecure: ext.imapSecure === 1,
-      smtpHost: ext.smtpHost,
-      smtpPort: ext.smtpPort,
-      smtpSecure: ext.smtpSecure === 1,
+      imapHost: localHosted ? "127.0.0.1" : ext.imapHost,
+      imapPort: localHosted ? 143 : ext.imapPort,
+      imapSecure: localHosted ? false : ext.imapSecure === 1,
+      smtpHost: localHosted ? "127.0.0.1" : ext.smtpHost,
+      smtpPort: localHosted ? 587 : ext.smtpPort,
+      smtpSecure: localHosted ? false : ext.smtpSecure === 1,
       masterLogin: ext.username || ext.email,
       masterSecret: pass,
     };

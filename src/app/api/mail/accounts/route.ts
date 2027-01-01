@@ -6,7 +6,40 @@ import { NextResponse } from "next/server";
 import { encryptSecret } from "@/lib/crypto";
 import { db, ensureDatabase } from "@/lib/db";
 import { externalMailAccounts } from "@/lib/db/schema";
-import { assertSafeExternalHost, authorizeMailbox, isSafeExternalHost } from "@/lib/mail-client";
+import { assertSafeExternalHost, authorizeMailbox, isLocalMailDomain, isSafeExternalHost } from "@/lib/mail-client";
+
+function formatImapError(err: unknown): string {
+  const e = err as {
+    authenticationFailed?: boolean;
+    responseText?: string;
+    code?: string;
+    message?: string;
+  };
+  const respText = String(e?.responseText || "").trim();
+  const msg = String(e?.message || "").trim();
+  const code = String(e?.code || "").toUpperCase();
+
+  if (
+    e?.authenticationFailed ||
+    /authentication failed|auth.*fail|invalid credentials|password|login failed|command failed/i.test(`${respText} ${msg}`)
+  ) {
+    const detail = respText && !/^command failed$/i.test(respText) ? ` (${respText})` : "";
+    return `E-mail ou senha incorretos no servidor IMAP${detail}. Verifique a senha digitada (ou Senha de App, se usar 2FA) e o usuário de login.`;
+  }
+  if (code === "ETIMEDOUT" || /timeout|timed out/i.test(msg)) {
+    return "Tempo limite esgotado ao conectar no servidor IMAP. Verifique o host e a porta (993 ou 143).";
+  }
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") {
+    return "Servidor IMAP não encontrado no DNS. Verifique o endereço do servidor informado.";
+  }
+  if (code === "ECONNREFUSED") {
+    return "Conexão recusada pelo servidor IMAP. Verifique se a porta (993 SSL ou 143) está correta.";
+  }
+  if (/certificate|ssl|tls|self signed/i.test(msg)) {
+    return `Erro de certificado SSL/TLS ao conectar no servidor IMAP (${msg}).`;
+  }
+  return respText || msg || "Erro ao conectar conta IMAP.";
+}
 
 interface ProviderInfo {
   provider: string;
@@ -314,19 +347,24 @@ export async function POST(req: Request) {
     const username = String(body.username || extEmail).trim();
     const password = String(body.password || "");
 
-    if (!isSafeExternalHost(imapHost) || !isSafeExternalHost(smtpHost)) {
-      return NextResponse.json({ ok: false, error: "Host IMAP/SMTP inválido ou não permitido." }, { status: 400 });
+    const extDom = extEmail.split("@")[1] || "";
+    const localHosted = await isLocalMailDomain(extDom);
+
+    if (!localHosted) {
+      if (!isSafeExternalHost(imapHost) || !isSafeExternalHost(smtpHost)) {
+        return NextResponse.json({ ok: false, error: "Host IMAP/SMTP inválido ou não permitido." }, { status: 400 });
+      }
+      await assertSafeExternalHost(imapHost);
+      await assertSafeExternalHost(smtpHost);
     }
-    await assertSafeExternalHost(imapHost);
-    await assertSafeExternalHost(smtpHost);
     if (!password) {
       return NextResponse.json({ ok: false, error: "Informe a senha da conta." }, { status: 400 });
     }
 
     const folderCount = await testImapConnection({
-      host: imapHost,
-      port: imapPort,
-      secure: imapSecure,
+      host: localHosted ? "127.0.0.1" : imapHost,
+      port: localHosted ? 143 : imapPort,
+      secure: localHosted ? false : imapSecure,
       user: username,
       pass: password,
     });
@@ -365,10 +403,10 @@ export async function POST(req: Request) {
       message: `Conta ${extEmail} conectada com sucesso!`,
     });
   } catch (err: unknown) {
-    const m = err instanceof Error ? err.message : "Erro ao conectar conta IMAP";
-    if (m === "UNAUTHENTICATED") return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-    if (m === "FORBIDDEN") return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
-    return NextResponse.json({ ok: false, error: m }, { status: 400 });
+    const raw = err instanceof Error ? err.message : "";
+    if (raw === "UNAUTHENTICATED") return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
+    if (raw === "FORBIDDEN") return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+    return NextResponse.json({ ok: false, error: formatImapError(err) }, { status: 400 });
   }
 }
 
