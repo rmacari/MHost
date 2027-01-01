@@ -29,14 +29,6 @@ async function detectPublicIp(): Promise<string> {
   }
 }
 
-function rootDomain(domain: string): string {
-  const parts = domain.toLowerCase().trim().split(".");
-  if (parts.length >= 3 && parts[parts.length - 1].length === 2 && parts[parts.length - 2].length <= 3) {
-    return parts.slice(-3).join(".");
-  }
-  return parts.slice(-2).join(".");
-}
-
 export async function GET() {
   const ctx = await getSessionContext();
   if (!ctx) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });

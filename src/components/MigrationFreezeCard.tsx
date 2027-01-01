@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2, RefreshCw, RotateCcw, Snowflake } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDialog } from "./DialogProvider";
 
 interface Props {
@@ -14,6 +14,10 @@ interface Props {
 
 export function MigrationFreezeCard({ sshHost, sshPort, sshUser, domains, onFrozenChange }: Props) {
   const dialog = useDialog();
+  const onFrozenChangeRef = useRef(onFrozenChange);
+  useEffect(() => {
+    onFrozenChangeRef.current = onFrozenChange;
+  }, [onFrozenChange]);
   const [frozen, setFrozen] = useState(false);
   const [targetIp, setTargetIp] = useState("");
   const [checking, setChecking] = useState(false);
@@ -41,7 +45,7 @@ export function MigrationFreezeCard({ sshHost, sshPort, sshUser, domains, onFroz
       if (json.ok) {
         const isF = Boolean(json.frozen);
         setFrozen(isF);
-        onFrozenChange?.(isF);
+        onFrozenChangeRef.current?.(isF);
         if (json.targetIp) setTargetIp(json.targetIp);
       }
     } catch {

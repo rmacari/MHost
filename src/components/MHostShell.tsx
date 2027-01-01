@@ -13,7 +13,6 @@ import {
   Package,
   RefreshCw,
   Search,
-  Server,
   ShieldCheck,
   UserCog,
   Users,

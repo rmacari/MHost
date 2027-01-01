@@ -19,10 +19,10 @@ async function postWebtool(payload: Record<string, string>) {
   return res.json();
 }
 
-export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail, onOpenSetup, onReload }: {
+export function MailManagerPanel({ owner, domain, mails, onCreateMail, onOpenSetup, onReload }: {
   owner: string;
   domain: string;
-  hostname: string;
+  hostname?: string;
   mails: HostingOverview["mails"];
   onCreateMail: (account: string, password: string) => Promise<void>;
   onOpenSetup: (address: string) => void;
@@ -303,9 +303,9 @@ export function MailManagerPanel({ owner, domain, hostname, mails, onCreateMail,
   );
 }
 
-export function DatabasesManagerPanel({ owner, hostname, databases, onCreateDb, onReload }: {
+export function DatabasesManagerPanel({ owner, databases, onCreateDb, onReload }: {
   owner: string;
-  hostname: string;
+  hostname?: string;
   databases: HostingOverview["databases"];
   onCreateDb: (dbName: string, dbUser: string, dbPass: string) => Promise<void>;
   onReload?: () => void;
@@ -687,7 +687,7 @@ export function BackupsPanel({ owner }: { owner: string }) {
       </div>
       <InlineNotice message={msg} onClose={() => setMsg(null)} />
       <div className="divide-y divide-slate-100 text-xs font-mono">
-        {backups.length === 0 ? <p className="text-slate-400 font-sans py-4">Nenhum backup encontrado. Clique em "Gerar Backup Agora".</p> : backups.map((b) => (
+        {backups.length === 0 ? <p className="text-slate-400 font-sans py-4">Nenhum backup encontrado. Clique em &ldquo;Gerar Backup Agora&rdquo;.</p> : backups.map((b) => (
           <div key={b.name} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="font-semibold text-slate-900">{b.name}</div>

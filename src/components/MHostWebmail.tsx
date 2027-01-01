@@ -559,7 +559,7 @@ export function MHostWebmail() {
     }
   }
 
-  const lastAutoCheckRef = useRef<number>(Date.now());
+  const lastAutoCheckRef = useRef<number>(0);
 
   useEffect(() => {
     const mins = prefs.autoCheckMinutes ?? 5;
