@@ -74,6 +74,7 @@ const CONFIG_FILE = path.join(STATE_DIR, "web-shield-config.json");
 const SCAN_FILE = path.join(STATE_DIR, "web-shield-scan.json");
 const QUARANTINE_DIR = path.join(STATE_DIR, "quarantine");
 const CRON_FILE = "/etc/cron.d/mhost-web-shield-scan";
+const CRON_SCRIPT = "/usr/local/bin/mhost-web-shield-scan.mjs";
 const JAIL_FILE = "/etc/fail2ban/jail.d/mhost-web-shield.local";
 
 interface PersistedConfig {
@@ -694,19 +695,155 @@ export function startWebMalwareScanAsync(): { started: boolean; report: WebShiel
   return { started: true, report: runningReport };
 }
 
+function buildCronScanScript(): string {
+  return `#!/usr/bin/env node
+// Managed by MHost Web Shield — Weekly ClamAV + Uploads PHP Scanner
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+const STATE_DIR = "/var/lib/mhost";
+const CONFIG_FILE = path.join(STATE_DIR, "web-shield-config.json");
+const SCAN_FILE = path.join(STATE_DIR, "web-shield-scan.json");
+
+function fid(full) {
+  return crypto.createHash("sha256").update(full).digest("hex").slice(0, 16);
+}
+
+function readWhitelist() {
+  try {
+    if (!fs.existsSync(CONFIG_FILE)) return new Set();
+    const raw = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
+    return new Set(Array.isArray(raw.whitelistedPaths) ? raw.whitelistedPaths : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function atomicWriteJson(filePath, obj) {
+  fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o750 });
+  const tmp = filePath + ".tmp." + process.pid;
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), { mode: 0o640 });
+  fs.renameSync(tmp, filePath);
+}
+
+// Evita sobrepor um scan manual já em execução
+try {
+  if (fs.existsSync(SCAN_FILE)) {
+    const prev = JSON.parse(fs.readFileSync(SCAN_FILE, "utf8"));
+    if (prev.status === "running" && prev.startedAt && Date.now() - new Date(prev.startedAt).getTime() < 15 * 60 * 1000) {
+      console.log(\`[\${new Date().toISOString()}] Scan já em andamento, ignorando ciclo cron.\`);
+      process.exit(0);
+    }
+  }
+} catch {}
+
+const sites = [];
+try {
+  for (const owner of fs.readdirSync("/home")) {
+    const webDir = path.join("/home", owner, "web");
+    if (!fs.existsSync(webDir)) continue;
+    for (const domain of fs.readdirSync(webDir)) {
+      const pub = path.join(webDir, domain, "public_html");
+      if (fs.existsSync(pub)) sites.push({ owner, domain, pub });
+    }
+  }
+} catch {}
+
+const byPath = new Map();
+const walk = (baseDir, dir, depth, owner, domain) => {
+  if (depth > 7) return;
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  for (const ent of entries) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      if (ent.name === "node_modules" || ent.name === ".git" || ent.name === "vendor" || ent.name === "cache") continue;
+      walk(baseDir, full, depth + 1, owner, domain);
+    } else if (ent.isFile() && ent.name.toLowerCase().endsWith(".php")) {
+      const rel = path.relative(baseDir, full);
+      if (!/(?:^|\\/)uploads\\//i.test(rel)) continue;
+      let size = 0;
+      try { size = fs.statSync(full).size; } catch { continue; }
+      if (ent.name.toLowerCase() === "index.php" && size <= 64) continue;
+      byPath.set(full, {
+        id: fid(full), owner, domain, relativePath: rel, fullPath: full, sizeBytes: size,
+        detector: "uploads-php",
+        signature: size === 0 ? "PHP suspeito em uploads (0 B)" : "Arquivo PHP executável em uploads/",
+        severity: /eval|shell|shit|wso|c99|r57/i.test(ent.name) ? "high" : "medium",
+      });
+    }
+  }
+};
+
+for (const s of sites) walk(s.pub, s.pub, 0, s.owner, s.domain);
+
+let engine = "clamscan";
+try {
+  const active = execFileSync("systemctl", ["is-active", "clamav-daemon"], { encoding: "utf8", timeout: 5000 }).trim();
+  if (active === "active") engine = "clamdscan";
+} catch {}
+
+let scanError;
+const dirs = sites.map((s) => s.pub);
+if (dirs.length > 0) {
+  const args = engine === "clamdscan"
+    ? ["--multiscan", "--fdpass", "--no-summary", "--infected", ...dirs]
+    : ["-r", "--no-summary", "--infected", ...dirs];
+  try {
+    execFileSync(engine, args, { encoding: "utf8", timeout: 600000, maxBuffer: 10 * 1024 * 1024 });
+  } catch (err) {
+    const stdout = String(err?.stdout || "");
+    const stderr = String(err?.stderr || "").trim();
+    const exitCode = Number(err?.status ?? err?.code ?? 0);
+    for (const line of stdout.split("\\n")) {
+      const m = line.match(/^(\\/home\\/([^/]+)\\/web\\/([^/]+)\\/public_html\\/(.+?)):\\s+(.+?)\\s+FOUND$/);
+      if (!m) continue;
+      const [, fullPath, owner, domain, relativePath, signature] = m;
+      let sizeBytes = 0;
+      try { sizeBytes = fs.statSync(fullPath).size; } catch {}
+      byPath.set(fullPath, {
+        id: fid(fullPath), owner, domain, relativePath, fullPath, sizeBytes,
+        detector: "clamav", signature, severity: "high",
+      });
+    }
+    if (exitCode !== 1) scanError = stderr || \`ClamAV retornou código \${exitCode}\`;
+  }
+}
+
+const wl = readWhitelist();
+const findings = Array.from(byPath.values()).map((f) => ({ ...f, whitelisted: wl.has(f.fullPath) }));
+const report = {
+  status: "idle",
+  startedAt: null,
+  lastRunAt: new Date().toISOString(),
+  engine,
+  scannedDomains: dirs.length,
+  findings,
+  scheduleEnabled: true,
+  ...(scanError ? { error: scanError } : {}),
+};
+atomicWriteJson(SCAN_FILE, report);
+console.log(\`[\${report.lastRunAt}] MHost Web Shield scan concluído: \${dirs.length} domínios, \${findings.filter((f) => !f.whitelisted).length} alerta(s).\`);
+`;
+}
+
 export function setScanSchedule(enabled: boolean): boolean {
   if (enabled) {
+    fs.writeFileSync(CRON_SCRIPT, buildCronScanScript(), { mode: 0o750 });
     const content = [
       "# MHost Web Shield — Varredura semanal ClamAV (Domingos 03:30)",
       "SHELL=/bin/bash",
       "PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin",
-      "30 3 * * 0 root clamdscan --multiscan --fdpass --infected /home/*/web/*/public_html >> /var/log/mhost-web-shield-scan.log 2>&1",
+      `30 3 * * 0 root /usr/bin/env node ${CRON_SCRIPT} >> /var/log/mhost-web-shield-scan.log 2>&1`,
       "",
     ].join("\n");
     fs.writeFileSync(CRON_FILE, content, { mode: 0o644 });
     return true;
   }
   if (fs.existsSync(CRON_FILE)) fs.unlinkSync(CRON_FILE);
+  if (fs.existsSync(CRON_SCRIPT)) fs.unlinkSync(CRON_SCRIPT);
   return false;
 }
 
