@@ -2,7 +2,7 @@
 
 import { AlertTriangle, Calendar, CheckCircle2, Clock, Loader2, RefreshCw, RotateCcw, Save, Search, Shield, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { DomainWafRules, DomainWafState, Fail2banTimingConfig, WafMode, WebShieldJailId, WebShieldState } from "@/lib/panel/web-shield";
+import type { DomainWafRules, DomainWafState, Fail2banTimingConfig, ScanScheduleConfig, ScanScheduleFrequency, WafMode, WebShieldJailId, WebShieldState } from "@/lib/panel/web-shield";
 import { useDialog } from "./DialogProvider";
 
 type TabId = "jails" | "waf" | "clamav" | "timings";
@@ -33,10 +33,42 @@ function formatElapsed(sec: number): string {
   return `${mm}:${ss}`;
 }
 
+const WEEKDAYS = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
+const WEEKDAYS_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const SCAN_TIMES = [
+  { label: "00:00", hour: 0, minute: 0 },
+  { label: "01:00", hour: 1, minute: 0 },
+  { label: "02:00", hour: 2, minute: 0 },
+  { label: "03:00", hour: 3, minute: 0 },
+  { label: "03:30 (Recomendado)", hour: 3, minute: 30 },
+  { label: "04:00", hour: 4, minute: 0 },
+  { label: "05:00", hour: 5, minute: 0 },
+  { label: "06:00", hour: 6, minute: 0 },
+  { label: "23:00", hour: 23, minute: 0 },
+];
+
+function formatScheduleSummary(s?: ScanScheduleConfig): string {
+  if (!s || s.frequency === "off") return "Desligado";
+  const hm = `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")}`;
+  if (s.frequency === "daily") return `Diário (${hm})`;
+  if (s.frequency === "weekly") return `Semanal (${WEEKDAYS_SHORT[s.dayOfWeek] || "Dom"} ${hm})`;
+  if (s.frequency === "biweekly") return `Quinzenal (dias 1 e 15 às ${hm})`;
+  return `Mensal (dia 1 às ${hm})`;
+}
+
+function formatScheduleCron(s?: ScanScheduleConfig): string {
+  if (!s || s.frequency === "off") return "desativado";
+  if (s.frequency === "daily") return `${s.minute} ${s.hour} * * *`;
+  if (s.frequency === "weekly") return `${s.minute} ${s.hour} * * ${s.dayOfWeek}`;
+  if (s.frequency === "biweekly") return `${s.minute} ${s.hour} 1,15 * *`;
+  return `${s.minute} ${s.hour} 1 * *`;
+}
+
 export function WebShieldSection() {
   const { confirm } = useDialog();
   const [state, setState] = useState<WebShieldState | null>(null);
   const [timingsForm, setTimingsForm] = useState<Fail2banTimingConfig | null>(null);
+  const [scheduleForm, setScheduleForm] = useState<ScanScheduleConfig | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -55,6 +87,7 @@ export function WebShieldSection() {
       const data = (await res.json()) as WebShieldState;
       setState(data);
       if (data.banTimings) setTimingsForm(data.banTimings);
+      if (data.scanSchedule) setScheduleForm(data.scanSchedule);
     } catch (err) {
       setFeedback({ tone: "err", text: err instanceof Error ? err.message : "Erro ao carregar Web Shield." });
     } finally {
@@ -119,6 +152,7 @@ export function WebShieldSection() {
       if (j.state) {
         setState(j.state);
         if (j.state.banTimings) setTimingsForm(j.state.banTimings);
+        if (j.state.scanSchedule) setScheduleForm(j.state.scanSchedule);
       }
       if (j.message) setFeedback({ tone: "ok", text: j.message });
     } catch (err) {
@@ -271,7 +305,7 @@ export function WebShieldSection() {
           </div>
           <div className="text-lg font-bold text-slate-900">{state?.clamavActive ? "clamdscan ativo" : "clamscan"}</div>
           <p className="text-[11px] text-slate-500">
-            {state?.scan.scheduleEnabled ? "Agendamento semanal ativo (Dom 03:30)." : "Agendamento semanal desativado."}
+            {state?.scan.scheduleEnabled ? `Agendamento: ${formatScheduleSummary(state.scanSchedule)}` : "Agendamento automático desativado."}
           </p>
         </div>
       </div>
@@ -497,15 +531,6 @@ export function WebShieldSection() {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={busyKey !== null}
-                    onClick={() => void runAction("schedule", { action: "toggle-scan-schedule", enabled: !state.scan.scheduleEnabled })}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-3 py-1.5 text-xs font-medium disabled:opacity-50"
-                  >
-                    <Calendar className="h-3.5 w-3.5" />
-                    {state.scan.scheduleEnabled ? "Semanal (Dom 03:30): Ativo" : "Ativar Scan Semanal"}
-                  </button>
-                  <button
-                    type="button"
                     disabled={busyKey !== null || isScanRunning}
                     onClick={() => void runAction("run-scan", { action: "run-scan" })}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50"
@@ -515,6 +540,77 @@ export function WebShieldSection() {
                   </button>
                 </div>
               </div>
+
+              {scheduleForm && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Calendar className="h-3.5 w-3.5 text-teal-600" />
+                      <span className="font-semibold text-slate-900">Agendamento Automático da Varredura</span>
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${scheduleForm.frequency === "off" ? "bg-slate-200 text-slate-600" : "bg-emerald-50 text-emerald-700"}`}>
+                        {scheduleForm.frequency === "off" ? "Desligado" : `Ativo · ${formatScheduleSummary(scheduleForm)}`}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] text-slate-400">{formatScheduleCron(scheduleForm)}</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 items-end">
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-semibold text-slate-500 uppercase">Frequência</span>
+                      <select
+                        value={scheduleForm.frequency}
+                        onChange={(e) => setScheduleForm({ ...scheduleForm, frequency: e.target.value as ScanScheduleFrequency })}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="weekly">1x por semana (Padrão)</option>
+                        <option value="daily">Diário (1x por dia)</option>
+                        <option value="biweekly">Quinzenal (dias 1 e 15)</option>
+                        <option value="monthly">Mensal (dia 1)</option>
+                        <option value="off">Desligado</option>
+                      </select>
+                    </label>
+                    {scheduleForm.frequency === "weekly" && (
+                      <label className="space-y-1">
+                        <span className="text-[10px] font-semibold text-slate-500 uppercase">Dia da Semana</span>
+                        <select
+                          value={scheduleForm.dayOfWeek}
+                          onChange={(e) => setScheduleForm({ ...scheduleForm, dayOfWeek: Number(e.target.value) })}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          {WEEKDAYS.map((day, idx) => (
+                            <option key={day} value={idx}>{day}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {scheduleForm.frequency !== "off" && (
+                      <label className="space-y-1">
+                        <span className="text-[10px] font-semibold text-slate-500 uppercase">Horário</span>
+                        <select
+                          value={`${scheduleForm.hour}:${scheduleForm.minute}`}
+                          onChange={(e) => {
+                            const [h, m] = e.target.value.split(":").map(Number);
+                            setScheduleForm({ ...scheduleForm, hour: h, minute: m });
+                          }}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          {SCAN_TIMES.map((t) => (
+                            <option key={t.label} value={`${t.hour}:${t.minute}`}>{t.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => void runAction("save-schedule", { action: "save-scan-schedule", schedule: scheduleForm })}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-1.5 text-xs font-semibold h-[32px] disabled:opacity-50"
+                    >
+                      {busyKey === "save-schedule" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                      Salvar Agendamento
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {isScanRunning && (
                 <div className="rounded-xl bg-slate-50 border border-teal-500/40 p-4 space-y-3">

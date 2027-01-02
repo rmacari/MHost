@@ -77,12 +77,22 @@ export interface Fail2banTimingConfig {
   scannerMaxRetry: number;
 }
 
+export type ScanScheduleFrequency = "off" | "daily" | "weekly" | "biweekly" | "monthly";
+
+export interface ScanScheduleConfig {
+  frequency: ScanScheduleFrequency;
+  dayOfWeek: number; // 0 (Dom) - 6 (Sáb)
+  hour: number; // 0 - 23
+  minute: number; // 0 ou 30
+}
+
 export interface WebShieldState {
   cloudflareRealIpActive: boolean;
   clamavActive: boolean;
   fail2banActive: boolean;
   underAttackActive: boolean;
   banTimings: Fail2banTimingConfig;
+  scanSchedule: ScanScheduleConfig;
   jails: WebShieldJailStatus[];
   domains: DomainWafState[];
   scan: WebShieldScanReport;
@@ -110,11 +120,19 @@ export const DEFAULT_BAN_TIMINGS: Fail2banTimingConfig = {
   scannerMaxRetry: 5,
 };
 
+export const DEFAULT_SCAN_SCHEDULE: ScanScheduleConfig = {
+  frequency: "weekly",
+  dayOfWeek: 0,
+  hour: 3,
+  minute: 30,
+};
+
 interface PersistedConfig {
   jails: Record<WebShieldJailId, boolean>;
   domains: Record<string, { mode: WafMode; rules: DomainWafRules }>;
   whitelistedPaths: string[];
   banTimings?: Partial<Fail2banTimingConfig>;
+  scanSchedule?: Partial<ScanScheduleConfig>;
 }
 
 function assertStrictOwner(raw: string): string {
@@ -176,6 +194,23 @@ function extractRealClamavError(stderr: string, statusNum: number | null, fallba
   return `ClamAV falhou (${reason})`.slice(0, 240);
 }
 
+function normalizeScanSchedule(raw?: Partial<ScanScheduleConfig>, cronExists?: boolean): ScanScheduleConfig {
+  const validFreqs: ScanScheduleFrequency[] = ["off", "daily", "weekly", "biweekly", "monthly"];
+  const fallbackFreq: ScanScheduleFrequency = cronExists === false ? "off" : DEFAULT_SCAN_SCHEDULE.frequency;
+  const frequency = raw?.frequency && validFreqs.includes(raw.frequency) ? raw.frequency : fallbackFreq;
+  const dayOfWeek = clampInt(raw?.dayOfWeek, DEFAULT_SCAN_SCHEDULE.dayOfWeek, 0, 6);
+  const hour = clampInt(raw?.hour, DEFAULT_SCAN_SCHEDULE.hour, 0, 23);
+  const minute = Number(raw?.minute) === 30 ? 30 : Number(raw?.minute) === 0 ? 0 : DEFAULT_SCAN_SCHEDULE.minute;
+  return { frequency, dayOfWeek, hour, minute };
+}
+
+function buildCronExpr(s: ScanScheduleConfig): string {
+  if (s.frequency === "daily") return `${s.minute} ${s.hour} * * *`;
+  if (s.frequency === "biweekly") return `${s.minute} ${s.hour} 1,15 * *`;
+  if (s.frequency === "monthly") return `${s.minute} ${s.hour} 1 * *`;
+  return `${s.minute} ${s.hour} * * ${s.dayOfWeek}`;
+}
+
 function readConfig(): PersistedConfig {
   const defaults: PersistedConfig = {
     jails: {
@@ -194,6 +229,7 @@ function readConfig(): PersistedConfig {
       domains: raw.domains || {},
       whitelistedPaths: Array.isArray(raw.whitelistedPaths) ? raw.whitelistedPaths : [],
       banTimings: raw.banTimings,
+      scanSchedule: raw.scanSchedule,
     };
   } catch {
     return defaults;
@@ -669,11 +705,11 @@ function readScanReport(): WebShieldScanReport {
   try {
     if (fs.existsSync(SCAN_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(SCAN_FILE, "utf8")) as WebShieldScanReport;
-      // Recupera automaticamente se um processo anterior foi interrompido há mais de 15 min
+      // Recupera automaticamente se um processo anterior foi interrompido há mais de 45 min
       const stale =
         parsed.status === "running" &&
         parsed.startedAt &&
-        Date.now() - new Date(parsed.startedAt).getTime() > 15 * 60 * 1000;
+        Date.now() - new Date(parsed.startedAt).getTime() > 45 * 60 * 1000;
       return {
         ...parsed,
         status: stale ? "idle" : parsed.status || "idle",
@@ -918,7 +954,7 @@ let prevReport = { lastRunAt: null, engine: "none", scannedDomains: 0, findings:
 try {
   if (fs.existsSync(SCAN_FILE)) {
     prevReport = JSON.parse(fs.readFileSync(SCAN_FILE, "utf8"));
-    if (prevReport.status === "running" && prevReport.startedAt && Date.now() - new Date(prevReport.startedAt).getTime() < 15 * 60 * 1000) {
+    if (prevReport.status === "running" && prevReport.startedAt && Date.now() - new Date(prevReport.startedAt).getTime() < 45 * 60 * 1000) {
       console.log(\`[\${new Date().toISOString()}] Scan já em andamento, ignorando ciclo cron.\`);
       process.exit(0);
     }
@@ -1046,22 +1082,39 @@ try {
 `;
 }
 
+export function saveScanSchedule(input: Partial<ScanScheduleConfig>): ScanScheduleConfig {
+  const schedule = normalizeScanSchedule(input);
+  const cfg = readConfig();
+  saveConfig({ ...cfg, scanSchedule: schedule });
+
+  if (schedule.frequency === "off") {
+    if (fs.existsSync(CRON_FILE)) fs.unlinkSync(CRON_FILE);
+    if (fs.existsSync(CRON_SCRIPT)) fs.unlinkSync(CRON_SCRIPT);
+    return schedule;
+  }
+
+  fs.writeFileSync(CRON_SCRIPT, buildCronScanScript(), { mode: 0o750 });
+  const nodeBin = process.execPath || "/usr/bin/node";
+  const expr = buildCronExpr(schedule);
+  const content = [
+    `# MHost Web Shield — Varredura automática ClamAV (${schedule.frequency})`,
+    "SHELL=/bin/bash",
+    "PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin",
+    `${expr} root ${nodeBin} ${CRON_SCRIPT} >> /var/log/mhost-web-shield-scan.log 2>&1`,
+    "",
+  ].join("\n");
+  fs.writeFileSync(CRON_FILE, content, { mode: 0o644 });
+  return schedule;
+}
+
 export function setScanSchedule(enabled: boolean): boolean {
+  const cfg = readConfig();
+  const base = normalizeScanSchedule(cfg.scanSchedule, true);
   if (enabled) {
-    fs.writeFileSync(CRON_SCRIPT, buildCronScanScript(), { mode: 0o750 });
-    const nodeBin = process.execPath || "/usr/bin/node";
-    const content = [
-      "# MHost Web Shield — Varredura semanal ClamAV (Domingos 03:30)",
-      "SHELL=/bin/bash",
-      "PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin",
-      `30 3 * * 0 root ${nodeBin} ${CRON_SCRIPT} >> /var/log/mhost-web-shield-scan.log 2>&1`,
-      "",
-    ].join("\n");
-    fs.writeFileSync(CRON_FILE, content, { mode: 0o644 });
+    saveScanSchedule({ ...base, frequency: base.frequency === "off" ? "weekly" : base.frequency });
     return true;
   }
-  if (fs.existsSync(CRON_FILE)) fs.unlinkSync(CRON_FILE);
-  if (fs.existsSync(CRON_SCRIPT)) fs.unlinkSync(CRON_SCRIPT);
+  saveScanSchedule({ ...base, frequency: "off" });
   return false;
 }
 
@@ -1229,12 +1282,14 @@ export async function getWebShieldState(): Promise<WebShieldState> {
     };
   });
 
+  const cronExists = fs.existsSync(CRON_FILE);
   return {
     cloudflareRealIpActive: detectCloudflareRealIp().active,
     clamavActive,
     fail2banActive,
     underAttackActive: fs.existsSync("/etc/fail2ban/jail.d/mhost-under-attack.local"),
     banTimings: normalizeBanTimings(cfg.banTimings),
+    scanSchedule: normalizeScanSchedule(cfg.scanSchedule, cronExists),
     jails,
     domains,
     scan: readScanReport(),

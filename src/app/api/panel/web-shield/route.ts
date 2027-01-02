@@ -7,12 +7,14 @@ import {
   quarantineFinding,
   resetFail2banTimings,
   saveFail2banTimings,
+  saveScanSchedule,
   setScanSchedule,
   startWebMalwareScanAsync,
   syncFail2banWebJails,
   whitelistFinding,
   type DomainWafRules,
   type Fail2banTimingConfig,
+  type ScanScheduleConfig,
   type WafMode,
   type WebShieldJailId,
 } from "@/lib/panel/web-shield";
@@ -120,7 +122,19 @@ export async function POST(req: Request) {
       const enabled = setScanSchedule(Boolean(body.enabled));
       const state = await getWebShieldState();
       return NextResponse.json({
-        message: enabled ? "Varredura semanal ClamAV ativada (Domingos 03:30)." : "Varredura semanal desativada.",
+        message: enabled ? "Varredura automática ClamAV ativada." : "Varredura automática desativada.",
+        state,
+      });
+    }
+
+    if (action === "save-scan-schedule") {
+      const sched = saveScanSchedule((body.schedule || {}) as Partial<ScanScheduleConfig>);
+      const state = await getWebShieldState();
+      return NextResponse.json({
+        message:
+          sched.frequency === "off"
+            ? "Agendamento automático da varredura ClamAV desativado."
+            : "Agendamento automático da varredura ClamAV salvo com sucesso.",
         state,
       });
     }
