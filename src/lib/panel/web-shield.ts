@@ -178,20 +178,29 @@ function normalizeBanTimings(raw?: Partial<Fail2banTimingConfig>): Fail2banTimin
   };
 }
 
-function extractRealClamavError(stderr: string, statusNum: number | null, fallbackMsg: string): string | undefined {
+function extractRealClamavError(
+  stderr: string,
+  statusNum: number | null,
+  domain: string,
+  opts?: { killed?: boolean; signal?: string; code?: unknown }
+): string | undefined {
+  if (opts?.killed || opts?.signal === "SIGTERM" || opts?.code === "ETIMEDOUT") {
+    return `Tempo limite (10 min) excedido ao escanear ${domain}.`;
+  }
+  const cleaned = stderr.replace(/LibClamAV Warning:\s*cli_realpath:\s*Invalid arguments\.?/gi, "");
   const meaningful = Array.from(
     new Set(
-      stderr
+      cleaned
         .split(/\r?\n/)
         .map((l) => l.trim())
-        .filter((l) => l && !/LibClamAV Warning:\s*cli_realpath:\s*Invalid arguments/i.test(l))
+        .filter(Boolean)
     )
   );
   if (statusNum === 1) return undefined;
   if (statusNum === 2 && meaningful.length === 0) return undefined;
-  if (meaningful.length > 0) return meaningful.join(" · ").slice(0, 240);
-  const reason = statusNum !== null ? `código ${statusNum}` : fallbackMsg || "erro desconhecido";
-  return `ClamAV falhou (${reason})`.slice(0, 240);
+  if (meaningful.length > 0) return `${domain}: ${meaningful.join(" · ")}`.slice(0, 240);
+  const reason = statusNum !== null ? `código ${statusNum}` : String(opts?.code || "erro de execução");
+  return `${domain}: ClamAV falhou (${reason})`.slice(0, 240);
 }
 
 function normalizeScanSchedule(raw?: Partial<ScanScheduleConfig>, cronExists?: boolean): ScanScheduleConfig {
@@ -820,9 +829,12 @@ export async function runWebMalwareScan(): Promise<WebShieldScanReport> {
         ? ["--multiscan", "--fdpass", "--no-summary", "--infected", pub]
         : ["-r", "--no-summary", "--infected", pub];
     try {
-      await execFileAsync(cmd, args, { timeout: 180_000, maxBuffer: 10 * 1024 * 1024 });
+      await execFileAsync(cmd, args, { timeout: 600_000, maxBuffer: 25 * 1024 * 1024 });
     } catch (err: unknown) {
-      const errObj = typeof err === "object" && err ? (err as { code?: unknown; stdout?: unknown; stderr?: unknown; message?: unknown }) : {};
+      const errObj =
+        typeof err === "object" && err
+          ? (err as { code?: unknown; killed?: boolean; signal?: string; stdout?: unknown; stderr?: unknown })
+          : {};
       const stdout = String(errObj.stdout || "");
       const stderr = String(errObj.stderr || "").trim();
       const statusNum = typeof errObj.code === "number" ? errObj.code : null;
@@ -851,7 +863,11 @@ export async function runWebMalwareScan(): Promise<WebShieldScanReport> {
         });
       }
 
-      const realErr = extractRealClamavError(stderr, statusNum, String(errObj.code || errObj.message || ""));
+      const realErr = extractRealClamavError(stderr, statusNum, domain, {
+        killed: Boolean(errObj.killed),
+        signal: errObj.signal,
+        code: errObj.code,
+      });
       if (realErr && !scanErrors.includes(realErr)) {
         scanErrors.push(realErr);
       }
@@ -1030,7 +1046,7 @@ try {
       ? ["--multiscan", "--fdpass", "--no-summary", "--infected", s.pub]
       : ["-r", "--no-summary", "--infected", s.pub];
     try {
-      execFileSync(engine, args, { encoding: "utf8", timeout: 180000, maxBuffer: 10 * 1024 * 1024 });
+      execFileSync(engine, args, { encoding: "utf8", timeout: 600000, maxBuffer: 25 * 1024 * 1024 });
     } catch (err) {
       const stdout = String(err?.stdout || "");
       const stderr = String(err?.stderr || "").trim();
@@ -1046,10 +1062,14 @@ try {
           detector: "clamav", signature, severity: "high",
         });
       }
-      const meaningful = Array.from(new Set(stderr.split(/\\r?\\n/).map((l) => l.trim()).filter((l) => l && !/LibClamAV Warning:\\s*cli_realpath:\\s*Invalid arguments/i.test(l))));
-      if (statusNum !== 1 && !(statusNum === 2 && meaningful.length === 0)) {
-        const reason = statusNum !== null ? \`código \${statusNum}\` : String(err?.code || err?.message || "erro");
-        const msg = meaningful.length > 0 ? meaningful.join(" · ") : \`ClamAV falhou (\${reason})\`;
+      const cleaned = stderr.replace(/LibClamAV Warning:\\s*cli_realpath:\\s*Invalid arguments\\.?/gi, "");
+      const meaningful = Array.from(new Set(cleaned.split(/\\r?\\n/).map((l) => l.trim()).filter(Boolean)));
+      if (err?.killed || err?.signal === "SIGTERM" || err?.code === "ETIMEDOUT") {
+        const msg = \`Tempo limite (10 min) excedido ao escanear \${s.domain}.\`;
+        if (!scanErrors.includes(msg)) scanErrors.push(msg);
+      } else if (statusNum !== 1 && !(statusNum === 2 && meaningful.length === 0)) {
+        const reason = statusNum !== null ? \`código \${statusNum}\` : String(err?.code || "erro");
+        const msg = meaningful.length > 0 ? \`\${s.domain}: \${meaningful.join(" · ")}\` : \`\${s.domain}: ClamAV falhou (\${reason})\`;
         if (!scanErrors.includes(msg)) scanErrors.push(msg);
       }
     }
