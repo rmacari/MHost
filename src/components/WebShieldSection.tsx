@@ -157,8 +157,20 @@ export function WebShieldSection() {
 
   const activeJails = state?.jails.filter((j) => j.enabled).length ?? 0;
   const totalBanned = state?.jails.reduce((acc, j) => acc + j.currentlyBanned, 0) ?? 0;
+  const eligibleDomains = (state?.domains ?? []).filter((d) => d.owner !== "mhostadmin");
+  const panelDomainsCount = (state?.domains.length ?? 0) - eligibleDomains.length;
+  const protectedEligible = eligibleDomains.filter((d) => d.mode !== "off").length;
   const protectedDomains = state?.domains.filter((d) => d.mode !== "off").length ?? 0;
   const totalDomains = state?.domains.length ?? 0;
+  const shieldStatus: "active" | "partial" | "off" =
+    state &&
+    activeJails === 3 &&
+    protectedEligible === eligibleDomains.length &&
+    Boolean(state.scan.scheduleEnabled)
+      ? "active"
+      : activeJails > 0 || protectedDomains > 0 || Boolean(state?.scan.scheduleEnabled)
+        ? "partial"
+        : "off";
   const activeFindings = state?.scan.findings.filter((f) => !f.whitelisted) ?? [];
   const filteredDomains = (state?.domains ?? []).filter((d) => {
     const q = domainQuery.trim().toLowerCase();
@@ -181,6 +193,16 @@ export function WebShieldSection() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {shieldStatus === "active" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 px-3 py-1.5 text-xs font-semibold">
+              <CheckCircle2 className="h-3.5 w-3.5" />Proteção Recomendada Ativa
+            </span>
+          )}
+          {shieldStatus === "partial" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 px-3 py-1.5 text-xs font-semibold">
+              <AlertTriangle className="h-3.5 w-3.5" />Proteção Parcial
+            </span>
+          )}
           <button
             type="button"
             disabled={loading || busyKey !== null}
@@ -193,10 +215,16 @@ export function WebShieldSection() {
             type="button"
             disabled={loading || busyKey !== null}
             onClick={() => void handleEnableRecommended()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
+            className={
+              shieldStatus === "active"
+                ? "inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-3 py-2 text-xs font-medium disabled:opacity-50"
+                : shieldStatus === "partial"
+                  ? "inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
+                  : "inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
+            }
           >
             {busyKey === "enable-recommended" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
-            Ativar Proteção Recomendada
+            {shieldStatus === "active" ? "Reaplicar" : shieldStatus === "partial" ? "Completar Proteção" : "Ativar Proteção Recomendada"}
           </button>
         </div>
       </div>
@@ -226,8 +254,8 @@ export function WebShieldSection() {
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1">
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
             <span>CAMADA 2 · NGINX WAF LEVE</span>
-            <span className={`rounded-full px-2 py-0.5 ${protectedDomains > 0 ? "bg-emerald-50 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>
-              {protectedDomains}/{totalDomains} domínios
+            <span className={`rounded-full px-2 py-0.5 ${protectedEligible > 0 ? "bg-emerald-50 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>
+              {protectedEligible}/{eligibleDomains.length} sites{panelDomainsCount > 0 ? ` (+${panelDomainsCount} painel)` : ""}
             </span>
           </div>
           <div className="text-lg font-bold text-slate-900">4 Regras Seguras</div>
