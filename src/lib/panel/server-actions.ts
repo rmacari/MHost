@@ -144,6 +144,16 @@ export async function saveAntiSpamConfig(p: Record<string, string>) {
   }
   const autolearn = p.autolearn === "true" ? "true" : "false";
   const clamav = p.clamavEnabled === "true";
+  const eximSpamScore = Math.round(addHeader * 10);
+  const eximRejectScore = Math.round(reject * 10);
+
+  const syncEximScores = [
+    `if [ -f /etc/exim4/exim4.conf.template ]; then`,
+    `cp -a /etc/exim4/exim4.conf.template /etc/exim4/exim4.conf.template.bak-mhost`,
+    `sed -i -E "s/^#?SPAM_SCORE\\s*=.*/SPAM_SCORE = ${eximSpamScore}/; s/^#?SPAM_REJECT_SCORE\\s*=.*/SPAM_REJECT_SCORE = ${eximRejectScore}/" /etc/exim4/exim4.conf.template`,
+    `if exim4 -bV >/dev/null 2>&1; then systemctl reload exim4 2>/dev/null || systemctl restart exim4 2>/dev/null || true; else mv -f /etc/exim4/exim4.conf.template.bak-mhost /etc/exim4/exim4.conf.template; exit 1; fi`,
+    `fi`,
+  ].join("; ");
 
   const cmd = [
     `printf "reject = %s;\\nadd_header = %s;\\ngreylist = %s;\\n" "${reject}" "${addHeader}" "${greylist}" > /etc/rspamd/local.d/actions.conf`,
@@ -165,6 +175,7 @@ MHOST_WHITELIST_FROM {
 EOF`,
     "touch /etc/rspamd/local.d/mhost_blacklist.map /etc/rspamd/local.d/mhost_whitelist.map",
     "systemctl reload rspamd",
+    syncEximScores,
   ].join(" && ");
 
   return runOnHost(cmd, 20000);
