@@ -1,7 +1,8 @@
 "use client";
 
-import { Clock, Filter, MailPlus, Plus, Save, Search, Settings, ShieldCheck, Trash2, Users, X } from "lucide-react";
-import { useState } from "react";
+import { Clock, Filter, MailPlus, Monitor, Moon, Palette, Plus, Save, Search, Settings, ShieldCheck, Sun, Trash2, Users, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { applyThemeMode, subscribeSystemTheme, type ThemeMode } from "@/lib/theme";
 import type { ExternalAccountSummary } from "./ExternalMailAccountModal";
 
 export type ReadReceiptPolicy = "never" | "ask" | "auto";
@@ -102,6 +103,11 @@ export function MailSettingsModal({
   const [trashRetentionDays, setTrashRetentionDays] = useState<number>(initial.trashRetentionDays ?? 30);
   const [spamRetentionDays, setSpamRetentionDays] = useState<number>(initial.spamRetentionDays ?? 30);
   const [autoCheckMinutes, setAutoCheckMinutes] = useState<number>(initial.autoCheckMinutes ?? 5);
+  const [themeMode, setThemeMode] = useState<ThemeMode>("auto");
+
+  useEffect(() => {
+    return subscribeSystemTheme((m) => setThemeMode(m));
+  }, []);
   const [unifiedInbox, setUnifiedInbox] = useState<boolean>(Boolean(initial.unifiedInbox));
   const [unifiedDisplayStyle, setUnifiedDisplayStyle] = useState<"badge" | "color">(
     initial.unifiedDisplayStyle === "color" ? "color" : "badge"
@@ -327,6 +333,47 @@ export function MailSettingsModal({
                     Impede que remetentes saibam automaticamente quando você abriu a mensagem.
                   </p>
                 </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                    <Palette className="h-4 w-4 text-teal-600" />Aparência (Modo Diurno / Noturno)
+                  </div>
+                  <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700">
+                    Padrão: Automático
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: "auto", label: "Automático", sub: "Segue o sistema", Icon: Monitor, iconCls: "text-teal-600" },
+                      { id: "light", label: "Diurno", sub: "Sempre claro", Icon: Sun, iconCls: "text-amber-500" },
+                      { id: "dark", label: "Noturno", sub: "Sempre escuro", Icon: Moon, iconCls: "text-indigo-400" },
+                    ] as const
+                  ).map(({ id, label, sub, Icon, iconCls }) => {
+                    const active = themeMode === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => { setThemeMode(id); applyThemeMode(id); }}
+                        className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-2 text-center transition ${
+                          active
+                            ? "border-teal-500 bg-teal-50 text-teal-700 shadow-xs"
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        <Icon className={`h-3.5 w-3.5 ${iconCls}`} />
+                        <span className="text-xs font-bold">{label}</span>
+                        <span className="text-[10px] text-slate-500">{sub}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Aplicado instantaneamente ao MHost Mail e sincronizado com o botão do topo.
+                </p>
               </div>
 
               <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-3">

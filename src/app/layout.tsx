@@ -24,8 +24,10 @@ export const metadata: Metadata = {
 const themeInitScript = `
 (function(){
   try {
-    var t = localStorage.getItem('mhost-theme');
-    if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+    var raw = localStorage.getItem('mhost-theme');
+    var mode = (raw === 'dark' || raw === 'light' || raw === 'auto') ? raw : 'auto';
+    document.documentElement.dataset.themeMode = mode;
+    if (mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
       document.documentElement.classList.add('dark');
     }
     var cs = localStorage.getItem('mhost-card-style');

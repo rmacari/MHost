@@ -1,11 +1,12 @@
 "use client";
 
-import { Bell, Globe, Mail, MessageSquare, Moon, Palette, Plus, Save, Shield, Sun, Trash2, User } from "lucide-react";
+import { Bell, Globe, Mail, MessageSquare, Monitor, Moon, Palette, Plus, Save, Shield, Sun, Trash2, User } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { normalizeLocale, SUPPORTED_LOCALES, type LocaleCode } from "@/i18n";
 import { useI18n } from "@/i18n/context";
 import type { PanelRole } from "@/lib/auth";
 import type { HostingOverview } from "@/lib/panel/types";
+import { applyThemeMode, subscribeSystemTheme, type ThemeMode } from "@/lib/theme";
 import { useDialog } from "./DialogProvider";
 import { InlineNotice } from "./InlineNotice";
 
@@ -33,26 +34,25 @@ export function ProfileAndNotificationsView({
   const [selectedLocale, setSelectedLocale] = useState<LocaleCode>(locale);
   const [webmailClient, setWebmailClient] = useState<"" | "mhost" | "roundcube">("");
   const [effectiveWebmail, setEffectiveWebmail] = useState<"mhost" | "roundcube">("mhost");
-  const [darkMode, setDarkMode] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>("auto");
   const [cardStyle, setCardStyle] = useState<"accent" | "clean">("accent");
   const [cardScope, setCardScope] = useState<"all" | "domains">("all");
 
   useEffect(() => {
-    const syncTheme = () => {
-      setDarkMode(document.documentElement.classList.contains("dark"));
+    const syncCards = () => {
       setCardStyle(document.documentElement.dataset.cardStyle === "clean" ? "clean" : "accent");
       setCardScope(document.documentElement.dataset.cardScope === "domains" ? "domains" : "all");
     };
-    syncTheme();
-    window.addEventListener("mhost-theme-change", syncTheme);
-    return () => window.removeEventListener("mhost-theme-change", syncTheme);
+    const unsub = subscribeSystemTheme((mode) => {
+      setThemeMode(mode);
+      syncCards();
+    });
+    return unsub;
   }, []);
 
-  function applyColorMode(nextDark: boolean) {
-    setDarkMode(nextDark);
-    document.documentElement.classList.toggle("dark", nextDark);
-    try { localStorage.setItem("mhost-theme", nextDark ? "dark" : "light"); } catch { /* ignore */ }
-    window.dispatchEvent(new Event("mhost-theme-change"));
+  function applyColorMode(nextMode: ThemeMode) {
+    setThemeMode(nextMode);
+    applyThemeMode(nextMode);
   }
 
   function applyCardStyle(nextStyle: "accent" | "clean") {
@@ -326,27 +326,43 @@ export function ProfileAndNotificationsView({
               <p className="text-[11px] text-slate-500 mt-0.5">Escolha o modo de cor e o estilo de contorno dos cards (aplicado instantaneamente).</p>
             </div>
             <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-slate-500">Modo de cor</span>
-              <div className="grid grid-cols-2 gap-2 text-xs">
+              <span className="text-[11px] font-medium text-slate-500">Modo de cor (Painel + MHost Mail)</span>
+              <div className="grid grid-cols-3 gap-2 text-xs">
                 <button
                   type="button"
-                  onClick={() => applyColorMode(false)}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-semibold transition-colors ${
-                    !darkMode ? "border-teal-500 bg-teal-50 text-teal-700" : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                  onClick={() => applyColorMode("auto")}
+                  className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-2.5 py-2 font-semibold transition-colors ${
+                    themeMode === "auto" ? "border-teal-500 bg-teal-50 text-teal-700" : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
                   }`}
                 >
-                  <Sun className="h-3.5 w-3.5 text-amber-500" />Modo Diurno
+                  <Monitor className="h-3.5 w-3.5 text-teal-600" />
+                  <span>Automático</span>
+                  <span className="text-[10px] font-normal text-slate-500">Padrão</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => applyColorMode(true)}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-semibold transition-colors ${
-                    darkMode ? "border-teal-500 bg-teal-50 text-teal-700" : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                  onClick={() => applyColorMode("light")}
+                  className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-2.5 py-2 font-semibold transition-colors ${
+                    themeMode === "light" ? "border-teal-500 bg-teal-50 text-teal-700" : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
                   }`}
                 >
-                  <Moon className="h-3.5 w-3.5 text-indigo-400" />Modo Noturno
+                  <Sun className="h-3.5 w-3.5 text-amber-500" />
+                  <span>Diurno</span>
+                  <span className="text-[10px] font-normal text-slate-500">Claro</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyColorMode("dark")}
+                  className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-2.5 py-2 font-semibold transition-colors ${
+                    themeMode === "dark" ? "border-teal-500 bg-teal-50 text-teal-700" : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5 text-indigo-400" />
+                  <span>Noturno</span>
+                  <span className="text-[10px] font-normal text-slate-500">Escuro</span>
                 </button>
               </div>
+              <p className="text-[11px] text-slate-400">Em Automático, alterna sozinho conforme o tema claro/escuro do seu sistema operacional.</p>
             </div>
             <div className="space-y-1.5">
               <span className="text-[11px] font-medium text-slate-500">Estilo dos cards</span>

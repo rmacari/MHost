@@ -1,48 +1,51 @@
 "use client";
 
-import { Moon, Sun } from "lucide-react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
+import { applyThemeMode, subscribeSystemTheme, type ThemeMode } from "@/lib/theme";
+
+const NEXT_MODE: Record<ThemeMode, ThemeMode> = {
+  auto: "light",
+  light: "dark",
+  dark: "auto",
+};
 
 export function ThemeToggle() {
-  const [dark, setDark] = useState(false);
+  const [mode, setMode] = useState<ThemeMode>("auto");
 
   useEffect(() => {
-    const sync = () => setDark(document.documentElement.classList.contains("dark"));
-    sync();
-    window.addEventListener("mhost-theme-change", sync);
-    return () => window.removeEventListener("mhost-theme-change", sync);
+    return subscribeSystemTheme((m) => setMode(m));
   }, []);
 
-  function toggle() {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    try {
-      localStorage.setItem("mhost-theme", next ? "dark" : "light");
-    } catch {
-      // ignore storage errors
-    }
-    window.dispatchEvent(new Event("mhost-theme-change"));
+  function cycle() {
+    const next = NEXT_MODE[mode];
+    setMode(next);
+    applyThemeMode(next);
   }
+
+  const label = mode === "auto" ? "Auto" : mode === "light" ? "Diurno" : "Noturno";
+  const title =
+    mode === "auto"
+      ? "Tema Automático (segue o sistema) — clique para Modo Diurno"
+      : mode === "light"
+        ? "Modo Diurno — clique para Modo Noturno"
+        : "Modo Noturno — clique para Tema Automático";
 
   return (
     <button
       type="button"
-      onClick={toggle}
-      title={dark ? "Mudar para Modo Diurno" : "Mudar para Modo Noturno"}
-      className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+      onClick={cycle}
+      title={title}
+      className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
     >
-      {dark ? (
-        <>
-          <Sun className="h-4 w-4 text-amber-400" />
-          <span>Diurno</span>
-        </>
+      {mode === "auto" ? (
+        <Monitor className="h-3.5 w-3.5 text-teal-600" />
+      ) : mode === "light" ? (
+        <Sun className="h-3.5 w-3.5 text-amber-500" />
       ) : (
-        <>
-          <Moon className="h-4 w-4 text-indigo-500" />
-          <span>Noturno</span>
-        </>
+        <Moon className="h-3.5 w-3.5 text-indigo-400" />
       )}
+      <span>{label}</span>
     </button>
   );
 }
