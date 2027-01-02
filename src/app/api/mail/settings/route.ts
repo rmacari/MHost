@@ -119,7 +119,7 @@ async function syncDovecotSieve(owner: string, domain: string, account: string, 
 
   fs.mkdirSync(sieveDir, { recursive: true });
   fs.writeFileSync(scriptPath, lines.join("\n"), "utf8");
-  await execFileAsync("/usr/bin/sievec", [scriptPath], { timeout: 10000 });
+  await execFileAsync("/usr/bin/sievec", ["-o", `mail_location=maildir:${mailDir}`, scriptPath], { timeout: 10000 });
   try {
     if (fs.existsSync(activeLink) || fs.lstatSync(activeLink).isSymbolicLink()) fs.unlinkSync(activeLink);
   } catch {
