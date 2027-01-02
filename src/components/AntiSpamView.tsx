@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, CheckCircle2, FileCode2, Pencil, Plus, RefreshCw, Save, ShieldCheck, Trash2, X } from "lucide-react";
+import { Ban, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileCode2, Loader2, Pencil, Plus, RefreshCw, Save, Search, ShieldCheck, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import type { HostingOverview } from "@/lib/panel/types";
 import { AntiSpamScannerCard } from "./AntiSpamScannerCard";
@@ -22,6 +22,12 @@ export function AntiSpamView({ data, onAction, onReload, busy }: Props) {
   const [clamavEnabled, setClamavEnabled] = useState(data.antispamConfig.clamavEnabled);
   const [target, setTarget] = useState("");
   const [ruleType, setRuleType] = useState<"block" | "allow">("block");
+  const [ruleFilter, setRuleFilter] = useState<"all" | "block" | "allow">("all");
+  const [ruleSearch, setRuleSearch] = useState("");
+  const [rulePage, setRulePage] = useState(1);
+  const [rulePerPage, setRulePerPage] = useState(18);
+  const [listCollapsed, setListCollapsed] = useState(false);
+  const [removingKey, setRemovingKey] = useState<string | null>(null);
   const [editingFile, setEditingFile] = useState<{ name: string; content: string } | null>(null);
   const [cfBusy, setCfBusy] = useState(false);
   const [cfMsg, setCfMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -188,7 +194,20 @@ export function AntiSpamView({ data, onAction, onReload, busy }: Props) {
       </form>
 
       <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-4">
-        <h2 className="text-base font-semibold text-slate-900">Lista Negra & Lista Branca (Multimap real)</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-slate-900">Lista Negra &amp; Lista Branca (Multimap real)</h2>
+          {data.antispamRules.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setListCollapsed((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-3 py-1.5 text-xs font-medium"
+            >
+              {listCollapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+              {listCollapsed ? `Expandir lista (${data.antispamRules.length})` : `Recolher lista (${data.antispamRules.length})`}
+            </button>
+          )}
+        </div>
+
         <form onSubmit={addRule} className="flex flex-wrap gap-3">
           <select value={ruleType} onChange={(e) => setRuleType(e.target.value as "block" | "allow")} className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm bg-white">
             <option value="block">Bloquear (Lista negra)</option>
@@ -200,23 +219,137 @@ export function AntiSpamView({ data, onAction, onReload, busy }: Props) {
           </button>
         </form>
 
-        {data.antispamRules.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {data.antispamRules.map((r, i) => (
-              <div key={`${r.target}-${i}`} className="rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-                <span className="font-mono truncate">{r.target}</span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${r.type === "block" ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
-                    {r.type === "block" ? "Bloqueado" : "Liberado"}
-                  </span>
-                  <button type="button" disabled={busy} onClick={() => onAction("antispam-remove", { target: r.target, ruleType: r.type })} className="text-rose-500 hover:text-rose-700">
-                    <Trash2 className="h-3.5 w-3.5" />
+        {!listCollapsed && data.antispamRules.length > 0 && (() => {
+          const blockCount = data.antispamRules.filter((r) => r.type === "block").length;
+          const allowCount = data.antispamRules.filter((r) => r.type === "allow").length;
+          const q = ruleSearch.trim().toLowerCase();
+          const filtered = data.antispamRules.filter((r) => {
+            if (ruleFilter !== "all" && r.type !== ruleFilter) return false;
+            if (q && !r.target.toLowerCase().includes(q)) return false;
+            return true;
+          });
+          const totalPages = Math.max(1, Math.ceil(filtered.length / rulePerPage));
+          const safePage = Math.min(rulePage, totalPages);
+          const startIdx = (safePage - 1) * rulePerPage;
+          const pageItems = filtered.slice(startIdx, startIdx + rulePerPage);
+
+          return (
+            <div className="space-y-3 pt-2 border-t border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {(
+                    [
+                      { id: "all", label: `Todos (${data.antispamRules.length})` },
+                      { id: "block", label: `Bloqueados (${blockCount})` },
+                      { id: "allow", label: `Liberados (${allowCount})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => { setRuleFilter(f.id); setRulePage(1); }}
+                      className={`rounded-xl px-3 py-1.5 font-semibold border transition ${
+                        ruleFilter === f.id
+                          ? "bg-teal-600 border-teal-600 text-white"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      value={ruleSearch}
+                      onChange={(e) => { setRuleSearch(e.target.value); setRulePage(1); }}
+                      placeholder="Filtrar domínio ou e-mail..."
+                      className="rounded-xl border border-slate-200 pl-8 pr-3 py-1.5 text-xs w-56"
+                    />
+                  </div>
+                  <select
+                    value={rulePerPage}
+                    onChange={(e) => { setRulePerPage(Number(e.target.value)); setRulePage(1); }}
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value={12}>12 / pág</option>
+                    <option value={18}>18 / pág</option>
+                    <option value={36}>36 / pág</option>
+                  </select>
+                </div>
+              </div>
+
+              {pageItems.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                  Nenhuma regra encontrada para este filtro.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {pageItems.map((r, i) => {
+                    const rowKey = `${r.type}:${r.target}`;
+                    const isRemoving = removingKey === rowKey;
+                    return (
+                      <div
+                        key={`${rowKey}-${i}`}
+                        title={r.target}
+                        className={`rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs transition ${isRemoving ? "opacity-50" : ""}`}
+                      >
+                        <span className="font-mono truncate">{r.target}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${r.type === "block" ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
+                            {r.type === "block" ? "Bloqueado" : "Liberado"}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busy || isRemoving}
+                            title="Remover regra"
+                            onClick={async () => {
+                              setRemovingKey(rowKey);
+                              try {
+                                await onAction("antispam-remove", { target: r.target, ruleType: r.type });
+                              } finally {
+                                setRemovingKey(null);
+                              }
+                            }}
+                            className="text-rose-500 hover:text-rose-700 disabled:opacity-50"
+                          >
+                            {isRemoving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-xs text-slate-500">
+                <span>
+                  Mostrando {filtered.length === 0 ? 0 : startIdx + 1}–{Math.min(startIdx + rulePerPage, filtered.length)} de {filtered.length} regra(s)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setRulePage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-2.5 py-1 font-medium disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />Anterior
+                  </button>
+                  <span className="font-mono px-2 text-slate-700">{safePage} / {totalPages}</span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setRulePage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-2.5 py-1 font-medium disabled:opacity-40"
+                  >
+                    Próxima<ChevronRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
+            </div>
+          );
+        })()}
       </div>
 
       <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-3">
