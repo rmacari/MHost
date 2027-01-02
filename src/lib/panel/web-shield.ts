@@ -1,0 +1,887 @@
+import { execFile } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { promisify } from "node:util";
+import { safeToken } from "./local-hestia";
+
+const execFileAsync = promisify(execFile);
+
+export type WafMode = "off" | "monitor" | "block";
+export type WebShieldJailId = "mhost-wp-login" | "mhost-web-scanner" | "mhost-xmlrpc-flood";
+
+export interface DomainWafRules {
+  sensitiveFiles: boolean;
+  phpInUploads: boolean;
+  blockXmlRpc: boolean;
+  sqliTraversal: boolean;
+}
+
+export interface DomainWafState {
+  owner: string;
+  domain: string;
+  stack: string[];
+  hasJetpack: boolean;
+  hasCustomSecurity: boolean;
+  mode: WafMode;
+  rules: DomainWafRules;
+}
+
+export interface WebShieldJailStatus {
+  id: WebShieldJailId;
+  label: string;
+  description: string;
+  enabled: boolean;
+  currentlyBanned: number;
+  totalBanned: number;
+}
+
+export interface WebShieldFinding {
+  id: string;
+  owner: string;
+  domain: string;
+  relativePath: string;
+  fullPath: string;
+  sizeBytes: number;
+  detector: "clamav" | "uploads-php";
+  signature: string;
+  severity: "high" | "medium" | "low";
+  whitelisted?: boolean;
+}
+
+export interface WebShieldScanReport {
+  status?: "idle" | "running";
+  startedAt?: string | null;
+  lastRunAt: string | null;
+  engine: "clamdscan" | "clamscan" | "none";
+  scannedDomains: number;
+  findings: WebShieldFinding[];
+  scheduleEnabled: boolean;
+  error?: string;
+}
+
+export interface WebShieldState {
+  cloudflareRealIpActive: boolean;
+  clamavActive: boolean;
+  fail2banActive: boolean;
+  jails: WebShieldJailStatus[];
+  domains: DomainWafState[];
+  scan: WebShieldScanReport;
+}
+
+const STATE_DIR = "/var/lib/mhost";
+const CONFIG_FILE = path.join(STATE_DIR, "web-shield-config.json");
+const SCAN_FILE = path.join(STATE_DIR, "web-shield-scan.json");
+const QUARANTINE_DIR = path.join(STATE_DIR, "quarantine");
+const CRON_FILE = "/etc/cron.d/mhost-web-shield-scan";
+const JAIL_FILE = "/etc/fail2ban/jail.d/mhost-web-shield.local";
+
+interface PersistedConfig {
+  jails: Record<WebShieldJailId, boolean>;
+  domains: Record<string, { mode: WafMode; rules: DomainWafRules }>;
+  whitelistedPaths: string[];
+}
+
+function assertStrictOwner(raw: string): string {
+  const val = safeToken(raw, "Cliente");
+  if (!/^[a-zA-Z0-9._-]{1,32}$/.test(val)) {
+    throw new Error("Nome de cliente inválido.");
+  }
+  return val;
+}
+
+function assertStrictDomain(raw: string): string {
+  const val = safeToken(raw, "Domínio").toLowerCase();
+  if (!/^[a-z0-9.-]{3,120}$/.test(val) || !val.includes(".") || val.startsWith(".") || val.endsWith(".")) {
+    throw new Error("Nome de domínio inválido.");
+  }
+  return val;
+}
+
+function ensureStateDir(): void {
+  if (!fs.existsSync(STATE_DIR)) {
+    fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o750 });
+  }
+}
+
+function readConfig(): PersistedConfig {
+  const defaults: PersistedConfig = {
+    jails: {
+      "mhost-wp-login": false,
+      "mhost-web-scanner": false,
+      "mhost-xmlrpc-flood": false,
+    },
+    domains: {},
+    whitelistedPaths: [],
+  };
+  try {
+    if (!fs.existsSync(CONFIG_FILE)) return defaults;
+    const raw = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8")) as Partial<PersistedConfig>;
+    return {
+      jails: { ...defaults.jails, ...(raw.jails || {}) },
+      domains: raw.domains || {},
+      whitelistedPaths: Array.isArray(raw.whitelistedPaths) ? raw.whitelistedPaths : [],
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveConfig(cfg: PersistedConfig): void {
+  ensureStateDir();
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2), { mode: 0o640 });
+}
+
+async function isServiceActive(name: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync("systemctl", ["is-active", name], { timeout: 5000 });
+    return stdout.trim() === "active";
+  } catch {
+    return false;
+  }
+}
+
+function detectCloudflareRealIp(): { active: boolean; cidrs: string[] } {
+  const cidrs: string[] = [];
+  try {
+    if (fs.existsSync("/etc/nginx/conf.d/cloudflare.inc")) {
+      const content = fs.readFileSync("/etc/nginx/conf.d/cloudflare.inc", "utf8");
+      for (const line of content.split("\n")) {
+        const m = line.match(/^\s*set_real_ip_from\s+([^;\s]+);/);
+        if (m) cidrs.push(m[1]);
+      }
+      const hasHeader = /real_ip_header\s+CF-Connecting-IP\s*;/.test(content);
+      return { active: hasHeader && cidrs.length > 0, cidrs };
+    }
+  } catch {
+    // ignore
+  }
+  return { active: false, cidrs };
+}
+
+function findingId(fullPath: string): string {
+  return crypto.createHash("sha256").update(fullPath).digest("hex").slice(0, 16);
+}
+
+function collectFail2banIgnoreIps(): string[] {
+  const set = new Set<string>(["127.0.0.1/8", "::1", "192.0.64.0/18"]); // loopback + Automattic/Jetpack
+  for (const cidr of detectCloudflareRealIp().cidrs) {
+    set.add(cidr);
+  }
+  // Whitelist gerenciada pelo painel MHost (/etc/mhost-whitelist.txt)
+  try {
+    if (fs.existsSync("/etc/mhost-whitelist.txt")) {
+      const wl = fs.readFileSync("/etc/mhost-whitelist.txt", "utf8");
+      for (const line of wl.split("\n")) {
+        const ip = line.trim();
+        if (ip && !ip.startsWith("#")) set.add(ip);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (fs.existsSync("/etc/fail2ban/jail.local")) {
+      const text = fs.readFileSync("/etc/fail2ban/jail.local", "utf8");
+      const m = text.match(/^\s*ignoreip\s*=\s*(.+)$/m);
+      if (m) {
+        for (const tok of m[1].trim().split(/\s+/)) {
+          if (tok) set.add(tok);
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return Array.from(set);
+}
+
+const JAIL_META: Record<WebShieldJailId, { label: string; description: string; filter: string; maxretry: number; findtime: number; bantime: number }> = {
+  "mhost-wp-login": {
+    label: "mhost-wp-login",
+    description: "Bloqueia força bruta em POST /wp-login.php com falha (10 tentativas 200 em 5 min → ban 1h).",
+    filter: `[Definition]\nfailregex = ^<HOST> \\S+ \\S+ \\[.*\\] "POST /wp-login\\.php[^"]*" 200\nignoreregex =\n`,
+    maxretry: 10,
+    findtime: 300,
+    bantime: 3600,
+  },
+  "mhost-web-scanner": {
+    label: "mhost-web-scanner",
+    description: "Bloqueia robôs varrendo /.env, /.git/, wp-config.php.bak, phpinfo.php e eval-stdin.php (5 hits → ban 6h).",
+    filter: `[Definition]\nfailregex = ^<HOST> \\S+ \\S+ \\[.*\\] "(?:GET|POST|HEAD) /(?:(?:\\.env|\\.git/|\\.svn/|wp-config\\.php(?:\\.bak|\\.old|~)|phpinfo\\.php|vendor/phpunit/phpunit/src/Util/PHP/eval-stdin\\.php|adminer\\.php)[^"]*)" (?:403|404)\nignoreregex =\n`,
+    maxretry: 5,
+    findtime: 600,
+    bantime: 21600,
+  },
+  "mhost-xmlrpc-flood": {
+    label: "mhost-xmlrpc-flood",
+    description: "Bloqueia flood em POST /xmlrpc.php (15+ hits em 2 min → ban 2h), preservando IPs oficiais do Jetpack.",
+    filter: `[Definition]\nfailregex = ^<HOST> \\S+ \\S+ \\[.*\\] "POST /xmlrpc\\.php\nignoreregex =\n`,
+    maxretry: 15,
+    findtime: 120,
+    bantime: 7200,
+  },
+};
+
+async function readJailCounts(id: WebShieldJailId): Promise<{ active: boolean; current: number; total: number }> {
+  try {
+    const { stdout } = await execFileAsync("fail2ban-client", ["status", id], { timeout: 5000 });
+    const cur = Number(stdout.match(/Currently banned:\s*(\d+)/)?.[1] || 0);
+    const tot = Number(stdout.match(/Total banned:\s*(\d+)/)?.[1] || 0);
+    return { active: true, current: cur, total: tot };
+  } catch {
+    return { active: false, current: 0, total: 0 };
+  }
+}
+
+export async function syncFail2banWebJails(jails: Record<WebShieldJailId, boolean>): Promise<void> {
+  const backups = new Map<string, string | null>();
+  const touch = (filePath: string, content: string) => {
+    backups.set(filePath, fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : null);
+    fs.writeFileSync(filePath, content, { mode: 0o644 });
+  };
+
+  try {
+    const ignoreip = collectFail2banIgnoreIps().join(" ");
+    const sections: string[] = [
+      "# Managed by MHost Web Shield — do not edit manually",
+      "",
+    ];
+
+    for (const id of Object.keys(JAIL_META) as WebShieldJailId[]) {
+      const meta = JAIL_META[id];
+      touch(`/etc/fail2ban/filter.d/${id}.conf`, meta.filter);
+      sections.push(
+        `[${id}]`,
+        `enabled = ${jails[id] ? "true" : "false"}`,
+        `filter = ${id}`,
+        `port = http,https`,
+        `logpath = /var/log/apache2/domains/*.log`,
+        `ignoreip = ${ignoreip}`,
+        `maxretry = ${meta.maxretry}`,
+        `findtime = ${meta.findtime}`,
+        `bantime = ${meta.bantime}`,
+        `action = iptables[type=multiport, name=%(__name__)s, port="http,https", protocol=tcp]`,
+        ""
+      );
+    }
+
+    touch(JAIL_FILE, sections.join("\n"));
+    await execFileAsync("fail2ban-client", ["-t"], { timeout: 10000 });
+    await execFileAsync("fail2ban-client", ["reload"], { timeout: 15000 });
+
+    const cfg = readConfig();
+    cfg.jails = { ...jails };
+    saveConfig(cfg);
+  } catch (err) {
+    for (const [filePath, prev] of backups.entries()) {
+      try {
+        if (prev === null) {
+          if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        } else {
+          fs.writeFileSync(filePath, prev, { mode: 0o644 });
+        }
+      } catch {
+        // ignore rollback error
+      }
+    }
+    throw new Error(`Falha ao validar/recarregar Fail2ban (rollback aplicado): ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function detectDomainStack(owner: string, domain: string): { stack: string[]; hasJetpack: boolean; hasCustomSecurity: boolean } {
+  const pub = `/home/${owner}/web/${domain}/public_html`;
+  const confDir = `/home/${owner}/conf/web/${domain}`;
+  const stack: string[] = [];
+  let hasJetpack = false;
+
+  if (owner === "mhostadmin") {
+    stack.push("Painel MHost");
+  }
+  if (fs.existsSync(path.join(pub, "wp-config.php"))) stack.push("WP");
+  if (fs.existsSync(path.join(pub, "wp-content/plugins/elementor"))) stack.push("Elementor");
+  if (fs.existsSync(path.join(pub, "wp-content/plugins/woocommerce"))) stack.push("Woo");
+  if (fs.existsSync(path.join(pub, "wp-content/plugins/jetpack"))) {
+    stack.push("Jetpack");
+    hasJetpack = true;
+  }
+  if (fs.existsSync(path.join(pub, "artisan"))) stack.push("Laravel");
+  if (fs.existsSync(path.join(pub, "package.json"))) stack.push("Node");
+  if (fs.existsSync(path.join(pub, "crm"))) stack.push("CRM");
+  if (fs.existsSync(path.join(pub, "cloud"))) stack.push("Nextcloud");
+  if (fs.existsSync(path.join(pub, "dolibarr"))) stack.push("Dolibarr");
+  if (fs.existsSync(path.join(pub, "espo"))) stack.push("EspoCRM");
+  if (stack.length === 0) stack.push("PHP/Static");
+
+  const hasCustomSecurity = fs.existsSync(path.join(confDir, "nginx.ssl.conf_security"));
+  return { stack, hasJetpack, hasCustomSecurity };
+}
+
+function defaultRulesForDomain(stack: string[], hasJetpack: boolean): DomainWafRules {
+  const isWp = stack.includes("WP");
+  return {
+    sensitiveFiles: true,
+    phpInUploads: true,
+    blockXmlRpc: isWp && !hasJetpack,
+    sqliTraversal: true,
+  };
+}
+
+function buildNginxWafSnippet(mode: WafMode, rules: DomainWafRules): string | null {
+  if (mode === "off") return null;
+
+  // Modo MONITOR: nunca cria blocos location sem proxy_pass (evita servir .php cru ou quebrar proxy Apache2).
+  // Sinaliza apenas via variável/header no nível server, mantendo 100% do roteamento original e ACME /.well-known/.
+  if (mode === "monitor") {
+    const lines: string[] = [
+      `# MHost Web Shield WAF (MONITOR) — HestiaCP-safe include`,
+      `# Apenas marca header X-MHost-WAF sem interceptar proxy_pass nem /.well-known/.`,
+      `set $mhost_waf_hit "";`,
+    ];
+    if (rules.sensitiveFiles) {
+      lines.push(
+        `if ($request_uri ~* "/(?:\\.env(?:\\..*)?|\\.git(?:/.*)?|\\.svn(?:/.*)?|\\.hg(?:/.*)?|\\.ht(?:access|passwd)|wp-config\\.php(?:\\.bak|\\.old|~)|composer\\.(?:json|lock))(?:\\?|$)") {`,
+        `    set $mhost_waf_hit "sensitive-file";`,
+        `}`
+      );
+    }
+    if (rules.phpInUploads) {
+      lines.push(
+        `if ($request_uri ~* "/(?:wp-content/uploads|uploads)/.*\\.php(?:\\?|$)") {`,
+        `    set $mhost_waf_hit "php-in-uploads";`,
+        `}`
+      );
+    }
+    if (rules.blockXmlRpc) {
+      lines.push(
+        `if ($request_uri ~* "^/xmlrpc\\.php(?:\\?|$)") {`,
+        `    set $mhost_waf_hit "xmlrpc";`,
+        `}`
+      );
+    }
+    if (rules.sqliTraversal) {
+      lines.push(
+        `if ($query_string ~* "(?:\\.\\./|%2e%2e%2f|union(?:%20|\\+)+select|<script|%3cscript|/etc/passwd|base64_decode\\()") {`,
+        `    set $mhost_waf_hit "sqli-traversal";`,
+        `}`
+      );
+    }
+    lines.push(`add_header X-MHost-WAF $mhost_waf_hit always;`, "");
+    return lines.join("\n");
+  }
+
+  // Modo BLOCK: retorna 403 imediato (não conflita com /.well-known/acme-challenge/ nem inspeciona POST body).
+  const lines: string[] = [
+    `# MHost Web Shield WAF (BLOCK) — HestiaCP-safe include`,
+    `# Preserva /.well-known/acme-challenge/, /wp-json/, admin-ajax.php e corpos POST.`,
+    "",
+  ];
+
+  if (rules.sensitiveFiles) {
+    lines.push(
+      `# Bloqueia arquivos ocultos e sensiveis (.env, .git, backups, composer)`,
+      `location ~* /(?:\\.env(?:\\..*)?|\\.git(?:/.*)?|\\.svn(?:/.*)?|\\.hg(?:/.*)?|\\.ht(?:access|passwd)|wp-config\\.php(?:\\.bak|\\.old|~)|composer\\.(?:json|lock))$ {`,
+      `    return 403;`,
+      `}`,
+      ""
+    );
+  }
+
+  if (rules.phpInUploads) {
+    lines.push(
+      `# Bloqueia execucao HTTP direta de PHP dentro de pastas uploads/`,
+      `location ~* /(?:wp-content/uploads|uploads)/.*\\.php$ {`,
+      `    return 403;`,
+      `}`,
+      ""
+    );
+  }
+
+  if (rules.blockXmlRpc) {
+    lines.push(
+      `# Bloqueia xmlrpc.php (desativado automaticamente em sites com Jetpack)`,
+      `location = /xmlrpc.php {`,
+      `    return 403;`,
+      `}`,
+      ""
+    );
+  }
+
+  if (rules.sqliTraversal) {
+    lines.push(
+      `# Filtro leve de SQLi / Path Traversal apenas em Query String (nunca inspeciona POST body)`,
+      `if ($query_string ~* "(?:\\.\\./|%2e%2e%2f|union(?:%20|\\+)+select|<script|%3cscript|/etc/passwd|base64_decode\\()") {`,
+      `    return 403;`,
+      `}`,
+      ""
+    );
+  }
+
+  return lines.join("\n");
+}
+
+async function listAllHostedDomains(): Promise<Array<{ owner: string; domain: string }>> {
+  const results: Array<{ owner: string; domain: string }> = [];
+  try {
+    const { stdout: usersOut } = await execFileAsync("/usr/local/hestia/bin/v-list-users", ["plain"], { timeout: 10000 });
+    const users = usersOut.split("\n").map((l) => l.trim().split(/\s+/)[0]).filter(Boolean);
+    for (const owner of users) {
+      try {
+        const { stdout: domsOut } = await execFileAsync("/usr/local/hestia/bin/v-list-web-domains", [owner, "plain"], { timeout: 10000 });
+        for (const line of domsOut.split("\n")) {
+          const domain = line.trim().split(/\s+/)[0];
+          if (domain) results.push({ owner, domain });
+        }
+      } catch {
+        // skip user without web domains
+      }
+    }
+  } catch {
+    // non-Hestia local dev environment
+  }
+  return results;
+}
+
+export async function applyDomainWaf(
+  rawOwner: string,
+  rawDomain: string,
+  mode: WafMode,
+  rules: DomainWafRules,
+  skipReload = false
+): Promise<void> {
+  const owner = assertStrictOwner(rawOwner);
+  const domain = assertStrictDomain(rawDomain);
+  const confDir = `/home/${owner}/conf/web/${domain}`;
+  if (!fs.existsSync(confDir)) {
+    throw new Error(`Diretório de configuração Nginx não encontrado para ${domain}.`);
+  }
+
+  const targets = [
+    path.join(confDir, "nginx.ssl.conf_mhost_waf"),
+    path.join(confDir, "nginx.conf_mhost_waf"),
+  ];
+  const backups = targets.map((t) => ({ file: t, prev: fs.existsSync(t) ? fs.readFileSync(t, "utf8") : null }));
+  const snippet = buildNginxWafSnippet(mode, rules);
+
+  try {
+    for (const file of targets) {
+      if (snippet === null) {
+        if (fs.existsSync(file)) fs.unlinkSync(file);
+      } else {
+        fs.writeFileSync(file, snippet, { mode: 0o644 });
+      }
+    }
+
+    if (!skipReload) {
+      await execFileAsync("nginx", ["-t"], { timeout: 10000 });
+      await execFileAsync("systemctl", ["reload", "nginx"], { timeout: 10000 });
+      const cfg = readConfig();
+      cfg.domains[`${owner}/${domain}`] = { mode, rules };
+      saveConfig(cfg);
+    }
+  } catch (err) {
+    for (const b of backups) {
+      try {
+        if (b.prev === null) {
+          if (fs.existsSync(b.file)) fs.unlinkSync(b.file);
+        } else {
+          fs.writeFileSync(b.file, b.prev, { mode: 0o644 });
+        }
+      } catch {
+        // ignore rollback failure
+      }
+    }
+    throw new Error(`Nginx rejeitou a configuração WAF de ${domain} (rollback aplicado): ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function readScanReport(): WebShieldScanReport {
+  const scheduleEnabled = fs.existsSync(CRON_FILE);
+  try {
+    if (fs.existsSync(SCAN_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(SCAN_FILE, "utf8")) as WebShieldScanReport;
+      // Recupera automaticamente se um processo anterior foi interrompido há mais de 15 min
+      const stale =
+        parsed.status === "running" &&
+        parsed.startedAt &&
+        Date.now() - new Date(parsed.startedAt).getTime() > 15 * 60 * 1000;
+      return {
+        ...parsed,
+        status: stale ? "idle" : parsed.status || "idle",
+        scheduleEnabled,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    status: "idle",
+    lastRunAt: null,
+    engine: "none",
+    scannedDomains: 0,
+    findings: [],
+    scheduleEnabled,
+  };
+}
+
+function findPhpInUploads(baseDir: string, owner: string, domain: string, whitelist: Set<string>): WebShieldFinding[] {
+  const out: WebShieldFinding[] = [];
+  const walk = (dir: string, depth: number) => {
+    if (depth > 7) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === "node_modules" || ent.name === ".git" || ent.name === "vendor" || ent.name === "cache") continue;
+        walk(full, depth + 1);
+      } else if (ent.isFile() && ent.name.toLowerCase().endsWith(".php")) {
+        const rel = path.relative(baseDir, full);
+        if (!/(?:^|\/)uploads\//i.test(rel)) continue;
+        let size = 0;
+        try {
+          size = fs.statSync(full).size;
+        } catch {
+          continue;
+        }
+        // Ignora index.php vazio padrão de proteção de diretório
+        if (ent.name.toLowerCase() === "index.php" && size <= 64) continue;
+        out.push({
+          id: findingId(full),
+          owner,
+          domain,
+          relativePath: rel,
+          fullPath: full,
+          sizeBytes: size,
+          detector: "uploads-php",
+          signature: size === 0 ? "PHP suspeito em uploads (0 B)" : "Arquivo PHP executável em uploads/",
+          severity: /eval|shell|shit|wso|c99|r57/i.test(ent.name) ? "high" : "medium",
+          whitelisted: whitelist.has(full),
+        });
+      }
+    }
+  };
+  walk(baseDir, 0);
+  return out;
+}
+
+export async function runWebMalwareScan(): Promise<WebShieldScanReport> {
+  const cfg = readConfig();
+  const whitelist = new Set(cfg.whitelistedPaths);
+  const hosted = await listAllHostedDomains();
+  const clamActive = await isServiceActive("clamav-daemon");
+  const engine: "clamdscan" | "clamscan" | "none" = clamActive ? "clamdscan" : "clamscan";
+
+  const byPath = new Map<string, WebShieldFinding>();
+  for (const { owner, domain } of hosted) {
+    const pub = `/home/${owner}/web/${domain}/public_html`;
+    if (!fs.existsSync(pub)) continue;
+    for (const f of findPhpInUploads(pub, owner, domain, whitelist)) {
+      byPath.set(f.fullPath, f);
+    }
+  }
+
+  // Executa ClamAV apenas sobre pastas public_html existentes
+  const dirs = hosted
+    .map(({ owner, domain }) => `/home/${owner}/web/${domain}/public_html`)
+    .filter((d) => fs.existsSync(d));
+
+  let scanError: string | undefined;
+  if (dirs.length > 0) {
+    const cmd = engine === "clamdscan" ? "clamdscan" : "clamscan";
+    const args =
+      engine === "clamdscan"
+        ? ["--multiscan", "--fdpass", "--no-summary", "--infected", ...dirs]
+        : ["-r", "--no-summary", "--infected", ...dirs];
+    try {
+      await execFileAsync(cmd, args, { timeout: 240_000, maxBuffer: 10 * 1024 * 1024 });
+    } catch (err: unknown) {
+      // clamdscan/clamscan retorna exit code 1 quando encontra infectados; exit code 2 indica erro de execução/permissão
+      const errObj = typeof err === "object" && err ? (err as { code?: unknown; stdout?: unknown; stderr?: unknown; message?: unknown }) : {};
+      const stdout = String(errObj.stdout || "");
+      const stderr = String(errObj.stderr || "").trim();
+      const exitCode = Number(errObj.code ?? 0);
+
+      for (const line of stdout.split("\n")) {
+        const m = line.match(/^(\/home\/([^/]+)\/web\/([^/]+)\/public_html\/(.+?)):\s+(.+?)\s+FOUND$/);
+        if (!m) continue;
+        const [, fullPath, owner, domain, relativePath, signature] = m;
+        let sizeBytes = 0;
+        try {
+          sizeBytes = fs.statSync(fullPath).size;
+        } catch {
+          // ignore
+        }
+        // Prioriza alerta ClamAV sobre heurística de uploads-php (evita duplicatas)
+        byPath.set(fullPath, {
+          id: findingId(fullPath),
+          owner,
+          domain,
+          relativePath,
+          fullPath,
+          sizeBytes,
+          detector: "clamav",
+          signature,
+          severity: "high",
+          whitelisted: whitelist.has(fullPath),
+        });
+      }
+
+      if (exitCode !== 1) {
+        scanError = stderr || String(errObj.message || `ClamAV retornou código ${exitCode}`);
+      }
+    }
+  }
+
+  // Relê whitelist no final para não perder marcações feitas durante o scan
+  const finalWhitelist = new Set(readConfig().whitelistedPaths);
+  const finalFindings = Array.from(byPath.values()).map((f) => ({
+    ...f,
+    whitelisted: finalWhitelist.has(f.fullPath),
+  }));
+
+  const report: WebShieldScanReport = {
+    status: "idle",
+    startedAt: null,
+    lastRunAt: new Date().toISOString(),
+    engine,
+    scannedDomains: dirs.length,
+    findings: finalFindings,
+    scheduleEnabled: fs.existsSync(CRON_FILE),
+    ...(scanError ? { error: scanError } : {}),
+  };
+  ensureStateDir();
+  fs.writeFileSync(SCAN_FILE, JSON.stringify(report, null, 2), { mode: 0o640 });
+  return report;
+}
+
+let scanInFlight = false;
+
+export function startWebMalwareScanAsync(): { started: boolean; report: WebShieldScanReport } {
+  const current = readScanReport();
+  if (scanInFlight || current.status === "running") {
+    return { started: false, report: current };
+  }
+  scanInFlight = true;
+  const runningReport: WebShieldScanReport = {
+    ...current,
+    status: "running",
+    startedAt: new Date().toISOString(),
+    error: undefined,
+  };
+  ensureStateDir();
+  fs.writeFileSync(SCAN_FILE, JSON.stringify(runningReport, null, 2), { mode: 0o640 });
+
+  void runWebMalwareScan()
+    .catch((err) => {
+      const failed: WebShieldScanReport = {
+        ...readScanReport(),
+        status: "idle",
+        startedAt: null,
+        error: err instanceof Error ? err.message : "Erro inesperado na varredura ClamAV.",
+      };
+      ensureStateDir();
+      fs.writeFileSync(SCAN_FILE, JSON.stringify(failed, null, 2), { mode: 0o640 });
+    })
+    .finally(() => {
+      scanInFlight = false;
+    });
+
+  return { started: true, report: runningReport };
+}
+
+export function setScanSchedule(enabled: boolean): boolean {
+  if (enabled) {
+    const content = [
+      "# MHost Web Shield — Varredura semanal ClamAV (Domingos 03:30)",
+      "SHELL=/bin/bash",
+      "PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin",
+      "30 3 * * 0 root clamdscan --multiscan --fdpass --infected /home/*/web/*/public_html >> /var/log/mhost-web-shield-scan.log 2>&1",
+      "",
+    ].join("\n");
+    fs.writeFileSync(CRON_FILE, content, { mode: 0o644 });
+    return true;
+  }
+  if (fs.existsSync(CRON_FILE)) fs.unlinkSync(CRON_FILE);
+  return false;
+}
+
+const PUBLIC_HTML_FILE_RE = /^\/home\/([a-zA-Z0-9._-]+)\/web\/([a-z0-9.-]+)\/public_html\/(.+)$/;
+
+export function quarantineFinding(rawFullPath: string): { quarantinedTo: string } {
+  let resolved: string;
+  try {
+    resolved = fs.realpathSync(rawFullPath);
+  } catch (err: unknown) {
+    const code = typeof err === "object" && err && "code" in err ? String((err as { code?: unknown }).code) : "";
+    if (code === "ENOENT") {
+      throw new Error("Arquivo não encontrado (talvez já tenha sido removido ou movido para quarentena).");
+    }
+    throw err;
+  }
+  const m = resolved.match(PUBLIC_HTML_FILE_RE);
+  if (!m) {
+    throw new Error("Caminho inválido: apenas arquivos dentro de public_html podem ir para quarentena.");
+  }
+  const st = fs.lstatSync(resolved);
+  if (!st.isFile()) {
+    throw new Error("Apenas arquivos regulares podem ser movidos para quarentena.");
+  }
+  const [, owner, domain] = m;
+  if (!fs.existsSync(QUARANTINE_DIR)) {
+    fs.mkdirSync(QUARANTINE_DIR, { recursive: true, mode: 0o700 });
+  }
+  const safeBase = path.basename(resolved).replace(/[^a-zA-Z0-9._-]/g, "_");
+  const dest = path.join(QUARANTINE_DIR, `${Date.now()}_${owner}_${domain}_${safeBase}`);
+  try {
+    fs.renameSync(resolved, dest);
+  } catch (err: unknown) {
+    const code = typeof err === "object" && err && "code" in err ? String((err as { code?: unknown }).code) : "";
+    if (code !== "EXDEV") throw err;
+    fs.copyFileSync(resolved, dest);
+    fs.chmodSync(dest, 0o000);
+    fs.unlinkSync(resolved);
+  }
+  fs.chmodSync(dest, 0o000);
+
+  // Remove do relatório salvo
+  const report = readScanReport();
+  report.findings = report.findings.filter((f) => f.fullPath !== rawFullPath && f.fullPath !== resolved);
+  ensureStateDir();
+  fs.writeFileSync(SCAN_FILE, JSON.stringify(report, null, 2), { mode: 0o640 });
+  return { quarantinedTo: dest };
+}
+
+export function whitelistFinding(rawFullPath: string): void {
+  const resolved = fs.existsSync(rawFullPath) ? fs.realpathSync(rawFullPath) : path.resolve(rawFullPath);
+  if (!PUBLIC_HTML_FILE_RE.test(resolved)) {
+    throw new Error("Caminho inválido: apenas arquivos dentro de public_html podem entrar na whitelist.");
+  }
+  const cfg = readConfig();
+  if (!cfg.whitelistedPaths.includes(resolved)) {
+    cfg.whitelistedPaths.push(resolved);
+    saveConfig(cfg);
+  }
+  const report = readScanReport();
+  report.findings = report.findings.map((f) =>
+    f.fullPath === rawFullPath || f.fullPath === resolved ? { ...f, whitelisted: true } : f
+  );
+  ensureStateDir();
+  fs.writeFileSync(SCAN_FILE, JSON.stringify(report, null, 2), { mode: 0o640 });
+}
+
+export async function enableRecommendedWebShield(): Promise<{ enabledDomains: number }> {
+  // 1. Ativa as 3 jails Fail2ban com proteção Cloudflare + Whitelist
+  await syncFail2banWebJails({
+    "mhost-wp-login": true,
+    "mhost-web-scanner": true,
+    "mhost-xmlrpc-flood": true,
+  });
+
+  // 2. Aplica Nginx WAF seguro em lote com rollback transacional caso nginx -t falhe
+  const hosted = await listAllHostedDomains();
+  const batchBackups = new Map<string, string | null>();
+  const cfgBefore = readConfig();
+  const nextDomains = { ...cfgBefore.domains };
+  let count = 0;
+
+  try {
+    for (const { owner, domain } of hosted) {
+      if (owner === "mhostadmin") continue; // preserva domínios do próprio painel MHost
+      const confDir = `/home/${owner}/conf/web/${domain}`;
+      if (!fs.existsSync(confDir)) continue;
+
+      for (const fname of ["nginx.ssl.conf_mhost_waf", "nginx.conf_mhost_waf"]) {
+        const fpath = path.join(confDir, fname);
+        if (!batchBackups.has(fpath)) {
+          batchBackups.set(fpath, fs.existsSync(fpath) ? fs.readFileSync(fpath, "utf8") : null);
+        }
+      }
+
+      const { stack, hasJetpack } = detectDomainStack(owner, domain);
+      const rules = defaultRulesForDomain(stack, hasJetpack);
+      const isComplexSuite = stack.includes("Nextcloud") || stack.includes("Dolibarr") || stack.includes("EspoCRM");
+      const mode: WafMode = isComplexSuite ? "monitor" : "block";
+      await applyDomainWaf(owner, domain, mode, rules, true);
+      nextDomains[`${owner}/${domain}`] = { mode, rules };
+      count++;
+    }
+
+    if (count > 0) {
+      await execFileAsync("nginx", ["-t"], { timeout: 10000 });
+      await execFileAsync("systemctl", ["reload", "nginx"], { timeout: 10000 });
+      saveConfig({ ...cfgBefore, domains: nextDomains });
+    }
+  } catch (err) {
+    for (const [fpath, prev] of batchBackups.entries()) {
+      try {
+        if (prev === null) {
+          if (fs.existsSync(fpath)) fs.unlinkSync(fpath);
+        } else {
+          fs.writeFileSync(fpath, prev, { mode: 0o644 });
+        }
+      } catch {
+        // ignore rollback error
+      }
+    }
+    saveConfig(cfgBefore);
+    throw new Error(`Falha ao validar Nginx no lote WAF (rollback completo aplicado): ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  // 3. Ativa agendamento semanal ClamAV
+  setScanSchedule(true);
+  return { enabledDomains: count };
+}
+
+export async function getWebShieldState(): Promise<WebShieldState> {
+  const cfg = readConfig();
+  const [clamavActive, fail2banActive, hosted] = await Promise.all([
+    isServiceActive("clamav-daemon"),
+    isServiceActive("fail2ban"),
+    listAllHostedDomains(),
+  ]);
+
+  const jails: WebShieldJailStatus[] = await Promise.all(
+    (Object.keys(JAIL_META) as WebShieldJailId[]).map(async (id) => {
+      const counts = await readJailCounts(id);
+      return {
+        id,
+        label: JAIL_META[id].label,
+        description: JAIL_META[id].description,
+        enabled: fail2banActive ? counts.active : Boolean(cfg.jails[id]),
+        currentlyBanned: counts.current,
+        totalBanned: counts.total,
+      };
+    })
+  );
+
+  const domains: DomainWafState[] = hosted.map(({ owner, domain }) => {
+    const { stack, hasJetpack, hasCustomSecurity } = detectDomainStack(owner, domain);
+    const saved = cfg.domains[`${owner}/${domain}`];
+    const hasFile =
+      fs.existsSync(`/home/${owner}/conf/web/${domain}/nginx.ssl.conf_mhost_waf`) ||
+      fs.existsSync(`/home/${owner}/conf/web/${domain}/nginx.conf_mhost_waf`);
+    return {
+      owner,
+      domain,
+      stack,
+      hasJetpack,
+      hasCustomSecurity,
+      mode: saved?.mode || (hasFile ? "block" : "off"),
+      rules: saved?.rules || defaultRulesForDomain(stack, hasJetpack),
+    };
+  });
+
+  return {
+    cloudflareRealIpActive: detectCloudflareRealIp().active,
+    clamavActive,
+    fail2banActive,
+    jails,
+    domains,
+    scan: readScanReport(),
+  };
+}

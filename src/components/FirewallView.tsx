@@ -4,6 +4,7 @@ import { Ban, CheckCircle2, Cloud, Plus, Shield, ShieldAlert, ShieldCheck, Trash
 import { useState } from "react";
 import type { HostingOverview } from "@/lib/panel/types";
 import { useDialog } from "./DialogProvider";
+import { WebShieldSection } from "./WebShieldSection";
 
 interface Props {
   data: HostingOverview;
@@ -74,6 +75,9 @@ export function FirewallView({ data, onAction, busy }: Props) {
 
   return (
     <div className="space-y-6">
+      {/* MHost Web Shield (Proteção HTTP/HTTPS em 3 camadas) */}
+      <WebShieldSection />
+
       {/* Whitelist de Acesso (Anti-Bloqueio) */}
       <div className="rounded-2xl bg-white border border-emerald-500/40 shadow-sm p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
