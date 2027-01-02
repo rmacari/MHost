@@ -6,6 +6,9 @@ import { canAccessOwner } from "@/lib/rbac";
 export async function GET() {
   const ctx = await getSessionContext();
   if (!ctx) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  if (ctx.effectiveRole !== "admin") {
+    return NextResponse.json({ error: "Gerenciamento de PM2 e Docker é restrito ao administrador do servidor." }, { status: 403 });
+  }
 
   const cmd = [
     'echo "===PM2_BIN===$(command -v pm2 || echo missing)"',
@@ -63,20 +66,19 @@ export async function GET() {
 export async function POST(req: Request) {
   const ctx = await getSessionContext();
   if (!ctx) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  if (ctx.effectiveRole !== "admin") {
+    return NextResponse.json({ ok: false, error: "Gerenciamento de PM2 e Docker é restrito ao administrador do servidor." }, { status: 403 });
+  }
 
-  const body = (await req.json()) as {
-    engine: "pm2" | "docker";
-    action: string;
+  const body = (await req.json().catch(() => ({}))) as {
+    engine?: "pm2" | "docker";
+    action?: string;
     name?: string;
     script?: string;
     cwd?: string;
     image?: string;
     portMap?: string;
   };
-
-  if (body.action === "install" && ctx.effectiveRole !== "admin") {
-    return NextResponse.json({ ok: false, error: "Instalação de serviços globais é restrita ao administrador do servidor." }, { status: 403 });
-  }
 
   try {
     let cmd = "";
@@ -87,7 +89,7 @@ export async function POST(req: Request) {
         const name = safeToken(body.name || "", "Nome do app");
         const script = (body.script || "").trim();
         const cwd = (body.cwd || "").trim();
-        if (!/^\/home\/[a-zA-Z0-9._/-]+$/.test(cwd) || !/^[a-zA-Z0-9._/-]+$/.test(script)) {
+        if (!/^\/home\/[a-zA-Z0-9._/-]+$/.test(cwd) || cwd.includes("..") || !/^[a-zA-Z0-9._/-]+$/.test(script) || script.includes("..")) {
           return NextResponse.json({ ok: false, error: "Diretório deve começar com /home/ e script sem caracteres especiais." }, { status: 400 });
         }
         const cwdOwner = cwd.split("/")[2] || "";
@@ -95,7 +97,7 @@ export async function POST(req: Request) {
           return NextResponse.json({ ok: false, error: "Sem permissão para rodar app neste diretório." }, { status: 403 });
         }
         cmd = `cd "${cwd}" && pm2 start "${script}" --name "${name}" && pm2 save`;
-      } else if (["restart", "stop", "delete"].includes(body.action)) {
+      } else if (body.action && ["restart", "stop", "delete"].includes(body.action)) {
         const name = safeToken(body.name || "", "Nome do app");
         cmd = `pm2 ${body.action} "${name}" && pm2 save`;
       } else if (body.action === "logs") {
@@ -111,7 +113,7 @@ export async function POST(req: Request) {
         const image = safeToken(body.image || "", "Imagem Docker");
         const portMap = body.portMap ? `-p 127.0.0.1:${safeToken(body.portMap, "Porta")}` : "";
         cmd = `docker run -d --restart unless-stopped --name "${name}" ${portMap} "${image}"`;
-      } else if (["start", "stop", "restart", "rm"].includes(body.action)) {
+      } else if (body.action && ["start", "stop", "restart", "rm"].includes(body.action)) {
         const name = safeToken(body.name || "", "Container");
         cmd = body.action === "rm" ? `docker rm -f "${name}"` : `docker ${body.action} "${name}"`;
       } else if (body.action === "logs") {

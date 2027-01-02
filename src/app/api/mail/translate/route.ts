@@ -39,7 +39,7 @@ async function translateChunk(q: string, tl: string): Promise<{ text: string; de
     signal: AbortSignal.timeout(10000),
   });
   if (!res.ok) throw new Error(`Falha no tradutor (HTTP ${res.status})`);
-  const data = (await res.json()) as [Array<[string, string]>, unknown, string];
+  const data = (await res.json().catch(() => null)) as [Array<[string, string]>, unknown, string] | null;
   const translated = Array.isArray(data?.[0])
     ? data[0].map((part) => (Array.isArray(part) ? String(part[0] || "") : "")).join("")
     : q;
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
   if (!ctx && !mailSession) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
   try {
-    const body = (await req.json()) as { subject?: string; text?: string; targetLang?: string };
+    const body = (await req.json().catch(() => ({}))) as { subject?: string; text?: string; targetLang?: string };
     const tl = ["pt", "en", "es", "fr"].includes(body.targetLang || "") ? body.targetLang! : "pt";
     const subjectRaw = String(body.subject || "").trim().slice(0, 500);
     const textRaw = String(body.text || "").trim().slice(0, 16000);

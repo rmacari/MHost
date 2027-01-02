@@ -119,10 +119,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   }
 
-  const body = (await req.json()) as {
-    action: string;
-    payload: Record<string, string>;
+  const body = (await req.json().catch(() => ({}))) as {
+    action?: string;
+    payload?: Record<string, string>;
   };
+  if (!body.action) {
+    return NextResponse.json({ ok: false, error: "Ação não informada." }, { status: 400 });
+  }
 
   if (ADMIN_ONLY_ACTIONS.has(body.action) && ctx.effectiveRole !== "admin") {
     return NextResponse.json({ ok: false, error: "Ação restrita ao administrador do servidor." }, { status: 403 });
@@ -210,8 +213,8 @@ export async function POST(req: Request) {
       if (ctx.effectiveRole === "client" || !(await canAccessOwner(ctx, u))) {
         return NextResponse.json({ ok: false, error: "Sem permissão para suspender esta conta." }, { status: 403 });
       }
-      if (u === "mhostadmin" || u === "admin") {
-        return NextResponse.json({ ok: false, error: "A conta administrativa principal não pode ser suspensa." }, { status: 400 });
+      if (u === "mhostadmin" || u === "admin" || u === "root" || u === ctx.effective || u === ctx.actor) {
+        return NextResponse.json({ ok: false, error: "A conta administrativa principal ou sua própria conta não pode ser suspensa." }, { status: 400 });
       }
       cmd += `v-suspend-user ${u}`;
     } else if (body.action === "unsuspend-client") {
@@ -481,11 +484,15 @@ chmod +x /etc/cron.daily/mhost-ssl-renew; fi`,
       cmd += `v-add-firewall-rule ${fwAction} ${ip} ${port} ${protocol} ${comment} && echo "custom" > /etc/mhost-firewall-preset.txt`;
     } else if (body.action === "fw-delete") {
       const ruleId = safeToken(p.id, "ID da regra");
+      if (!/^\d+$/.test(ruleId)) {
+        return NextResponse.json({ ok: false, error: "ID de regra inválido." }, { status: 400 });
+      }
       const port = p.port || "";
       if (/\b(22|80|443|8083)\b/.test(port)) {
         return NextResponse.json({ ok: false, error: "Portas críticas (22, 80, 443, 8083) são protegidas contra remoção acidental." }, { status: 400 });
       }
-      cmd += `v-delete-firewall-rule ${ruleId} && echo "custom" > /etc/mhost-firewall-preset.txt`;
+      // Validação server-side da porta real da regra no Hestia (nunca confia apenas em p.port do cliente)
+      cmd += `REAL_PORT=$(v-list-firewall-rule ${ruleId} plain 2>/dev/null | awk '{print $4}'); if echo "$REAL_PORT" | grep -qE '(^|[^0-9])(22|80|443|8083)([^0-9]|$)'; then echo "Portas críticas (22, 80, 443, 8083) são protegidas contra remoção acidental." >&2; exit 1; fi && v-delete-firewall-rule ${ruleId} && echo "custom" > /etc/mhost-firewall-preset.txt`;
     } else if (body.action === "fw-whitelist-add") {
       const res = await addWhitelistIp(p.ip);
       return NextResponse.json({ ok: res.exitCode === 0, message: res.exitCode === 0 ? `IP ${p.ip} protegido na Whitelist (Firewall + Fail2ban).` : res.stderr.trim() || "Erro ao adicionar IP na Whitelist." });

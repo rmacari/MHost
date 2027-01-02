@@ -114,6 +114,13 @@ export async function GET(req: Request) {
   }
 }
 
+function assertNotSystemConf(baseReal: string, target: string) {
+  const relFromBase = path.relative(baseReal, target).replaceAll("\\", "/");
+  if (relFromBase === "conf" || relFromBase.startsWith("conf/")) {
+    throw new Error("A pasta de sistema conf/ é protegida contra alterações pelo Gerenciador de Arquivos.");
+  }
+}
+
 export async function POST(req: Request) {
   const ctx = await getSessionContext();
   if (!ctx) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
@@ -130,7 +137,8 @@ export async function POST(req: Request) {
       if (!(file instanceof File)) return NextResponse.json({ ok: false, error: "Arquivo obrigatório." }, { status: 400 });
       if (file.size > MAX_UPLOAD_BYTES) return NextResponse.json({ ok: false, error: "Limite máximo de upload: 50 MB." }, { status: 400 });
       const safeName = path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, "_");
-      const { target, safeOwner } = resolveConfined(owner, domain, relDir ? `${relDir}/${safeName}` : safeName);
+      const { baseReal, target, safeOwner } = resolveConfined(owner, domain, relDir ? `${relDir}/${safeName}` : safeName);
+      assertNotSystemConf(baseReal, target);
       const buf = Buffer.from(await file.arrayBuffer());
       fs.writeFileSync(target, buf);
       await chownOwner(target, safeOwner);
@@ -142,7 +150,8 @@ export async function POST(req: Request) {
     if (!(await canAccessOwner(ctx, body.owner))) return NextResponse.json({ ok: false, error: "Sem permissão." }, { status: 403 });
 
     if (body.action === "save") {
-      const { target, safeOwner } = resolveConfined(body.owner, body.domain, body.path || "");
+      const { baseReal, target, safeOwner } = resolveConfined(body.owner, body.domain, body.path || "");
+      assertNotSystemConf(baseReal, target);
       fs.writeFileSync(target, String(body.content ?? ""), "utf8");
       await chownOwner(target, safeOwner);
       await recordAudit({ ctx, action: "file-save", target: `${body.domain}/${body.path}`, detail: "Arquivo editado", ok: true });
@@ -153,7 +162,8 @@ export async function POST(req: Request) {
       const cleanName = path.basename(String(body.name || "")).replace(/[^a-zA-Z0-9._-]/g, "");
       if (!cleanName) return NextResponse.json({ ok: false, error: "Nome inválido." }, { status: 400 });
       const rel = body.path ? `${body.path}/${cleanName}` : cleanName;
-      const { target, safeOwner } = resolveConfined(body.owner, body.domain, rel);
+      const { baseReal, target, safeOwner } = resolveConfined(body.owner, body.domain, rel);
+      assertNotSystemConf(baseReal, target);
       if (body.action === "mkdir") fs.mkdirSync(target, { recursive: true });
       else if (!fs.existsSync(target)) fs.writeFileSync(target, "", "utf8");
       await chownOwner(target, safeOwner);
@@ -162,6 +172,7 @@ export async function POST(req: Request) {
 
     if (body.action === "unzip") {
       const { baseReal, target, safeOwner } = resolveConfined(body.owner, body.domain, body.path || "");
+      assertNotSystemConf(baseReal, target);
       if (!target.toLowerCase().endsWith(".zip")) return NextResponse.json({ ok: false, error: "Selecione um arquivo .zip." }, { status: 400 });
       const { stdout: listOut } = await execFileAsync("unzip", ["-Z1", target], { timeout: 15000, maxBuffer: 5 * 1024 * 1024 });
       for (const entry of listOut.split(/\r?\n/)) {

@@ -27,17 +27,25 @@ async function runH(bin: string, args: string[], timeout = 60000) {
 async function ownerHasDb(owner: string, dbName: string): Promise<boolean> {
   const r = await runH("v-list-databases", [owner, "json"], 15000);
   if (!r.ok || !r.out.startsWith("{")) return false;
-  const obj = JSON.parse(r.out) as Record<string, unknown>;
-  return Object.prototype.hasOwnProperty.call(obj, dbName);
+  try {
+    const obj = JSON.parse(r.out) as Record<string, unknown>;
+    return Object.prototype.hasOwnProperty.call(obj, dbName);
+  } catch {
+    return false;
+  }
 }
 
 async function domainHasFtpUser(owner: string, domain: string, ftpUser: string): Promise<boolean> {
   if (!ftpUser || !ftpUser.startsWith(`${owner}_`)) return false;
   const r = await runH("v-list-web-domain", [owner, domain, "json"], 15000);
   if (!r.ok || !r.out.startsWith("{")) return false;
-  const parsed = JSON.parse(r.out) as Record<string, { FTP_USER?: string }>;
-  const users = (parsed[domain]?.FTP_USER || "").split(/[:,]/).map((s) => s.trim()).filter(Boolean);
-  return users.includes(ftpUser);
+  try {
+    const parsed = JSON.parse(r.out) as Record<string, { FTP_USER?: string }>;
+    const users = (parsed[domain]?.FTP_USER || "").split(/[:,]/).map((s) => s.trim()).filter(Boolean);
+    return users.includes(ftpUser);
+  } catch {
+    return false;
+  }
 }
 
 async function linuxUserExists(username: string): Promise<boolean> {

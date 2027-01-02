@@ -54,30 +54,33 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Segredo Master do Dovecot vazio." }, { status: 503 });
     }
 
-    fs.mkdirSync(SSO_DIR, { recursive: true, mode: 0o770 });
-    await execFileAsync("chgrp", ["hestiamail", SSO_BASE, SSO_DIR]).catch(() => {});
-    fs.chmodSync(SSO_BASE, 0o770);
-    fs.chmodSync(SSO_DIR, 0o770);
-
-    await ensureDatabase();
-    const accRows = await db.select().from(panelAccounts).where(eq(panelAccounts.username, ctx.effective));
-    const userLocale = normalizeLocale(accRows[0]?.locale || process.env.MHOST_DEFAULT_LANG);
-
-    const token = randomBytes(32).toString("hex");
-    const tokenFile = path.join(SSO_DIR, `${token}.json`);
-    const email = `${account}@${domain}`;
-    const payload = JSON.stringify({
-      email,
-      login: `${email}*mhost_master`,
-      secret: masterSecret,
-      locale: userLocale,
-      exp: Math.floor(Date.now() / 1000) + 30,
-    });
-    fs.writeFileSync(tokenFile, payload, { mode: 0o660 });
-    await execFileAsync("chgrp", ["hestiamail", tokenFile]).catch(() => {});
-
     const requestedClient = normalizeWebmailClient(url.searchParams.get("client"));
     const client = requestedClient || (await resolveWebmailClient(ctx.effective));
+    const email = `${account}@${domain}`;
+
+    let token = "";
+    if (client === "roundcube") {
+      fs.mkdirSync(SSO_DIR, { recursive: true, mode: 0o770 });
+      await execFileAsync("chgrp", ["hestiamail", SSO_BASE, SSO_DIR]).catch(() => {});
+      fs.chmodSync(SSO_BASE, 0o770);
+      fs.chmodSync(SSO_DIR, 0o770);
+
+      await ensureDatabase();
+      const accRows = await db.select().from(panelAccounts).where(eq(panelAccounts.username, ctx.effective));
+      const userLocale = normalizeLocale(accRows[0]?.locale || process.env.MHOST_DEFAULT_LANG);
+
+      token = randomBytes(32).toString("hex");
+      const tokenFile = path.join(SSO_DIR, `${token}.json`);
+      const payload = JSON.stringify({
+        email,
+        login: `${email}*mhost_master`,
+        secret: masterSecret,
+        locale: userLocale,
+        exp: Math.floor(Date.now() / 1000) + 30,
+      });
+      fs.writeFileSync(tokenFile, payload, { mode: 0o660 });
+      await execFileAsync("chgrp", ["hestiamail", tokenFile]).catch(() => {});
+    }
 
     await recordAudit({
       ctx,

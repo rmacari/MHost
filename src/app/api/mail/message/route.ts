@@ -44,11 +44,16 @@ export async function GET(req: Request) {
 
     if (downloadIdx !== null) {
       const idx = Number(downloadIdx);
+      if (!Number.isInteger(idx) || idx < 0) {
+        return NextResponse.json({ error: "Índice de anexo inválido" }, { status: 400 });
+      }
       const att = parsed.attachments[idx];
       if (!att) return NextResponse.json({ error: "Anexo não encontrado" }, { status: 404 });
       const safeName = (att.filename || `anexo-${idx + 1}`).replace(/[^\w.-]/g, "_");
-      const rawMime = (att.contentType || "application/octet-stream").toLowerCase();
-      const safeMime = /(html|svg|javascript|xml)/i.test(rawMime) ? "application/octet-stream" : rawMime;
+      const rawMime = (att.contentType || "application/octet-stream").replace(/[\r\n\0]+/g, "").split(";")[0].trim().toLowerCase();
+      const safeMime = /(html|svg|javascript|xml|xhtml)/i.test(rawMime) || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(rawMime)
+        ? "application/octet-stream"
+        : rawMime;
       return new NextResponse(new Uint8Array(att.content), {
         status: 200,
         headers: {

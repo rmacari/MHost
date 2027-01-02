@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     `if [ -f "${base}/artisan" ]; then DIR="${base}"; elif [ -f "/home/${owner}/web/${domain}/laravel/artisan" ]; then DIR="/home/${owner}/web/${domain}/laravel"; else DIR=""; fi`,
     'echo "===DIR===$DIR"',
     'if [ -n "$DIR" ]; then',
-    '  echo "===VER===$(php "$DIR/artisan" --version 2>/dev/null || echo Laravel)"',
+    `  echo "===VER===$(su -s /bin/bash '${owner}' -c "php '$DIR/artisan' --version" 2>/dev/null || echo Laravel)"`,
     '  echo "===ENV==="; cat "$DIR/.env" 2>/dev/null | head -n 80',
     '  echo "===LOG==="; tail -n 60 "$DIR/storage/logs/laravel.log" 2>/dev/null || echo "Sem logs ainda."',
     "fi",
@@ -72,7 +72,7 @@ export async function POST(req: Request) {
       ].join(" && ");
     } else if (body.action === "save-env") {
       const b64 = Buffer.from(body.envContent ?? "", "utf8").toString("base64");
-      cmd = `DIR="${base}"; [ -f "/home/${owner}/web/${domain}/laravel/artisan" ] && DIR="/home/${owner}/web/${domain}/laravel"; cp -f "$DIR/.env" "$DIR/.env.mhost.bak" 2>/dev/null || true; echo "${b64}" | base64 -d > "$DIR/.env" && chown ${owner}:${owner} "$DIR/.env" && chmod 600 "$DIR/.env"`;
+      cmd = `DIR="${base}"; [ -f "/home/${owner}/web/${domain}/laravel/artisan" ] && DIR="/home/${owner}/web/${domain}/laravel"; if [ -L "$DIR/.env" ]; then echo "Arquivo .env é symlink (bloqueado)." >&2; exit 1; fi; cp -f "$DIR/.env" "$DIR/.env.mhost.bak" 2>/dev/null || true; echo "${b64}" | base64 -d > "$DIR/.env" && chown ${owner}:${owner} "$DIR/.env" && chmod 600 "$DIR/.env"`;
     } else {
       const allowed: Record<string, string> = {
         migrate: "php artisan migrate --force",

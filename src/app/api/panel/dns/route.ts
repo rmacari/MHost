@@ -65,7 +65,12 @@ export async function GET(req: Request) {
     return NextResponse.json({ ...st, serverIp, zoneExists: false, records: [] });
   }
 
-  const raw = JSON.parse(list.out) as Record<string, Record<string, string>>;
+  let raw: Record<string, Record<string, string>> = {};
+  try {
+    raw = JSON.parse(list.out) as Record<string, Record<string, string>>;
+  } catch {
+    return NextResponse.json({ ...st, serverIp, zoneExists: false, records: [] });
+  }
   const records = Object.entries(raw).map(([id, r]) => ({
     id,
     record: r.RECORD || "@",
@@ -81,7 +86,7 @@ export async function POST(req: Request) {
   const ctx = await getSessionContext();
   if (!ctx) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
 
-  const body = (await req.json()) as Record<string, unknown>;
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const action = String(body.action || "");
   const owner = String(body.owner || "").trim();
   const domain = String(body.domain || "").trim().toLowerCase();
@@ -103,12 +108,12 @@ export async function POST(req: Request) {
   }
 
   if (action === "open-port-53") {
-    const r1 = await runBin("/usr/local/hestia/bin/v-add-firewall-rule", ["ACCEPT", "0.0.0.0/0", "53", "UDP", "MHost DNS UDP"]);
-    const r2 = await runBin("/usr/local/hestia/bin/v-add-firewall-rule", ["ACCEPT", "0.0.0.0/0", "53", "TCP", "MHost DNS TCP"]);
+    const r1 = await runBin("/usr/local/hestia/bin/v-add-firewall-rule", ["ACCEPT", "0.0.0.0/0", "53", "UDP", "MHOST_DNS_UDP"]);
+    const r2 = await runBin("/usr/local/hestia/bin/v-add-firewall-rule", ["ACCEPT", "0.0.0.0/0", "53", "TCP", "MHOST_DNS_TCP"]);
     return NextResponse.json({ ok: r1.ok || r2.ok, message: r1.ok || r2.ok ? "Porta 53 (TCP/UDP) liberada no firewall." : r1.out || r2.out });
   }
 
-  if (!SAFE_USER.test(owner) || !SAFE_DOMAIN.test(domain)) {
+  if (!SAFE_USER.test(owner) || !SAFE_DOMAIN.test(domain) || domain.includes("..")) {
     return NextResponse.json({ ok: false, error: "Cliente ou domínio inválido." }, { status: 400 });
   }
   if (!(await canAccessOwner(ctx, owner))) {

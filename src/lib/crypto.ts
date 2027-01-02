@@ -14,8 +14,9 @@ export function encryptSecret(plain: string): string {
 }
 
 export function decryptSecret(payload: string): string {
-  const [ivHex, tagHex, encHex] = payload.split(":");
-  if (!ivHex || !tagHex || !encHex) throw new Error("Token criptografado inválido.");
+  const parts = payload.split(":");
+  if (parts.length !== 3 || !parts[0] || !parts[1]) throw new Error("Token criptografado inválido.");
+  const [ivHex, tagHex, encHex] = parts;
   const decipher = crypto.createDecipheriv(
     "aes-256-gcm",
     getKey(),

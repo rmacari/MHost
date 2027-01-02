@@ -49,7 +49,7 @@ export async function POST(req: Request) {
   if (!ctx) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   await ensureInitialAdmin();
 
-  const body = (await req.json()) as Record<string, string>;
+  const body = (await req.json().catch(() => ({}))) as Record<string, string>;
   const action = body.action || "";
 
   if (action === "update-locale") {
@@ -99,6 +99,12 @@ export async function POST(req: Request) {
 
     const nextHash = newPassword ? hashPassword(newPassword) : me.passwordHash;
     if (newUsername !== me.username) {
+      if (me.role !== "admin") {
+        return NextResponse.json(
+          { ok: false, error: "Apenas administradores do painel podem alterar o nome de usuário (contas de cliente/revenda são vinculadas ao usuário Linux)." },
+          { status: 400 },
+        );
+      }
       const clash = await db.select().from(panelAccounts).where(eq(panelAccounts.username, newUsername));
       if (clash[0]) return NextResponse.json({ ok: false, error: "Este nome de usuário já existe." }, { status: 400 });
       await db.insert(panelAccounts).values({ ...me, username: newUsername, email, whatsapp, locale: nextLocale, passwordHash: nextHash });

@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   const ctx = await getSessionContext();
   if (!ctx) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
 
-  const body = (await req.json()) as { action?: string; targetUser?: string };
+  const body = (await req.json().catch(() => ({}))) as { action?: string; targetUser?: string };
   const action = body.action || "enter";
 
   if (action === "reset") {
@@ -26,12 +26,12 @@ export async function POST(req: Request) {
 
   if (action === "pop") {
     const nextChain = ctx.chain.length > 1 ? ctx.chain.slice(0, -1) : ctx.chain;
-    const top = nextChain[nextChain.length - 1];
+    const top = nextChain[nextChain.length - 1] || { username: ctx.actor, role: ctx.actorRole };
     await createSessionContextCookie({
       ...ctx,
       effective: top.username,
       effectiveRole: top.role,
-      chain: nextChain,
+      chain: nextChain.length > 0 ? nextChain : [top],
       ts: Date.now(),
     });
     return NextResponse.json({ ok: true });
@@ -57,6 +57,9 @@ export async function POST(req: Request) {
       }
     }
 
+    if (ctx.chain.length >= 6) {
+      return NextResponse.json({ ok: false, error: "Limite máximo de níveis de impersonação atingido." }, { status: 400 });
+    }
     const nextChain = [...ctx.chain, { username: targetUser, role: targetRole }];
     await createSessionContextCookie({
       ...ctx,
