@@ -6,6 +6,7 @@ import nodemailer from "nodemailer";
 import { decryptSecret } from "@/lib/crypto";
 import { db, ensureDatabase } from "@/lib/db";
 import { notificationSettings, notifications, panelAccounts } from "@/lib/db/schema";
+import { assertSafeExternalHost } from "@/lib/mail-client";
 
 export type NotifyEventKey = "loginFail" | "security" | "migration" | "updates" | "test";
 
@@ -47,12 +48,16 @@ export async function sendSmtpEmail(cfg: {
       greetingTimeout: 10000,
       socketTimeout: 12000,
     });
-    await transporter.sendMail({
-      from: cfg.from || cfg.user,
-      to: cfg.to,
-      subject: cfg.subject,
-      text: cfg.text,
-    });
+    try {
+      await transporter.sendMail({
+        from: cfg.from || cfg.user,
+        to: cfg.to,
+        subject: cfg.subject,
+        text: cfg.text,
+      });
+    } finally {
+      transporter.close();
+    }
     return { ok: true, detail: `E-mail enviado via SMTP autenticado (${cfg.host}:${cfg.port}) para ${cfg.to}.` };
   } catch (err: unknown) {
     return { ok: false, detail: err instanceof Error ? err.message : "Erro SMTP ao enviar e-mail." };
@@ -75,6 +80,8 @@ export async function sendWhatsAppMessage(cfg: {
   if (!cleanPhone) return { ok: false, detail: "Informe o número de WhatsApp (com DDI, ex: 5511999999999)." };
 
   try {
+    const parsedUrl = new URL(cfg.url.trim());
+    await assertSafeExternalHost(parsedUrl.hostname);
     const text = `*[MHost · ${cfg.level.toUpperCase()}]* ${cfg.title}\n${cfg.body}`;
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     let endpoint = cfg.url.trim().replace(/\/+$/, "");

@@ -1,15 +1,43 @@
 "use client";
 
-import { AlertTriangle, Calendar, CheckCircle2, Loader2, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
+import { AlertTriangle, Calendar, CheckCircle2, Clock, Loader2, RefreshCw, RotateCcw, Save, Search, Shield, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { DomainWafRules, DomainWafState, WafMode, WebShieldJailId, WebShieldState } from "@/lib/panel/web-shield";
+import type { DomainWafRules, DomainWafState, Fail2banTimingConfig, WafMode, WebShieldJailId, WebShieldState } from "@/lib/panel/web-shield";
 import { useDialog } from "./DialogProvider";
 
-type TabId = "jails" | "waf" | "clamav";
+type TabId = "jails" | "waf" | "clamav" | "timings";
+
+const BAN_OPTIONS_SHORT = [
+  { label: "10 minutos", sec: 600 },
+  { label: "30 minutos", sec: 1800 },
+  { label: "1 hora", sec: 3600 },
+  { label: "2 horas", sec: 7200 },
+  { label: "6 horas", sec: 21600 },
+  { label: "12 horas", sec: 43200 },
+  { label: "24 horas", sec: 86400 },
+  { label: "7 dias", sec: 604800 },
+];
+
+const BAN_OPTIONS_LONG = [
+  { label: "24 horas", sec: 86400 },
+  { label: "3 dias", sec: 259200 },
+  { label: "7 dias", sec: 604800 },
+  { label: "10 dias", sec: 864000 },
+  { label: "30 dias", sec: 2592000 },
+];
+
+function formatElapsed(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, "0");
+  const ss = String(s % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
 
 export function WebShieldSection() {
   const { confirm } = useDialog();
   const [state, setState] = useState<WebShieldState | null>(null);
+  const [timingsForm, setTimingsForm] = useState<Fail2banTimingConfig | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>("jails");
@@ -26,6 +54,7 @@ export function WebShieldSection() {
       }
       const data = (await res.json()) as WebShieldState;
       setState(data);
+      if (data.banTimings) setTimingsForm(data.banTimings);
     } catch (err) {
       setFeedback({ tone: "err", text: err instanceof Error ? err.message : "Erro ao carregar Web Shield." });
     } finally {
@@ -38,6 +67,7 @@ export function WebShieldSection() {
   }, [loadState]);
 
   const isScanRunning = state?.scan.status === "running";
+  const scanStartedAt = state?.scan.startedAt || null;
 
   useEffect(() => {
     if (!isScanRunning) return;
@@ -55,12 +85,25 @@ export function WebShieldSection() {
         .finally(() => {
           inFlight = false;
         });
-    }, 3000);
+    }, 2000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
   }, [isScanRunning]);
+
+  useEffect(() => {
+    if (!isScanRunning || !scanStartedAt) {
+      setElapsedSec(0);
+      return;
+    }
+    const updateElapsed = () => {
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - new Date(scanStartedAt).getTime()) / 1000)));
+    };
+    updateElapsed();
+    const t = setInterval(updateElapsed, 1000);
+    return () => clearInterval(t);
+  }, [isScanRunning, scanStartedAt]);
 
   async function runAction(key: string, payload: Record<string, unknown>) {
     setBusyKey(key);
@@ -73,7 +116,10 @@ export function WebShieldSection() {
       });
       const j = (await res.json().catch(() => ({}))) as { message?: string; error?: string; state?: WebShieldState };
       if (!res.ok) throw new Error(j.error || "Falha ao executar ação.");
-      if (j.state) setState(j.state);
+      if (j.state) {
+        setState(j.state);
+        if (j.state.banTimings) setTimingsForm(j.state.banTimings);
+      }
       if (j.message) setFeedback({ tone: "ok", text: j.message });
     } catch (err) {
       setFeedback({ tone: "err", text: err instanceof Error ? err.message : "Erro ao executar ação." });
@@ -208,6 +254,7 @@ export function WebShieldSection() {
           { id: "jails" as TabId, label: `1. Fail2ban Web Jails (${activeJails}/3)` },
           { id: "waf" as TabId, label: `2. Nginx WAF por Domínio (${totalDomains})` },
           { id: "clamav" as TabId, label: `3. ClamAV Malware Scanner (${activeFindings.length})` },
+          { id: "timings" as TabId, label: "4. Tempos de Ban (Fail2ban)" },
         ].map((item) => (
           <button
             key={item.id}
@@ -441,19 +488,73 @@ export function WebShieldSection() {
                 </div>
               </div>
 
-              {state.scan.error && (
+              {isScanRunning && (
+                <div className="rounded-xl bg-slate-50 border border-teal-500/40 p-4 space-y-3">
+                  {(() => {
+                    const cur = state.scan.progressCurrent ?? 0;
+                    const tot = state.scan.progressTotal ?? totalDomains;
+                    const pct = tot > 0 ? Math.min(100, Math.round((cur / tot) * 100)) : 0;
+                    const stepLabel =
+                      state.scan.currentStep === "uploads"
+                        ? "Heurística uploads/*.php"
+                        : state.scan.currentStep === "clamav"
+                          ? `ClamAV (${state.scan.engine})`
+                          : "Preparando...";
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />
+                            <span className="font-semibold text-slate-900">
+                              {state.scan.currentDomain ? (
+                                <>Analisando <code className="font-mono text-teal-600">{state.scan.currentDomain}</code></>
+                              ) : (
+                                "Iniciando varredura..."
+                              )}
+                            </span>
+                          </div>
+                          <span className="font-mono font-bold text-teal-600">{pct}%</span>
+                        </div>
+                        <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
+                          <div className="h-full rounded-full bg-teal-600 transition-all duration-300" style={{ width: `${Math.max(4, pct)}%` }} />
+                        </div>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
+                          <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                            <div className="text-slate-400 uppercase text-[10px]">Progresso</div>
+                            <div className="font-mono font-semibold text-slate-900">{cur} / {tot} domínios</div>
+                          </div>
+                          <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                            <div className="text-slate-400 uppercase text-[10px]">Etapa Atual</div>
+                            <div className="font-semibold text-slate-900 truncate">{stepLabel}</div>
+                          </div>
+                          <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                            <div className="text-slate-400 uppercase text-[10px]">Alertas Parciais</div>
+                            <div className={`font-semibold ${activeFindings.length > 0 ? "text-amber-600" : "text-slate-900"}`}>{activeFindings.length} encontrado(s)</div>
+                          </div>
+                          <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                            <div className="text-slate-400 uppercase text-[10px]">Tempo Decorrido</div>
+                            <div className="font-mono font-semibold text-slate-900">{formatElapsed(elapsedSec)}</div>
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {state.scan.error && !isScanRunning && (
                 <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2">
                   <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
                   <span><strong>Aviso do ClamAV:</strong> {state.scan.error}</span>
                 </div>
               )}
 
-              {activeFindings.length === 0 ? (
+              {!isScanRunning && activeFindings.length === 0 ? (
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-xs text-emerald-800 flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   Nenhum arquivo malicioso ou PHP suspeito em uploads pendente de revisão.
                 </div>
-              ) : (
+              ) : activeFindings.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
@@ -508,7 +609,93 @@ export function WebShieldSection() {
                     </tbody>
                   </table>
                 </div>
+              ) : null}
+            </div>
+          )}
+
+          {/* ABA 4: TEMPOS DE BAN (FAIL2BAN) */}
+          {tab === "timings" && state && timingsForm && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+                    <Clock className="h-4 w-4 text-teal-600" />
+                    Tempos de Bloqueio (Fail2ban)
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Ajusta duração do ban e nº de tentativas sem alterar <code className="font-mono">jail.local</code> do HestiaCP (validado com <code className="font-mono">fail2ban-client -t</code> + rollback).
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void runAction("reset-timings", { action: "reset-ban-timings" })}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />Restaurar Padrão
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void runAction("save-timings", { action: "save-ban-timings", timings: timingsForm })}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50"
+                  >
+                    {busyKey === "save-timings" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                    Salvar Tempos de Ban
+                  </button>
+                </div>
+              </div>
+
+              {state.underAttackActive && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>O perfil <strong>Modo Sob Ataque</strong> está ativo e sobrescreve o padrão global para 24h / 3 tentativas até você trocar o perfil de firewall.</span>
+                </div>
               )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                {[
+                  { title: "Serviços Padrão", badge: "SSH · Mail · FTP · Painel", desc: "Aplica-se a ssh, exim, dovecot, vsftpd, hestia e phpmyadmin.", banKey: "defaultBanSec" as const, retryKey: "defaultMaxRetry" as const, opts: BAN_OPTIONS_SHORT, min: 2, max: 50 },
+                  { title: "Reincidentes (Recidive)", badge: "Ban Longo", desc: "IP com múltiplos bans em 24h recebe bloqueio prolongado.", banKey: "recidiveBanSec" as const, retryKey: "recidiveMaxRetry" as const, opts: BAN_OPTIONS_LONG, min: 2, max: 20 },
+                  { title: "mhost-wp-login", badge: "Web Shield", desc: "Força bruta em POST /wp-login.php (falhas 200 em 5 min).", banKey: "wpLoginBanSec" as const, retryKey: "wpLoginMaxRetry" as const, opts: BAN_OPTIONS_SHORT, min: 3, max: 50 },
+                  { title: "mhost-xmlrpc-flood", badge: "Web Shield", desc: "Flood em POST /xmlrpc.php (em 2 min; preserva Jetpack).", banKey: "xmlrpcBanSec" as const, retryKey: "xmlrpcMaxRetry" as const, opts: BAN_OPTIONS_SHORT, min: 5, max: 100 },
+                  { title: "mhost-web-scanner", badge: "Web Shield", desc: "Robôs varrendo /.env, /.git/, backups e exploits (10 min).", banKey: "scannerBanSec" as const, retryKey: "scannerMaxRetry" as const, opts: BAN_OPTIONS_SHORT, min: 2, max: 50 },
+                ].map((item) => (
+                  <div key={item.banKey} className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900">{item.title}</span>
+                      <span className="rounded-full bg-teal-50 text-teal-700 px-2 py-0.5 text-[10px] font-semibold">{item.badge}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">{item.desc}</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[10px] font-semibold text-slate-500 uppercase">Duração</span>
+                        <select
+                          value={timingsForm[item.banKey]}
+                          onChange={(e) => setTimingsForm({ ...timingsForm, [item.banKey]: Number(e.target.value) })}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                        >
+                          {item.opts.map((o) => (
+                            <option key={o.sec} value={o.sec}>{o.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[10px] font-semibold text-slate-500 uppercase">Tentativas</span>
+                        <input
+                          type="number"
+                          min={item.min}
+                          max={item.max}
+                          value={timingsForm[item.retryKey]}
+                          onChange={(e) => setTimingsForm({ ...timingsForm, [item.retryKey]: Number(e.target.value) })}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </>

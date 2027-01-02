@@ -64,13 +64,15 @@ async function fetchAccountMessages(
       }
 
       const messages: MsgItem[] = [];
-      const range = uidsToFetch
-        ? uidsToFetch.join(",")
-        : (() => {
-            const end = Math.max(1, total - (page - 1) * pageSize);
-            const start = Math.max(1, end - pageSize + 1);
-            return `${start}:${end}`;
-          })();
+      let range = "";
+      if (uidsToFetch) {
+        range = uidsToFetch.join(",");
+      } else {
+        const end = total - (page - 1) * pageSize;
+        if (end < 1) return { total: effectiveTotal, messages: [] };
+        const start = Math.max(1, end - pageSize + 1);
+        range = `${start}:${end}`;
+      }
 
       for await (const msg of client.fetch(
         range,

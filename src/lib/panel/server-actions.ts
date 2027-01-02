@@ -96,6 +96,7 @@ export async function applyFirewallPreset(preset: string) {
       'for cidr in $CF_IPS; do v-add-firewall-rule ACCEPT "$cidr" 80,443 TCP CF_WEB || true; done',
       'echo "cloudflare-only" > /etc/mhost-firewall-preset.txt',
       "v-update-firewall",
+      "(systemctl is-active --quiet fail2ban && fail2ban-client reload >/dev/null 2>&1 || true)",
     ].join(" && ");
     return runOnHost(cmd, 45000);
   }
@@ -123,7 +124,11 @@ export async function applyFirewallPreset(preset: string) {
     );
   }
 
-  baseReset.push(`echo "${preset}" > /etc/mhost-firewall-preset.txt`, "v-update-firewall");
+  baseReset.push(
+    `echo "${preset}" > /etc/mhost-firewall-preset.txt`,
+    "v-update-firewall",
+    "(systemctl is-active --quiet fail2ban && fail2ban-client reload >/dev/null 2>&1 || true)",
+  );
   return runOnHost(baseReset.join(" && "), 30000);
 }
 
@@ -133,6 +138,9 @@ export async function saveAntiSpamConfig(p: Record<string, string>) {
   const reject = Number(p.reject || 15);
   if ([addHeader, greylist, reject].some((n) => Number.isNaN(n) || n < 1 || n > 1000)) {
     throw new Error("Pontuações devem ser números entre 1 e 1000.");
+  }
+  if (!(addHeader < greylist && greylist < reject)) {
+    throw new Error("As pontuações devem seguir a ordem crescente: Marcar Spam < Greylist < Rejeitar.");
   }
   const autolearn = p.autolearn === "true" ? "true" : "false";
   const clamav = p.clamavEnabled === "true";

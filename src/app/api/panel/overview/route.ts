@@ -14,7 +14,17 @@ export async function GET() {
   const forwarded = h.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
   const clientIp = h.get("x-real-ip")?.trim() || forwarded || "";
 
-  const rawOverview = await fetchHostingOverview(clientIp);
-  const overview = await filterOverviewForContext(rawOverview, session);
-  return NextResponse.json({ user: session.effective, session, overview });
+  try {
+    const rawOverview = await fetchHostingOverview(clientIp);
+    const overview = await filterOverviewForContext(rawOverview, session);
+    return NextResponse.json(
+      { user: session.effective, session, overview },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (err: unknown) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Erro ao coletar dados do servidor." },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }

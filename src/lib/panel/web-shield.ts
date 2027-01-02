@@ -55,15 +55,34 @@ export interface WebShieldScanReport {
   lastRunAt: string | null;
   engine: "clamdscan" | "clamscan" | "none";
   scannedDomains: number;
+  progressCurrent?: number;
+  progressTotal?: number;
+  currentDomain?: string | null;
+  currentStep?: "uploads" | "clamav" | null;
   findings: WebShieldFinding[];
   scheduleEnabled: boolean;
   error?: string;
+}
+
+export interface Fail2banTimingConfig {
+  defaultBanSec: number;
+  defaultMaxRetry: number;
+  recidiveBanSec: number;
+  recidiveMaxRetry: number;
+  wpLoginBanSec: number;
+  wpLoginMaxRetry: number;
+  xmlrpcBanSec: number;
+  xmlrpcMaxRetry: number;
+  scannerBanSec: number;
+  scannerMaxRetry: number;
 }
 
 export interface WebShieldState {
   cloudflareRealIpActive: boolean;
   clamavActive: boolean;
   fail2banActive: boolean;
+  underAttackActive: boolean;
+  banTimings: Fail2banTimingConfig;
   jails: WebShieldJailStatus[];
   domains: DomainWafState[];
   scan: WebShieldScanReport;
@@ -76,11 +95,26 @@ const QUARANTINE_DIR = path.join(STATE_DIR, "quarantine");
 const CRON_FILE = "/etc/cron.d/mhost-web-shield-scan";
 const CRON_SCRIPT = "/usr/local/bin/mhost-web-shield-scan.mjs";
 const JAIL_FILE = "/etc/fail2ban/jail.d/mhost-web-shield.local";
+const BAN_TIMES_FILE = "/etc/fail2ban/jail.d/mhost-ban-times.local";
+
+export const DEFAULT_BAN_TIMINGS: Fail2banTimingConfig = {
+  defaultBanSec: 600,
+  defaultMaxRetry: 5,
+  recidiveBanSec: 864000,
+  recidiveMaxRetry: 5,
+  wpLoginBanSec: 3600,
+  wpLoginMaxRetry: 10,
+  xmlrpcBanSec: 7200,
+  xmlrpcMaxRetry: 15,
+  scannerBanSec: 21600,
+  scannerMaxRetry: 5,
+};
 
 interface PersistedConfig {
   jails: Record<WebShieldJailId, boolean>;
   domains: Record<string, { mode: WafMode; rules: DomainWafRules }>;
   whitelistedPaths: string[];
+  banTimings?: Partial<Fail2banTimingConfig>;
 }
 
 function assertStrictOwner(raw: string): string {
@@ -105,6 +139,43 @@ function ensureStateDir(): void {
   }
 }
 
+function clampInt(val: unknown, fallback: number, min: number, max: number): number {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function normalizeBanTimings(raw?: Partial<Fail2banTimingConfig>): Fail2banTimingConfig {
+  return {
+    defaultBanSec: clampInt(raw?.defaultBanSec, DEFAULT_BAN_TIMINGS.defaultBanSec, 300, 2592000),
+    defaultMaxRetry: clampInt(raw?.defaultMaxRetry, DEFAULT_BAN_TIMINGS.defaultMaxRetry, 2, 50),
+    recidiveBanSec: clampInt(raw?.recidiveBanSec, DEFAULT_BAN_TIMINGS.recidiveBanSec, 3600, 2592000),
+    recidiveMaxRetry: clampInt(raw?.recidiveMaxRetry, DEFAULT_BAN_TIMINGS.recidiveMaxRetry, 2, 20),
+    wpLoginBanSec: clampInt(raw?.wpLoginBanSec, DEFAULT_BAN_TIMINGS.wpLoginBanSec, 300, 604800),
+    wpLoginMaxRetry: clampInt(raw?.wpLoginMaxRetry, DEFAULT_BAN_TIMINGS.wpLoginMaxRetry, 3, 50),
+    xmlrpcBanSec: clampInt(raw?.xmlrpcBanSec, DEFAULT_BAN_TIMINGS.xmlrpcBanSec, 300, 604800),
+    xmlrpcMaxRetry: clampInt(raw?.xmlrpcMaxRetry, DEFAULT_BAN_TIMINGS.xmlrpcMaxRetry, 5, 100),
+    scannerBanSec: clampInt(raw?.scannerBanSec, DEFAULT_BAN_TIMINGS.scannerBanSec, 300, 604800),
+    scannerMaxRetry: clampInt(raw?.scannerMaxRetry, DEFAULT_BAN_TIMINGS.scannerMaxRetry, 2, 50),
+  };
+}
+
+function extractRealClamavError(stderr: string, statusNum: number | null, fallbackMsg: string): string | undefined {
+  const meaningful = Array.from(
+    new Set(
+      stderr
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !/LibClamAV Warning:\s*cli_realpath:\s*Invalid arguments/i.test(l))
+    )
+  );
+  if (statusNum === 1) return undefined;
+  if (statusNum === 2 && meaningful.length === 0) return undefined;
+  if (meaningful.length > 0) return meaningful.join(" · ").slice(0, 240);
+  const reason = statusNum !== null ? `código ${statusNum}` : fallbackMsg || "erro desconhecido";
+  return `ClamAV falhou (${reason})`.slice(0, 240);
+}
+
 function readConfig(): PersistedConfig {
   const defaults: PersistedConfig = {
     jails: {
@@ -122,6 +193,7 @@ function readConfig(): PersistedConfig {
       jails: { ...defaults.jails, ...(raw.jails || {}) },
       domains: raw.domains || {},
       whitelistedPaths: Array.isArray(raw.whitelistedPaths) ? raw.whitelistedPaths : [],
+      banTimings: raw.banTimings,
     };
   } catch {
     return defaults;
@@ -270,6 +342,12 @@ export async function syncFail2banWebJails(jails: Record<WebShieldJailId, boolea
   try {
     const ignoreip = collectFail2banIgnoreIps().join(" ");
     const logpath = resolveWebLogPath();
+    const timings = normalizeBanTimings(readConfig().banTimings);
+    const jailTiming: Record<WebShieldJailId, { maxretry: number; bantime: number }> = {
+      "mhost-wp-login": { maxretry: timings.wpLoginMaxRetry, bantime: timings.wpLoginBanSec },
+      "mhost-web-scanner": { maxretry: timings.scannerMaxRetry, bantime: timings.scannerBanSec },
+      "mhost-xmlrpc-flood": { maxretry: timings.xmlrpcMaxRetry, bantime: timings.xmlrpcBanSec },
+    };
     const sections: string[] = [
       "# Managed by MHost Web Shield — do not edit manually",
       "",
@@ -277,6 +355,7 @@ export async function syncFail2banWebJails(jails: Record<WebShieldJailId, boolea
 
     for (const id of Object.keys(JAIL_META) as WebShieldJailId[]) {
       const meta = JAIL_META[id];
+      const jt = jailTiming[id];
       touch(`/etc/fail2ban/filter.d/${id}.conf`, meta.filter);
       sections.push(
         `[${id}]`,
@@ -285,9 +364,9 @@ export async function syncFail2banWebJails(jails: Record<WebShieldJailId, boolea
         `port = http,https`,
         `logpath = ${logpath}`,
         `ignoreip = ${ignoreip}`,
-        `maxretry = ${meta.maxretry}`,
+        `maxretry = ${jt.maxretry}`,
         `findtime = ${meta.findtime}`,
-        `bantime = ${meta.bantime}`,
+        `bantime = ${jt.bantime}`,
         `action = iptables[type=multiport, name=%(__name__)s, port="http,https", protocol=tcp]`,
         ""
       );
@@ -318,6 +397,64 @@ export async function syncFail2banWebJails(jails: Record<WebShieldJailId, boolea
       }
     }
     throw new Error(`Falha ao validar/recarregar Fail2ban (rollback aplicado): ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function saveFail2banTimings(input: Partial<Fail2banTimingConfig>): Promise<Fail2banTimingConfig> {
+  const timings = normalizeBanTimings(input);
+  const prevBanTimes = fs.existsSync(BAN_TIMES_FILE) ? fs.readFileSync(BAN_TIMES_FILE, "utf8") : null;
+  const cfgBefore = readConfig();
+
+  const banTimesContent = [
+    "# Managed by MHost — Fail2ban custom ban durations & retries",
+    "[DEFAULT]",
+    `bantime = ${timings.defaultBanSec}`,
+    `maxretry = ${timings.defaultMaxRetry}`,
+    "",
+    "[recidive]",
+    `bantime = ${timings.recidiveBanSec}`,
+    `maxretry = ${timings.recidiveMaxRetry}`,
+    `findtime = 86400`,
+    "",
+  ].join("\n");
+
+  try {
+    fs.writeFileSync(BAN_TIMES_FILE, banTimesContent, { mode: 0o644 });
+    saveConfig({ ...cfgBefore, banTimings: timings });
+    // Regrava também mhost-web-shield.local com os novos tempos das 3 jails web + valida & recarrega Fail2ban
+    await syncFail2banWebJails(cfgBefore.jails);
+    return timings;
+  } catch (err) {
+    try {
+      if (prevBanTimes === null) {
+        if (fs.existsSync(BAN_TIMES_FILE)) fs.unlinkSync(BAN_TIMES_FILE);
+      } else {
+        fs.writeFileSync(BAN_TIMES_FILE, prevBanTimes, { mode: 0o644 });
+      }
+      saveConfig(cfgBefore);
+    } catch {
+      // ignore rollback error
+    }
+    throw new Error(`Falha ao aplicar tempos de ban no Fail2ban (rollback aplicado): ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function resetFail2banTimings(): Promise<Fail2banTimingConfig> {
+  const prevBanTimes = fs.existsSync(BAN_TIMES_FILE) ? fs.readFileSync(BAN_TIMES_FILE, "utf8") : null;
+  const cfgBefore = readConfig();
+  try {
+    if (fs.existsSync(BAN_TIMES_FILE)) fs.unlinkSync(BAN_TIMES_FILE);
+    saveConfig({ ...cfgBefore, banTimings: { ...DEFAULT_BAN_TIMINGS } });
+    await syncFail2banWebJails(cfgBefore.jails);
+    return { ...DEFAULT_BAN_TIMINGS };
+  } catch (err) {
+    try {
+      if (prevBanTimes !== null) fs.writeFileSync(BAN_TIMES_FILE, prevBanTimes, { mode: 0o644 });
+      saveConfig(cfgBefore);
+    } catch {
+      // ignore rollback error
+    }
+    throw new Error(`Falha ao restaurar tempos padrão (rollback aplicado): ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -602,37 +739,53 @@ function findPhpInUploads(baseDir: string, owner: string, domain: string, whitel
 }
 
 export async function runWebMalwareScan(): Promise<WebShieldScanReport> {
+  const startedAt = new Date().toISOString();
   const cfg = readConfig();
   const whitelist = new Set(cfg.whitelistedPaths);
   const hosted = await listAllHostedDomains();
   const clamActive = await isServiceActive("clamav-daemon");
   const engine: "clamdscan" | "clamscan" | "none" = clamActive ? "clamdscan" : "clamscan";
 
+  const validSites = hosted
+    .map(({ owner, domain }) => ({ owner, domain, pub: `/home/${owner}/web/${domain}/public_html` }))
+    .filter((s) => fs.existsSync(s.pub));
+
   const byPath = new Map<string, WebShieldFinding>();
-  for (const { owner, domain } of hosted) {
-    const pub = `/home/${owner}/web/${domain}/public_html`;
-    if (!fs.existsSync(pub)) continue;
+  const scanErrors: string[] = [];
+  const cmd = engine === "clamdscan" ? "clamdscan" : "clamscan";
+
+  const writeProgress = (idx: number, domain: string, step: "uploads" | "clamav") => {
+    const partial: WebShieldScanReport = {
+      status: "running",
+      startedAt,
+      lastRunAt: readScanReport().lastRunAt,
+      engine,
+      scannedDomains: idx,
+      progressCurrent: idx + 1,
+      progressTotal: validSites.length,
+      currentDomain: domain,
+      currentStep: step,
+      findings: Array.from(byPath.values()),
+      scheduleEnabled: fs.existsSync(CRON_FILE),
+    };
+    writeJsonAtomic(SCAN_FILE, partial);
+  };
+
+  for (let i = 0; i < validSites.length; i++) {
+    const { owner, domain, pub } = validSites[i];
+    writeProgress(i, domain, "uploads");
     for (const f of findPhpInUploads(pub, owner, domain, whitelist)) {
       byPath.set(f.fullPath, f);
     }
-  }
 
-  // Executa ClamAV apenas sobre pastas public_html existentes
-  const dirs = hosted
-    .map(({ owner, domain }) => `/home/${owner}/web/${domain}/public_html`)
-    .filter((d) => fs.existsSync(d));
-
-  let scanError: string | undefined;
-  if (dirs.length > 0) {
-    const cmd = engine === "clamdscan" ? "clamdscan" : "clamscan";
+    writeProgress(i, domain, "clamav");
     const args =
       engine === "clamdscan"
-        ? ["--multiscan", "--fdpass", "--no-summary", "--infected", ...dirs]
-        : ["-r", "--no-summary", "--infected", ...dirs];
+        ? ["--multiscan", "--fdpass", "--no-summary", "--infected", pub]
+        : ["-r", "--no-summary", "--infected", pub];
     try {
-      await execFileAsync(cmd, args, { timeout: 600_000, maxBuffer: 10 * 1024 * 1024 });
+      await execFileAsync(cmd, args, { timeout: 180_000, maxBuffer: 10 * 1024 * 1024 });
     } catch (err: unknown) {
-      // clamdscan/clamscan retorna exit code 1 quando encontra infectados; exit code 2 indica erro de execução/permissão
       const errObj = typeof err === "object" && err ? (err as { code?: unknown; stdout?: unknown; stderr?: unknown; message?: unknown }) : {};
       const stdout = String(errObj.stdout || "");
       const stderr = String(errObj.stderr || "").trim();
@@ -641,18 +794,17 @@ export async function runWebMalwareScan(): Promise<WebShieldScanReport> {
       for (const line of stdout.split("\n")) {
         const m = line.match(/^(\/home\/([^/]+)\/web\/([^/]+)\/public_html\/(.+?)):\s+(.+?)\s+FOUND$/);
         if (!m) continue;
-        const [, fullPath, owner, domain, relativePath, signature] = m;
+        const [, fullPath, fOwner, fDomain, relativePath, signature] = m;
         let sizeBytes = 0;
         try {
           sizeBytes = fs.statSync(fullPath).size;
         } catch {
           // ignore
         }
-        // Prioriza alerta ClamAV sobre heurística de uploads-php (evita duplicatas)
         byPath.set(fullPath, {
           id: findingId(fullPath),
-          owner,
-          domain,
+          owner: fOwner,
+          domain: fDomain,
           relativePath,
           fullPath,
           sizeBytes,
@@ -663,9 +815,9 @@ export async function runWebMalwareScan(): Promise<WebShieldScanReport> {
         });
       }
 
-      if (statusNum !== 1) {
-        const reason = statusNum !== null ? `código ${statusNum}` : String(errObj.code || errObj.message || "erro desconhecido");
-        scanError = stderr || `ClamAV falhou (${reason})`;
+      const realErr = extractRealClamavError(stderr, statusNum, String(errObj.code || errObj.message || ""));
+      if (realErr && !scanErrors.includes(realErr)) {
+        scanErrors.push(realErr);
       }
     }
   }
@@ -682,10 +834,14 @@ export async function runWebMalwareScan(): Promise<WebShieldScanReport> {
     startedAt: null,
     lastRunAt: new Date().toISOString(),
     engine,
-    scannedDomains: dirs.length,
+    scannedDomains: validSites.length,
+    progressCurrent: validSites.length,
+    progressTotal: validSites.length,
+    currentDomain: null,
+    currentStep: null,
     findings: finalFindings,
     scheduleEnabled: fs.existsSync(CRON_FILE),
-    ...(scanError ? { error: scanError } : {}),
+    ...(scanErrors.length > 0 ? { error: scanErrors.join(" · ").slice(0, 240) } : {}),
   };
   writeJsonAtomic(SCAN_FILE, report);
   return report;
@@ -812,22 +968,33 @@ try {
     }
   };
 
-  for (const s of sites) walk(s.pub, s.pub, 0, s.owner, s.domain);
-
   let engine = "clamscan";
   try {
     const active = execFileSync("systemctl", ["is-active", "clamav-daemon"], { encoding: "utf8", timeout: 5000 }).trim();
     if (active === "active") engine = "clamdscan";
   } catch {}
 
-  let scanError;
-  const dirs = sites.map((s) => s.pub);
-  if (dirs.length > 0) {
+  const startedAt = new Date().toISOString();
+  const scanErrors = [];
+  for (let i = 0; i < sites.length; i++) {
+    const s = sites[i];
+    atomicWriteJson(SCAN_FILE, {
+      ...prevReport, status: "running", startedAt, engine,
+      progressCurrent: i + 1, progressTotal: sites.length, currentDomain: s.domain, currentStep: "uploads",
+      findings: Array.from(byPath.values()), scheduleEnabled: true,
+    });
+    walk(s.pub, s.pub, 0, s.owner, s.domain);
+
+    atomicWriteJson(SCAN_FILE, {
+      ...prevReport, status: "running", startedAt, engine,
+      progressCurrent: i + 1, progressTotal: sites.length, currentDomain: s.domain, currentStep: "clamav",
+      findings: Array.from(byPath.values()), scheduleEnabled: true,
+    });
     const args = engine === "clamdscan"
-      ? ["--multiscan", "--fdpass", "--no-summary", "--infected", ...dirs]
-      : ["-r", "--no-summary", "--infected", ...dirs];
+      ? ["--multiscan", "--fdpass", "--no-summary", "--infected", s.pub]
+      : ["-r", "--no-summary", "--infected", s.pub];
     try {
-      execFileSync(engine, args, { encoding: "utf8", timeout: 600000, maxBuffer: 10 * 1024 * 1024 });
+      execFileSync(engine, args, { encoding: "utf8", timeout: 180000, maxBuffer: 10 * 1024 * 1024 });
     } catch (err) {
       const stdout = String(err?.stdout || "");
       const stderr = String(err?.stderr || "").trim();
@@ -843,9 +1010,11 @@ try {
           detector: "clamav", signature, severity: "high",
         });
       }
-      if (statusNum !== 1) {
-        const reason = statusNum !== null ? \`código \${statusNum}\` : String(err?.code || err?.message || "erro desconhecido");
-        scanError = stderr || \`ClamAV falhou (\${reason})\`;
+      const meaningful = Array.from(new Set(stderr.split(/\\r?\\n/).map((l) => l.trim()).filter((l) => l && !/LibClamAV Warning:\\s*cli_realpath:\\s*Invalid arguments/i.test(l))));
+      if (statusNum !== 1 && !(statusNum === 2 && meaningful.length === 0)) {
+        const reason = statusNum !== null ? \`código \${statusNum}\` : String(err?.code || err?.message || "erro");
+        const msg = meaningful.length > 0 ? meaningful.join(" · ") : \`ClamAV falhou (\${reason})\`;
+        if (!scanErrors.includes(msg)) scanErrors.push(msg);
       }
     }
   }
@@ -857,13 +1026,17 @@ try {
     startedAt: null,
     lastRunAt: new Date().toISOString(),
     engine,
-    scannedDomains: dirs.length,
+    scannedDomains: sites.length,
+    progressCurrent: sites.length,
+    progressTotal: sites.length,
+    currentDomain: null,
+    currentStep: null,
     findings,
     scheduleEnabled: true,
-    ...(scanError ? { error: scanError } : {}),
+    ...(scanErrors.length > 0 ? { error: scanErrors.join(" · ").slice(0, 240) } : {}),
   };
   atomicWriteJson(SCAN_FILE, report);
-  console.log(\`[\${report.lastRunAt}] MHost Web Shield scan concluído: \${dirs.length} domínios, \${findings.filter((f) => !f.whitelisted).length} alerta(s).\`);
+  console.log(\`[\${report.lastRunAt}] MHost Web Shield scan concluído: \${sites.length} domínios, \${findings.filter((f) => !f.whitelisted).length} alerta(s).\`);
 } catch (fatal) {
   const msg = fatal instanceof Error ? fatal.message : String(fatal);
   atomicWriteJson(SCAN_FILE, { ...prevReport, status: "idle", startedAt: null, error: msg });
@@ -1060,6 +1233,8 @@ export async function getWebShieldState(): Promise<WebShieldState> {
     cloudflareRealIpActive: detectCloudflareRealIp().active,
     clamavActive,
     fail2banActive,
+    underAttackActive: fs.existsSync("/etc/fail2ban/jail.d/mhost-under-attack.local"),
+    banTimings: normalizeBanTimings(cfg.banTimings),
     jails,
     domains,
     scan: readScanReport(),

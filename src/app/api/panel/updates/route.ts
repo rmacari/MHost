@@ -137,7 +137,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Acesso restrito ao administrador do servidor." }, { status: 403 });
   }
 
-  const body = (await req.json()) as { action?: string; enabled?: boolean; hour?: number };
+  const body = (await req.json().catch(() => ({}))) as { action?: string; enabled?: boolean; hour?: number };
 
   if (body.action === "set-apt-auto-update") {
     const enabled = Boolean(body.enabled);

@@ -50,15 +50,18 @@ function recordFailure(ip: string) {
 export async function GET() {
   const session = await getMailSession();
   if (!session) {
-    return NextResponse.json({ authenticated: false });
+    return NextResponse.json({ authenticated: false }, { headers: { "Cache-Control": "no-store" } });
   }
-  return NextResponse.json({
-    authenticated: true,
-    owner: session.owner,
-    domain: session.domain,
-    account: session.account,
-    email: session.email,
-  });
+  return NextResponse.json(
+    {
+      authenticated: true,
+      owner: session.owner,
+      domain: session.domain,
+      account: session.account,
+      email: session.email,
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function POST(req: Request) {
@@ -71,7 +74,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = (await req.json()) as { email?: string; password?: string; remember?: boolean };
+    const body = (await req.json().catch(() => ({}))) as { email?: string; password?: string; remember?: boolean };
     let rawEmail = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
     const remember = Boolean(body.remember);

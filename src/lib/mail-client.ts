@@ -39,18 +39,10 @@ export interface MailAccess {
 
 export function isSafeExternalHost(raw: string): boolean {
   const host = raw.trim().toLowerCase();
-  if (!host || host.length > 180 || !/^[a-z0-9.-]+$/.test(host) || !host.includes(".")) return false;
-  if (
-    host === "localhost" ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    host === "0.0.0.0" ||
-    /^127\./.test(host) ||
-    /^10\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^169\.254\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-  ) {
+  if (!host || host.length > 180 || !/^[a-z0-9.:-]+$/.test(host)) return false;
+  if (net.isIP(host)) return !isPrivateIp(host);
+  if (!host.includes(".") || host.includes("..")) return false;
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
     return false;
   }
   return true;

@@ -5,11 +5,14 @@ import {
   enableRecommendedWebShield,
   getWebShieldState,
   quarantineFinding,
+  resetFail2banTimings,
+  saveFail2banTimings,
   setScanSchedule,
   startWebMalwareScanAsync,
   syncFail2banWebJails,
   whitelistFinding,
   type DomainWafRules,
+  type Fail2banTimingConfig,
   type WafMode,
   type WebShieldJailId,
 } from "@/lib/panel/web-shield";
@@ -138,6 +141,25 @@ export async function POST(req: Request) {
       const state = await getWebShieldState();
       return NextResponse.json({
         message: "Arquivo marcado como legítimo (ignorado em futuras varreduras).",
+        state,
+      });
+    }
+
+    if (action === "save-ban-timings") {
+      const timings = (body.timings || {}) as Partial<Fail2banTimingConfig>;
+      await saveFail2banTimings(timings);
+      const state = await getWebShieldState();
+      return NextResponse.json({
+        message: "Tempos de ban do Fail2ban salvos, validados e aplicados com sucesso.",
+        state,
+      });
+    }
+
+    if (action === "reset-ban-timings") {
+      await resetFail2banTimings();
+      const state = await getWebShieldState();
+      return NextResponse.json({
+        message: "Tempos de ban restaurados para o padrão recomendado.",
         state,
       });
     }

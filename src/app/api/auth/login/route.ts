@@ -10,7 +10,7 @@ import { dispatchNotification } from "@/lib/notify";
 import { checkLoginRateLimit, clearLoginFailures, recordLoginFailure } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
-  const body = (await req.json()) as { username?: string; password?: string };
+  const body = (await req.json().catch(() => ({}))) as { username?: string; password?: string };
   const username = (body.username || "").trim();
   const password = body.password || "";
 
