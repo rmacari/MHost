@@ -16,12 +16,22 @@ export const sqliteClient = client;
 export const db = drizzle(client, { schema });
 
 let initialized = false;
+let initPromise: Promise<void> | null = null;
 
 export async function ensureDatabase() {
   if (initialized) return;
+  if (!initPromise) {
+    initPromise = runEnsureDatabase().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  await initPromise;
+}
 
+async function runEnsureDatabase() {
   await client.execute("PRAGMA journal_mode = WAL;");
-  await client.execute("PRAGMA synchronous = OFF;");
+  await client.execute("PRAGMA synchronous = NORMAL;");
   await client.execute("PRAGMA busy_timeout = 5000;");
 
   await client.execute(`

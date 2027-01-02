@@ -56,11 +56,19 @@ export function subscribeSystemTheme(onChange: (mode: ThemeMode, isDark: boolean
     }
   };
 
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === THEME_STORAGE_KEY) {
+      sync();
+    }
+  };
+
   sync();
   mq.addEventListener("change", onMediaChange);
   window.addEventListener(THEME_CHANGE_EVENT, sync);
+  window.addEventListener("storage", onStorage);
   return () => {
     mq.removeEventListener("change", onMediaChange);
     window.removeEventListener(THEME_CHANGE_EVENT, sync);
+    window.removeEventListener("storage", onStorage);
   };
 }

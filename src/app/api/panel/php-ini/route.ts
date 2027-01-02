@@ -39,10 +39,22 @@ const BLOCKED_DIRECTIVES = new Set([
 
 function getIniPath(owner: string, domain: string) {
   const safeOwner = safeToken(owner, "Cliente");
-  const safeDom = safeToken(domain, "Domínio");
+  const safeDom = safeToken(domain, "Domínio").toLowerCase();
+  if (!/^[a-zA-Z0-9._-]{1,32}$/.test(safeOwner) || !/^[a-z0-9.-]{3,120}$/.test(safeDom) || safeDom.includes("..")) {
+    throw new Error("Cliente ou domínio inválido.");
+  }
   const dir = `/home/${safeOwner}/web/${safeDom}/public_html`;
   if (!fs.existsSync(dir)) throw new Error("Diretório public_html do domínio não encontrado.");
-  return { safeOwner, safeDom, filePath: path.join(dir, ".user.ini") };
+  const filePath = path.join(dir, ".user.ini");
+  try {
+    if (fs.lstatSync(filePath).isSymbolicLink()) {
+      throw new Error("Arquivo .user.ini é um link simbólico e não pode ser alterado.");
+    }
+  } catch (err) {
+    const code = typeof err === "object" && err && "code" in err ? String((err as { code?: unknown }).code) : "";
+    if (code !== "ENOENT") throw err;
+  }
+  return { safeOwner, safeDom, filePath };
 }
 
 function parseIni(raw: string) {

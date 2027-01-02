@@ -8,8 +8,30 @@ import { safeToken } from "@/lib/panel/local-hestia";
 
 const execFileAsync = promisify(execFile);
 
+const PROTECTED_GLOBAL_DOMAINS = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "msn.com",
+  "yahoo.com",
+  "yahoo.com.br",
+  "icloud.com",
+  "me.com",
+  "uol.com.br",
+  "bol.com.br",
+  "terra.com.br",
+  "globo.com",
+  "proton.me",
+  "protonmail.com",
+]);
+
 async function addGlobalRule(targetRaw: string, type: "block" | "allow"): Promise<string> {
   const target = safeToken(targetRaw.trim().toLowerCase(), "Alvo");
+  if (type === "block" && !target.includes("@") && PROTECTED_GLOBAL_DOMAINS.has(target)) {
+    throw new Error(`Não é permitido bloquear o provedor inteiro "${target}" globalmente; bloqueie o remetente completo.`);
+  }
   const listFile = type === "allow" ? "/etc/rspamd/local.d/mhost_whitelist.map" : "/etc/rspamd/local.d/mhost_blacklist.map";
   const rulesFile = "/etc/rspamd/local.d/mhost-rules.json";
 
@@ -18,9 +40,15 @@ async function addGlobalRule(targetRaw: string, type: "block" | "allow"): Promis
   if (!existing.includes(target)) {
     fs.appendFileSync(listFile, `${target}\n`, "utf8");
   }
-  const rules: Array<{ type: string; target: string; createdAt: string }> = fs.existsSync(rulesFile)
-    ? JSON.parse(fs.readFileSync(rulesFile, "utf8") || "[]")
-    : [];
+  let rules: Array<{ type: string; target: string; createdAt: string }> = [];
+  if (fs.existsSync(rulesFile)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(rulesFile, "utf8") || "[]");
+      if (Array.isArray(parsed)) rules = parsed;
+    } catch {
+      rules = [];
+    }
+  }
   if (!rules.some((r) => r.type === type && r.target === target)) {
     rules.unshift({ type, target, createdAt: new Date().toISOString() });
     fs.writeFileSync(rulesFile, JSON.stringify(rules.slice(0, 300), null, 2), "utf8");

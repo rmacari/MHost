@@ -74,7 +74,11 @@ export async function POST(req: Request) {
   }
 
   if (body.action === "delete") {
-    const cmd = `rm -f '${SA_DIR}/${name}' && rspamadm configtest >/dev/null 2>&1 && (systemctl reload rspamd 2>/dev/null || true)`;
+    const cmd = [
+      `rm -f '${SA_DIR}/${name}'`,
+      `if ! ls '${SA_DIR}'/*.cf >/dev/null 2>&1; then rm -f /etc/rspamd/local.d/spamassassin.conf; fi`,
+      `rspamadm configtest >/dev/null 2>&1 && (systemctl reload rspamd 2>/dev/null || true)`,
+    ].join(" && ");
     const res = await runOnHost(cmd, 15000);
     await recordAudit({ ctx, action: "antispam-cf-delete", target: name, detail: `Arquivo ${name} removido`, ok: res.exitCode === 0 });
     return NextResponse.json({

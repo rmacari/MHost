@@ -54,6 +54,15 @@ export function encodeSessionContext(ctx: SessionContext): string {
   return `v2.${b64}.${signPayload(b64)}`;
 }
 
+const SESSION_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 7; // 7 dias
+
+function safeEqualHex(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export function decodeSessionContext(token: string | undefined): SessionContext | null {
   if (!token) return null;
   if (token.startsWith("v2.")) {
@@ -61,10 +70,13 @@ export function decodeSessionContext(token: string | undefined): SessionContext 
     if (parts.length !== 3) return null;
     const [, b64, sig] = parts;
     const expected = signPayload(b64);
-    if (sig.length !== expected.length) return null;
-    if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+    if (!safeEqualHex(sig, expected)) return null;
     try {
-      return JSON.parse(Buffer.from(b64, "base64url").toString("utf8")) as SessionContext;
+      const parsed = JSON.parse(Buffer.from(b64, "base64url").toString("utf8")) as SessionContext;
+      if (!parsed || typeof parsed.ts !== "number" || !Number.isFinite(parsed.ts)) return null;
+      const age = Date.now() - parsed.ts;
+      if (age > SESSION_MAX_AGE_MS || age < -5 * 60 * 1000) return null;
+      return parsed;
     } catch {
       return null;
     }
@@ -74,15 +86,16 @@ export function decodeSessionContext(token: string | undefined): SessionContext 
   if (parts.length !== 3) return null;
   const [user, ts, sig] = parts;
   const expected = signPayload(`${user}.${ts}`);
-  if (sig.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  if (!safeEqualHex(sig, expected)) return null;
+  const tsNum = Number(ts);
+  if (!Number.isFinite(tsNum) || Date.now() - tsNum > SESSION_MAX_AGE_MS) return null;
   return {
     actor: user,
     actorRole: "admin",
     effective: user,
     effectiveRole: "admin",
     chain: [{ username: user, role: "admin" }],
-    ts: Number(ts) || Date.now(),
+    ts: tsNum,
   };
 }
 

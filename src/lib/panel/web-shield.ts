@@ -128,9 +128,15 @@ function readConfig(): PersistedConfig {
   }
 }
 
-function saveConfig(cfg: PersistedConfig): void {
+function writeJsonAtomic(filePath: string, data: unknown): void {
   ensureStateDir();
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2), { mode: 0o640 });
+  const tmp = `${filePath}.tmp.${process.pid}.${crypto.randomBytes(4).toString("hex")}`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o640 });
+  fs.renameSync(tmp, filePath);
+}
+
+function saveConfig(cfg: PersistedConfig): void {
+  writeJsonAtomic(CONFIG_FILE, cfg);
 }
 
 async function isServiceActive(name: string): Promise<boolean> {
@@ -169,13 +175,14 @@ function collectFail2banIgnoreIps(): string[] {
   for (const cidr of detectCloudflareRealIp().cidrs) {
     set.add(cidr);
   }
+  const isSafeIpToken = (tok: string) => /^[0-9a-fA-F:./]{2,64}$/.test(tok);
   // Whitelist gerenciada pelo painel MHost (/etc/mhost-whitelist.txt)
   try {
     if (fs.existsSync("/etc/mhost-whitelist.txt")) {
       const wl = fs.readFileSync("/etc/mhost-whitelist.txt", "utf8");
       for (const line of wl.split("\n")) {
         const ip = line.trim();
-        if (ip && !ip.startsWith("#")) set.add(ip);
+        if (ip && !ip.startsWith("#") && isSafeIpToken(ip)) set.add(ip);
       }
     }
   } catch {
@@ -187,7 +194,7 @@ function collectFail2banIgnoreIps(): string[] {
       const m = text.match(/^\s*ignoreip\s*=\s*(.+)$/m);
       if (m) {
         for (const tok of m[1].trim().split(/\s+/)) {
-          if (tok) set.add(tok);
+          if (tok && isSafeIpToken(tok)) set.add(tok);
         }
       }
     }
@@ -235,6 +242,24 @@ async function readJailCounts(id: WebShieldJailId): Promise<{ active: boolean; c
   }
 }
 
+function resolveWebLogPath(): string {
+  try {
+    if (fs.existsSync("/var/log/apache2/domains") && fs.readdirSync("/var/log/apache2/domains").some((f) => f.endsWith(".log"))) {
+      return "/var/log/apache2/domains/*.log";
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (fs.existsSync("/var/log/nginx/domains") && fs.readdirSync("/var/log/nginx/domains").some((f) => f.endsWith(".log"))) {
+      return "/var/log/nginx/domains/*.log";
+    }
+  } catch {
+    // ignore
+  }
+  return "/var/log/apache2/domains/*.log";
+}
+
 export async function syncFail2banWebJails(jails: Record<WebShieldJailId, boolean>): Promise<void> {
   const backups = new Map<string, string | null>();
   const touch = (filePath: string, content: string) => {
@@ -244,6 +269,7 @@ export async function syncFail2banWebJails(jails: Record<WebShieldJailId, boolea
 
   try {
     const ignoreip = collectFail2banIgnoreIps().join(" ");
+    const logpath = resolveWebLogPath();
     const sections: string[] = [
       "# Managed by MHost Web Shield — do not edit manually",
       "",
@@ -257,7 +283,7 @@ export async function syncFail2banWebJails(jails: Record<WebShieldJailId, boolea
         `enabled = ${jails[id] ? "true" : "false"}`,
         `filter = ${id}`,
         `port = http,https`,
-        `logpath = /var/log/apache2/domains/*.log`,
+        `logpath = ${logpath}`,
         `ignoreip = ${ignoreip}`,
         `maxretry = ${meta.maxretry}`,
         `findtime = ${meta.findtime}`,
@@ -269,7 +295,12 @@ export async function syncFail2banWebJails(jails: Record<WebShieldJailId, boolea
 
     touch(JAIL_FILE, sections.join("\n"));
     await execFileAsync("fail2ban-client", ["-t"], { timeout: 10000 });
-    await execFileAsync("fail2ban-client", ["reload"], { timeout: 15000 });
+    const f2bRunning = await isServiceActive("fail2ban");
+    if (f2bRunning) {
+      await execFileAsync("fail2ban-client", ["reload"], { timeout: 15000 });
+    } else {
+      await execFileAsync("systemctl", ["start", "fail2ban"], { timeout: 15000 });
+    }
 
     const cfg = readConfig();
     cfg.jails = { ...jails };
@@ -599,13 +630,13 @@ export async function runWebMalwareScan(): Promise<WebShieldScanReport> {
         ? ["--multiscan", "--fdpass", "--no-summary", "--infected", ...dirs]
         : ["-r", "--no-summary", "--infected", ...dirs];
     try {
-      await execFileAsync(cmd, args, { timeout: 240_000, maxBuffer: 10 * 1024 * 1024 });
+      await execFileAsync(cmd, args, { timeout: 600_000, maxBuffer: 10 * 1024 * 1024 });
     } catch (err: unknown) {
       // clamdscan/clamscan retorna exit code 1 quando encontra infectados; exit code 2 indica erro de execução/permissão
       const errObj = typeof err === "object" && err ? (err as { code?: unknown; stdout?: unknown; stderr?: unknown; message?: unknown }) : {};
       const stdout = String(errObj.stdout || "");
       const stderr = String(errObj.stderr || "").trim();
-      const exitCode = Number(errObj.code ?? 0);
+      const statusNum = typeof errObj.code === "number" ? errObj.code : null;
 
       for (const line of stdout.split("\n")) {
         const m = line.match(/^(\/home\/([^/]+)\/web\/([^/]+)\/public_html\/(.+?)):\s+(.+?)\s+FOUND$/);
@@ -632,8 +663,9 @@ export async function runWebMalwareScan(): Promise<WebShieldScanReport> {
         });
       }
 
-      if (exitCode !== 1) {
-        scanError = stderr || String(errObj.message || `ClamAV retornou código ${exitCode}`);
+      if (statusNum !== 1) {
+        const reason = statusNum !== null ? `código ${statusNum}` : String(errObj.code || errObj.message || "erro desconhecido");
+        scanError = stderr || `ClamAV falhou (${reason})`;
       }
     }
   }
@@ -655,8 +687,7 @@ export async function runWebMalwareScan(): Promise<WebShieldScanReport> {
     scheduleEnabled: fs.existsSync(CRON_FILE),
     ...(scanError ? { error: scanError } : {}),
   };
-  ensureStateDir();
-  fs.writeFileSync(SCAN_FILE, JSON.stringify(report, null, 2), { mode: 0o640 });
+  writeJsonAtomic(SCAN_FILE, report);
   return report;
 }
 
@@ -674,8 +705,7 @@ export function startWebMalwareScanAsync(): { started: boolean; report: WebShiel
     startedAt: new Date().toISOString(),
     error: undefined,
   };
-  ensureStateDir();
-  fs.writeFileSync(SCAN_FILE, JSON.stringify(runningReport, null, 2), { mode: 0o640 });
+  writeJsonAtomic(SCAN_FILE, runningReport);
 
   void runWebMalwareScan()
     .catch((err) => {
@@ -685,8 +715,7 @@ export function startWebMalwareScanAsync(): { started: boolean; report: WebShiel
         startedAt: null,
         error: err instanceof Error ? err.message : "Erro inesperado na varredura ClamAV.",
       };
-      ensureStateDir();
-      fs.writeFileSync(SCAN_FILE, JSON.stringify(failed, null, 2), { mode: 0o640 });
+      writeJsonAtomic(SCAN_FILE, failed);
     })
     .finally(() => {
       scanInFlight = false;
@@ -723,120 +752,136 @@ function readWhitelist() {
 
 function atomicWriteJson(filePath, obj) {
   fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o750 });
-  const tmp = filePath + ".tmp." + process.pid;
+  const tmp = filePath + ".tmp." + process.pid + "." + crypto.randomBytes(4).toString("hex");
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), { mode: 0o640 });
   fs.renameSync(tmp, filePath);
 }
 
-// Evita sobrepor um scan manual já em execução
+// Evita sobrepor um scan manual já em execução e grava lock status=running
+let prevReport = { lastRunAt: null, engine: "none", scannedDomains: 0, findings: [], scheduleEnabled: true };
 try {
   if (fs.existsSync(SCAN_FILE)) {
-    const prev = JSON.parse(fs.readFileSync(SCAN_FILE, "utf8"));
-    if (prev.status === "running" && prev.startedAt && Date.now() - new Date(prev.startedAt).getTime() < 15 * 60 * 1000) {
+    prevReport = JSON.parse(fs.readFileSync(SCAN_FILE, "utf8"));
+    if (prevReport.status === "running" && prevReport.startedAt && Date.now() - new Date(prevReport.startedAt).getTime() < 15 * 60 * 1000) {
       console.log(\`[\${new Date().toISOString()}] Scan já em andamento, ignorando ciclo cron.\`);
       process.exit(0);
     }
   }
 } catch {}
 
-const sites = [];
+atomicWriteJson(SCAN_FILE, { ...prevReport, status: "running", startedAt: new Date().toISOString(), error: undefined });
+
 try {
-  for (const owner of fs.readdirSync("/home")) {
-    const webDir = path.join("/home", owner, "web");
-    if (!fs.existsSync(webDir)) continue;
-    for (const domain of fs.readdirSync(webDir)) {
-      const pub = path.join(webDir, domain, "public_html");
-      if (fs.existsSync(pub)) sites.push({ owner, domain, pub });
-    }
+  const sites = [];
+  let homeOwners = [];
+  try { homeOwners = fs.readdirSync("/home"); } catch {}
+  for (const owner of homeOwners) {
+    try {
+      const webDir = path.join("/home", owner, "web");
+      if (!fs.existsSync(webDir) || !fs.statSync(webDir).isDirectory()) continue;
+      for (const domain of fs.readdirSync(webDir)) {
+        const pub = path.join(webDir, domain, "public_html");
+        if (fs.existsSync(pub) && fs.statSync(pub).isDirectory()) sites.push({ owner, domain, pub });
+      }
+    } catch {}
   }
-} catch {}
 
-const byPath = new Map();
-const walk = (baseDir, dir, depth, owner, domain) => {
-  if (depth > 7) return;
-  let entries;
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-  for (const ent of entries) {
-    const full = path.join(dir, ent.name);
-    if (ent.isDirectory()) {
-      if (ent.name === "node_modules" || ent.name === ".git" || ent.name === "vendor" || ent.name === "cache") continue;
-      walk(baseDir, full, depth + 1, owner, domain);
-    } else if (ent.isFile() && ent.name.toLowerCase().endsWith(".php")) {
-      const rel = path.relative(baseDir, full);
-      if (!/(?:^|\\/)uploads\\//i.test(rel)) continue;
-      let size = 0;
-      try { size = fs.statSync(full).size; } catch { continue; }
-      if (ent.name.toLowerCase() === "index.php" && size <= 64) continue;
-      byPath.set(full, {
-        id: fid(full), owner, domain, relativePath: rel, fullPath: full, sizeBytes: size,
-        detector: "uploads-php",
-        signature: size === 0 ? "PHP suspeito em uploads (0 B)" : "Arquivo PHP executável em uploads/",
-        severity: /eval|shell|shit|wso|c99|r57/i.test(ent.name) ? "high" : "medium",
-      });
+  const byPath = new Map();
+  const walk = (baseDir, dir, depth, owner, domain) => {
+    if (depth > 7) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === "node_modules" || ent.name === ".git" || ent.name === "vendor" || ent.name === "cache") continue;
+        walk(baseDir, full, depth + 1, owner, domain);
+      } else if (ent.isFile() && ent.name.toLowerCase().endsWith(".php")) {
+        const rel = path.relative(baseDir, full);
+        if (!/(?:^|\\/)uploads\\//i.test(rel)) continue;
+        let size = 0;
+        try { size = fs.statSync(full).size; } catch { continue; }
+        if (ent.name.toLowerCase() === "index.php" && size <= 64) continue;
+        byPath.set(full, {
+          id: fid(full), owner, domain, relativePath: rel, fullPath: full, sizeBytes: size,
+          detector: "uploads-php",
+          signature: size === 0 ? "PHP suspeito em uploads (0 B)" : "Arquivo PHP executável em uploads/",
+          severity: /eval|shell|shit|wso|c99|r57/i.test(ent.name) ? "high" : "medium",
+        });
+      }
     }
-  }
-};
+  };
 
-for (const s of sites) walk(s.pub, s.pub, 0, s.owner, s.domain);
+  for (const s of sites) walk(s.pub, s.pub, 0, s.owner, s.domain);
 
-let engine = "clamscan";
-try {
-  const active = execFileSync("systemctl", ["is-active", "clamav-daemon"], { encoding: "utf8", timeout: 5000 }).trim();
-  if (active === "active") engine = "clamdscan";
-} catch {}
-
-let scanError;
-const dirs = sites.map((s) => s.pub);
-if (dirs.length > 0) {
-  const args = engine === "clamdscan"
-    ? ["--multiscan", "--fdpass", "--no-summary", "--infected", ...dirs]
-    : ["-r", "--no-summary", "--infected", ...dirs];
+  let engine = "clamscan";
   try {
-    execFileSync(engine, args, { encoding: "utf8", timeout: 600000, maxBuffer: 10 * 1024 * 1024 });
-  } catch (err) {
-    const stdout = String(err?.stdout || "");
-    const stderr = String(err?.stderr || "").trim();
-    const exitCode = Number(err?.status ?? err?.code ?? 0);
-    for (const line of stdout.split("\\n")) {
-      const m = line.match(/^(\\/home\\/([^/]+)\\/web\\/([^/]+)\\/public_html\\/(.+?)):\\s+(.+?)\\s+FOUND$/);
-      if (!m) continue;
-      const [, fullPath, owner, domain, relativePath, signature] = m;
-      let sizeBytes = 0;
-      try { sizeBytes = fs.statSync(fullPath).size; } catch {}
-      byPath.set(fullPath, {
-        id: fid(fullPath), owner, domain, relativePath, fullPath, sizeBytes,
-        detector: "clamav", signature, severity: "high",
-      });
-    }
-    if (exitCode !== 1) scanError = stderr || \`ClamAV retornou código \${exitCode}\`;
-  }
-}
+    const active = execFileSync("systemctl", ["is-active", "clamav-daemon"], { encoding: "utf8", timeout: 5000 }).trim();
+    if (active === "active") engine = "clamdscan";
+  } catch {}
 
-const wl = readWhitelist();
-const findings = Array.from(byPath.values()).map((f) => ({ ...f, whitelisted: wl.has(f.fullPath) }));
-const report = {
-  status: "idle",
-  startedAt: null,
-  lastRunAt: new Date().toISOString(),
-  engine,
-  scannedDomains: dirs.length,
-  findings,
-  scheduleEnabled: true,
-  ...(scanError ? { error: scanError } : {}),
-};
-atomicWriteJson(SCAN_FILE, report);
-console.log(\`[\${report.lastRunAt}] MHost Web Shield scan concluído: \${dirs.length} domínios, \${findings.filter((f) => !f.whitelisted).length} alerta(s).\`);
+  let scanError;
+  const dirs = sites.map((s) => s.pub);
+  if (dirs.length > 0) {
+    const args = engine === "clamdscan"
+      ? ["--multiscan", "--fdpass", "--no-summary", "--infected", ...dirs]
+      : ["-r", "--no-summary", "--infected", ...dirs];
+    try {
+      execFileSync(engine, args, { encoding: "utf8", timeout: 600000, maxBuffer: 10 * 1024 * 1024 });
+    } catch (err) {
+      const stdout = String(err?.stdout || "");
+      const stderr = String(err?.stderr || "").trim();
+      const statusNum = typeof err?.status === "number" ? err.status : null;
+      for (const line of stdout.split("\\n")) {
+        const m = line.match(/^(\\/home\\/([^/]+)\\/web\\/([^/]+)\\/public_html\\/(.+?)):\\s+(.+?)\\s+FOUND$/);
+        if (!m) continue;
+        const [, fullPath, owner, domain, relativePath, signature] = m;
+        let sizeBytes = 0;
+        try { sizeBytes = fs.statSync(fullPath).size; } catch {}
+        byPath.set(fullPath, {
+          id: fid(fullPath), owner, domain, relativePath, fullPath, sizeBytes,
+          detector: "clamav", signature, severity: "high",
+        });
+      }
+      if (statusNum !== 1) {
+        const reason = statusNum !== null ? \`código \${statusNum}\` : String(err?.code || err?.message || "erro desconhecido");
+        scanError = stderr || \`ClamAV falhou (\${reason})\`;
+      }
+    }
+  }
+
+  const wl = readWhitelist();
+  const findings = Array.from(byPath.values()).map((f) => ({ ...f, whitelisted: wl.has(f.fullPath) }));
+  const report = {
+    status: "idle",
+    startedAt: null,
+    lastRunAt: new Date().toISOString(),
+    engine,
+    scannedDomains: dirs.length,
+    findings,
+    scheduleEnabled: true,
+    ...(scanError ? { error: scanError } : {}),
+  };
+  atomicWriteJson(SCAN_FILE, report);
+  console.log(\`[\${report.lastRunAt}] MHost Web Shield scan concluído: \${dirs.length} domínios, \${findings.filter((f) => !f.whitelisted).length} alerta(s).\`);
+} catch (fatal) {
+  const msg = fatal instanceof Error ? fatal.message : String(fatal);
+  atomicWriteJson(SCAN_FILE, { ...prevReport, status: "idle", startedAt: null, error: msg });
+  console.error(\`[\${new Date().toISOString()}] Erro fatal no scan cron: \${msg}\`);
+  process.exit(1);
+}
 `;
 }
 
 export function setScanSchedule(enabled: boolean): boolean {
   if (enabled) {
     fs.writeFileSync(CRON_SCRIPT, buildCronScanScript(), { mode: 0o750 });
+    const nodeBin = process.execPath || "/usr/bin/node";
     const content = [
       "# MHost Web Shield — Varredura semanal ClamAV (Domingos 03:30)",
       "SHELL=/bin/bash",
       "PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin",
-      `30 3 * * 0 root /usr/bin/env node ${CRON_SCRIPT} >> /var/log/mhost-web-shield-scan.log 2>&1`,
+      `30 3 * * 0 root ${nodeBin} ${CRON_SCRIPT} >> /var/log/mhost-web-shield-scan.log 2>&1`,
       "",
     ].join("\n");
     fs.writeFileSync(CRON_FILE, content, { mode: 0o644 });
@@ -850,9 +895,9 @@ export function setScanSchedule(enabled: boolean): boolean {
 const PUBLIC_HTML_FILE_RE = /^\/home\/([a-zA-Z0-9._-]+)\/web\/([a-z0-9.-]+)\/public_html\/(.+)$/;
 
 export function quarantineFinding(rawFullPath: string): { quarantinedTo: string } {
-  let resolved: string;
+  let rawStat: fs.Stats;
   try {
-    resolved = fs.realpathSync(rawFullPath);
+    rawStat = fs.lstatSync(rawFullPath);
   } catch (err: unknown) {
     const code = typeof err === "object" && err && "code" in err ? String((err as { code?: unknown }).code) : "";
     if (code === "ENOENT") {
@@ -860,13 +905,13 @@ export function quarantineFinding(rawFullPath: string): { quarantinedTo: string 
     }
     throw err;
   }
+  if (rawStat.isSymbolicLink() || !rawStat.isFile()) {
+    throw new Error("Apenas arquivos regulares (não diretórios nem symlinks) podem ser movidos para quarentena.");
+  }
+  const resolved = fs.realpathSync(rawFullPath);
   const m = resolved.match(PUBLIC_HTML_FILE_RE);
   if (!m) {
     throw new Error("Caminho inválido: apenas arquivos dentro de public_html podem ir para quarentena.");
-  }
-  const st = fs.lstatSync(resolved);
-  if (!st.isFile()) {
-    throw new Error("Apenas arquivos regulares podem ser movidos para quarentena.");
   }
   const [, owner, domain] = m;
   if (!fs.existsSync(QUARANTINE_DIR)) {
@@ -888,8 +933,7 @@ export function quarantineFinding(rawFullPath: string): { quarantinedTo: string 
   // Remove do relatório salvo
   const report = readScanReport();
   report.findings = report.findings.filter((f) => f.fullPath !== rawFullPath && f.fullPath !== resolved);
-  ensureStateDir();
-  fs.writeFileSync(SCAN_FILE, JSON.stringify(report, null, 2), { mode: 0o640 });
+  writeJsonAtomic(SCAN_FILE, report);
   return { quarantinedTo: dest };
 }
 
@@ -907,8 +951,7 @@ export function whitelistFinding(rawFullPath: string): void {
   report.findings = report.findings.map((f) =>
     f.fullPath === rawFullPath || f.fullPath === resolved ? { ...f, whitelisted: true } : f
   );
-  ensureStateDir();
-  fs.writeFileSync(SCAN_FILE, JSON.stringify(report, null, 2), { mode: 0o640 });
+  writeJsonAtomic(SCAN_FILE, report);
 }
 
 export async function enableRecommendedWebShield(): Promise<{ enabledDomains: number }> {

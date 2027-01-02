@@ -41,15 +41,25 @@ export function WebShieldSection() {
 
   useEffect(() => {
     if (!isScanRunning) return;
+    let cancelled = false;
+    let inFlight = false;
     const timer = setInterval(() => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
       void fetch("/api/panel/web-shield", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((data: WebShieldState | null) => {
-          if (data) setState(data);
+          if (!cancelled && data) setState(data);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
     }, 3000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [isScanRunning]);
 
   async function runAction(key: string, payload: Record<string, unknown>) {
@@ -284,49 +294,68 @@ export function WebShieldSection() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredDomains.map((d) => {
-                      const isRowBusy = busyKey === `waf:${d.owner}/${d.domain}`;
-                      return (
-                        <tr key={`${d.owner}/${d.domain}`}>
-                          <td className="py-2.5 pr-3 font-mono font-semibold text-slate-900">
-                            {d.domain}
-                            <div className="text-[10px] font-sans font-normal text-slate-400">{d.owner}</div>
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <div className="flex flex-wrap gap-1">
-                              {d.stack.map((s) => (
-                                <span key={s} className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${s === "Jetpack" ? "bg-amber-50 text-amber-700" : "bg-indigo-50 text-indigo-700"}`}>
-                                  {s}
-                                </span>
-                              ))}
-                              {d.hasCustomSecurity && (
-                                <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold bg-teal-50 text-teal-700">+security</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
-                              {(["off", "monitor", "block"] as WafMode[]).map((m) => (
-                                <button
-                                  key={m}
-                                  type="button"
-                                  disabled={busyKey !== null}
-                                  onClick={() => void handleSetDomainWaf(d, m, d.rules)}
-                                  className={`px-2 py-1 text-[11px] font-semibold disabled:opacity-50 ${
-                                    d.mode === m
-                                      ? m === "block"
-                                        ? "bg-emerald-600 text-white"
-                                        : m === "monitor"
-                                          ? "bg-amber-500 text-white"
-                                          : "bg-slate-700 text-white"
-                                      : "bg-slate-50 text-slate-600 hover:bg-slate-100"
-                                  }`}
-                                >
-                                  {isRowBusy && d.mode === m ? "..." : m === "off" ? "Off" : m === "monitor" ? "Monitor" : "Bloquear"}
-                                </button>
-                              ))}
-                            </div>
-                          </td>
+                    {filteredDomains.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center text-xs text-slate-500">
+                          Nenhum domínio encontrado para este filtro.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredDomains.map((d) => {
+                        const isRowBusy = busyKey === `waf:${d.owner}/${d.domain}`;
+                        return (
+                          <tr key={`${d.owner}/${d.domain}`}>
+                            <td className="py-2.5 pr-3 font-mono font-semibold text-slate-900">
+                              <span className="inline-flex items-center gap-1.5">
+                                {d.domain}
+                                {isRowBusy && <Loader2 className="h-3 w-3 animate-spin text-teal-600" />}
+                              </span>
+                              <div className="text-[10px] font-sans font-normal text-slate-400">{d.owner}</div>
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <div className="flex flex-wrap gap-1">
+                                {d.stack.map((s) => (
+                                  <span
+                                    key={s}
+                                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                      s === "Jetpack"
+                                        ? "bg-amber-50 text-amber-700"
+                                        : s === "Painel MHost"
+                                          ? "bg-slate-200 text-slate-700"
+                                          : "bg-indigo-50 text-indigo-700"
+                                    }`}
+                                  >
+                                    {s}
+                                  </span>
+                                ))}
+                                {d.hasCustomSecurity && (
+                                  <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold bg-teal-50 text-teal-700">+security</span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
+                                {(["off", "monitor", "block"] as WafMode[]).map((m) => (
+                                  <button
+                                    key={m}
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => void handleSetDomainWaf(d, m, d.rules)}
+                                    className={`px-2 py-1 text-[11px] font-semibold disabled:opacity-50 ${
+                                      d.mode === m
+                                        ? m === "block"
+                                          ? "bg-emerald-600 text-white"
+                                          : m === "monitor"
+                                            ? "bg-amber-500 text-white"
+                                            : "bg-slate-700 text-white"
+                                        : "bg-slate-50 text-slate-600 hover:bg-slate-100"
+                                    }`}
+                                  >
+                                    {m === "off" ? "Off" : m === "monitor" ? "Monitor" : "Bloquear"}
+                                  </button>
+                                ))}
+                              </div>
+                            </td>
                           <td className="py-2.5 pr-3">
                             <button
                               type="button"
@@ -369,9 +398,10 @@ export function WebShieldSection() {
                               {d.rules.sensitiveFiles ? "Ativo" : "Inativo"}
                             </button>
                           </td>
-                        </tr>
-                      );
-                    })}
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>

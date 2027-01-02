@@ -42,8 +42,10 @@ export function FirewallView({ data, onAction, busy }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "bulk-under-attack", enabled }),
       });
-      const j = await res.json();
-      setCfMsg(j.message || j.error || "Concluído.");
+      const j = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      setCfMsg(j.message || j.error || (res.ok ? "Concluído." : `Erro HTTP ${res.status}.`));
+    } catch (err) {
+      setCfMsg(err instanceof Error ? err.message : "Erro ao comunicar com a Cloudflare.");
     } finally {
       setCfBusy(false);
     }
@@ -148,7 +150,7 @@ export function FirewallView({ data, onAction, busy }: Props) {
                   </div>
                   <p className="text-xs text-slate-500">{p.desc}</p>
                   {p.id === "under-attack" && (
-                    <label className="flex items-start gap-2 rounded-xl bg-rose-50/70 border border-rose-200/80 p-2.5 text-[11px] text-slate-700 cursor-pointer mt-2">
+                    <label className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-[11px] text-slate-700 cursor-pointer mt-2">
                       <input type="checkbox" checked={cfUnderAttackSync} onChange={(e) => setCfUnderAttackSync(e.target.checked)} className="mt-0.5 accent-orange-500" />
                       <span>Ativar também <strong>Under Attack</strong> nas zonas da Cloudflare</span>
                     </label>

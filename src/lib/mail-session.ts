@@ -30,8 +30,10 @@ export function decodeMailSession(raw?: string): MailSession | null {
   if (parts.length !== 3) return null;
   const [, b64, sig] = parts;
   const expected = signPayload(b64);
-  if (sig.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  const bufSig = Buffer.from(sig, "utf8");
+  const bufExp = Buffer.from(expected, "utf8");
+  if (bufSig.length !== bufExp.length) return null;
+  if (!crypto.timingSafeEqual(bufSig, bufExp)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(b64, "base64url").toString("utf8")) as MailSession;
     if (!parsed.owner || !parsed.domain || !parsed.account || !parsed.email || !parsed.exp) return null;

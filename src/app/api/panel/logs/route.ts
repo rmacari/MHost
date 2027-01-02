@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { desc } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
@@ -41,11 +42,20 @@ export async function GET(req: Request) {
   if (source === "domain-access" || source === "domain-error") {
     const domain = (url.searchParams.get("domain") || "").trim().toLowerCase();
     const owner = (url.searchParams.get("owner") || "").trim();
-    if (!SAFE_DOMAIN.test(domain) || !owner) {
+    if (
+      !SAFE_DOMAIN.test(domain) ||
+      domain.includes("..") ||
+      domain.startsWith(".") ||
+      domain.endsWith(".") ||
+      !/^[a-zA-Z0-9._-]{1,32}$/.test(owner)
+    ) {
       return NextResponse.json({ error: "Domínio ou cliente inválido." }, { status: 400 });
     }
     if (!(await canAccessOwner(ctx, owner))) {
       return NextResponse.json({ error: "Sem permissão para visualizar logs deste domínio." }, { status: 403 });
+    }
+    if (!fs.existsSync(`/home/${owner}/web/${domain}`) && !fs.existsSync(`/home/${owner}/conf/web/${domain}`)) {
+      return NextResponse.json({ error: "Este domínio não pertence ao cliente informado." }, { status: 403 });
     }
     const suffix = source === "domain-error" ? ".error.log" : ".log";
     const cmd = `tail -n ${lines} /var/log/nginx/domains/${domain}${suffix} /var/log/apache2/domains/${domain}${suffix} 2>/dev/null || echo "Nenhum registro encontrado para ${domain}."`;

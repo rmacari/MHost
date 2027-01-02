@@ -38,8 +38,8 @@ export async function GET(req: Request) {
         ].join("\n")
       : [
           'export PATH="$PATH:/usr/local/hestia/bin"',
-          'TARGET_IP="$(v-list-sys-ips plain 2>/dev/null | head -n1 | awk \'{print $1}\' || true)"',
-          '[ -z "$TARGET_IP" ] && TARGET_IP="$(hostname -I 2>/dev/null | awk \'{print $1}\' || true)"',
+          'TARGET_IP="$(hostname -I 2>/dev/null | awk \'{print $1}\' || true)"',
+          '[ -z "$TARGET_IP" ] && TARGET_IP="$(v-list-sys-ips plain 2>/dev/null | head -n1 | awk \'{print $1}\' || true)"',
           '[ -z "$TARGET_IP" ] && TARGET_IP="127.0.0.1"',
           `TMP_B="$(mktemp)"; trap 'rm -f "$TMP_B"' EXIT`,
           `EFF_URL="$(curl -k -sSL --max-time 8 --max-redirs 5 --resolve "${domain}:443:$TARGET_IP" --resolve "${domain}:80:$TARGET_IP" --resolve "www.${domain}:443:$TARGET_IP" --resolve "www.${domain}:80:$TARGET_IP" -o "$TMP_B" -w '%{url_effective}' 'https://${domain}/' 2>/dev/null || true)"`,
@@ -74,6 +74,7 @@ export async function GET(req: Request) {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "X-Frame-Options": "SAMEORIGIN",
+      "Content-Security-Policy": "default-src * 'unsafe-inline' data: blob:; script-src 'none';",
       "Cache-Control": "no-store",
     },
   });

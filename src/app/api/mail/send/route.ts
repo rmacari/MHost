@@ -58,12 +58,17 @@ export async function POST(req: Request) {
       references: inReplyTo || undefined,
     };
 
-    const info = await transporter.sendMail(mailOpts);
+    let info: { messageId?: string };
+    try {
+      info = await transporter.sendMail(mailOpts);
+    } finally {
+      transporter.close();
+    }
 
     // Save a copy in IMAP Sent folder
     try {
       const rawLines = [
-        `From: ${access.email}`,
+        `From: ${fromHeader}`,
         `To: ${to}`,
         ...(cc ? [`Cc: ${cc}`] : []),
         `Subject: ${subject}`,

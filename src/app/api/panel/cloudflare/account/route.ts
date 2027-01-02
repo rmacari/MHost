@@ -14,9 +14,10 @@ const CF_API = "https://api.cloudflare.com/client/v4";
 async function cfFetch(path: string, token: string, init?: RequestInit) {
   const res = await fetch(`${CF_API}${path}`, {
     ...init,
+    signal: init?.signal ?? AbortSignal.timeout(15000),
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
-  return res.json();
+  return res.json().catch(() => ({ success: false, errors: [{ message: `HTTP ${res.status} da Cloudflare` }] }));
 }
 
 async function detectPublicIp(): Promise<string> {
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
   if (!ctx) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   await ensureDatabase();
 
-  const body = (await req.json()) as Record<string, unknown>;
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const action = String(body.action || "");
 
   if (action === "connect") {
